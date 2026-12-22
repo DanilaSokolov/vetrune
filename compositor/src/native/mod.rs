@@ -484,7 +484,7 @@ pub(super) fn init(
         let changed = previous
             .as_ref()
             .is_none_or(|(old, pos, icon)| {
-                !frame.same_scene(old) || *pos != cursor || *icon != cursor_icon
+                !frame.same_scene(old) || *pos != cursor || (cursor.is_some() && *icon != cursor_icon)
             });
         let mut ready = !frame.layers.is_empty();
         if ready && (animating || changed || state.force_redraw || state.capture.pending()) {

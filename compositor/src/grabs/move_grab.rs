@@ -35,7 +35,11 @@ impl PointerGrab<Smallvil> for MoveSurfaceGrab {
         );
         data.space
             .map_element(self.window.clone(), new_location, true);
-        data.refresh_output_file_for_window(&self.window);
+        // On a single output a move cannot change the client's scale.
+        // Display mode changes are handled separately by refresh_output_files.
+        if data.space.outputs().nth(1).is_some() {
+            data.refresh_output_file_for_window(&self.window);
+        }
     }
 
     fn relative_motion(

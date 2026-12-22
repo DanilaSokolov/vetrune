@@ -179,7 +179,8 @@ pub fn init_winit(
             scene = None;
             logical_target = None;
             let exporter = exporter.get_or_insert_with(Default::default);
-            let layers = exporter.capture(state, backend.renderer(), logical_size)?;
+            let mut layers = exporter.capture(state, backend.renderer(), logical_size)?;
+            layers.cursor = crate::export::wire_cursor(cursor);
             viewer.publish(layers);
             false
         } else {

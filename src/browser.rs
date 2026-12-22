@@ -91,6 +91,12 @@ impl Edit {
     }
 }
 
+struct Thumbnail {
+    texture: TextureHandle,
+    bounds: [u32; 2],
+    last_frame: u64,
+}
+
 #[derive(Default)]
 struct Browser {
     home: PathBuf,
@@ -116,7 +122,7 @@ struct Browser {
     clip: Option<(PathBuf, bool)>,
     preview: Option<crate::preview::Preview>,
     prefs: bool,
-    thumbs: std::collections::HashMap<PathBuf, TextureHandle>,
+    thumbs: std::collections::HashMap<PathBuf, Thumbnail>,
 }
 impl Browser {
     fn load(&mut self, p: PathBuf) -> bool {
@@ -472,32 +478,52 @@ impl Browser {
             });
     }
 
-    fn artwork(&mut self, ui: &Ui, e: &Entry, r: Rect) {
+    fn artwork(&mut self, ui: &Ui, e: &Entry, r: Rect, preview: bool) {
+        if !ui.is_rect_visible(r) {
+            return;
+        }
         if photo(&e.path) && !e.dir {
-            if !self.thumbs.contains_key(&e.path)
+            // Grid icons need only the physical pixels they occupy. The large
+            // gallery preview is drawn first and can also serve its strip icon.
+            let frame = ui.ctx().cumulative_frame_nr();
+            let bounds = if preview {
+                [640, 420]
+            } else {
+                let side = (r.width() * ui.ctx().pixels_per_point()).ceil() as u32;
+                [side.clamp(1, 640), side.clamp(1, 420)]
+            };
+            let needs_image = self
+                .thumbs
+                .get(&e.path)
+                .is_none_or(|old| old.bounds != bounds && (preview || old.last_frame != frame));
+            if needs_image
                 && e.size < 16000000
                 && let Ok(reader) = image::ImageReader::open(&e.path)
                 && let Ok((w, h)) = reader.into_dimensions()
                 && w as u64 * h as u64 <= 16000000
                 && let Ok(img) = image::open(&e.path)
             {
-                let img = img.thumbnail(640, 420).to_rgba8();
-                if self.thumbs.len() > 80 {
-                    self.thumbs.clear();
-                }
+                let img = img.thumbnail(bounds[0], bounds[1]).into_rgba8();
+                let texture = ui.ctx().load_texture(
+                    &e.name,
+                    ColorImage::from_rgba_unmultiplied(
+                        [img.width() as usize, img.height() as usize],
+                        &img,
+                    ),
+                    TextureOptions::LINEAR,
+                );
                 self.thumbs.insert(
                     e.path.clone(),
-                    ui.ctx().load_texture(
-                        &e.name,
-                        ColorImage::from_rgba_unmultiplied(
-                            [img.width() as usize, img.height() as usize],
-                            &img,
-                        ),
-                        TextureOptions::LINEAR,
-                    ),
+                    Thumbnail {
+                        texture,
+                        bounds,
+                        last_frame: frame,
+                    },
                 );
             }
-            if let Some(t) = self.thumbs.get(&e.path) {
+            if let Some(thumb) = self.thumbs.get_mut(&e.path) {
+                thumb.last_frame = frame;
+                let t = &thumb.texture;
                 let s = t.size_vec2();
                 let f = (r.width() / s.x).min(r.height() / s.y);
                 ui.painter().image(
@@ -555,6 +581,7 @@ impl Browser {
                 ui,
                 e,
                 Rect::from_center_size(r.center() - vec2(0., 11.), Vec2::splat(72.)),
+                false,
             );
             text(
                 &p,
@@ -653,6 +680,11 @@ impl eframe::App for Browser {
         [0.; 4]
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        // Keep the previous frame for scrolling and discard off-screen textures
+        // without flushing the visible set in large or maximized windows.
+        let frame = ctx.cumulative_frame_nr();
+        self.thumbs
+            .retain(|_, t| frame.saturating_sub(t.last_frame) <= 1);
         let trash = self.path == self.home.join(".local/share/Trash/files");
         let changed = crate::i18n::changed(&mut self.watch, ctx, vec![self.path.clone()]);
         if (changed && crate::i18n::refresh()) || trash != self.title_trash {
@@ -1149,7 +1181,7 @@ impl eframe::App for Browser {
                             ui.id().with(("gallery-preview", &e.path)),
                             Sense::click(),
                         );
-                        self.artwork(ui, e, r.shrink(35.));
+                        self.artwork(ui, e, r.shrink(35.), true);
                         self.item_menu(&hit, e);
                         text(
                             ui.painter(),

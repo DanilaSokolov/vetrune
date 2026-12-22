@@ -354,6 +354,38 @@ pub fn revision() -> u64 {
 pub fn init(ctx: &Context) {
     ctx.set_visuals(Visuals::light());
     refresh(ctx);
+    ctx.on_begin_pass("Vetrune caret", std::sync::Arc::new(update_caret));
+}
+
+// A blinking egui caret schedules a repaint of the entire client. Leave it
+// visible at rest. The blink itself supplies the last wakeup, so windows
+// without an active text field never need an idle timer.
+fn update_caret(ctx: &Context) {
+    let (now, active) = ctx.input(|i| {
+        let active = i.events.iter().any(|event| {
+            matches!(
+                event,
+                Event::Key { pressed: true, .. }
+                    | Event::PointerButton { pressed: true, .. }
+                    | Event::Text(_)
+                    | Event::Paste(_)
+                    | Event::Cut
+                    | Event::Ime(_)
+                    | Event::WindowFocused(true)
+            )
+        });
+        (i.time, active)
+    });
+    let blink = ctx.data_mut(|data| {
+        let last = data.get_temp_mut_or_insert_with(Id::new("vetrune-caret-input"), || now);
+        if active {
+            *last = now;
+        }
+        now - *last < 4.0
+    });
+    if ctx.style().visuals.text_cursor.blink != blink {
+        ctx.style_mut(|style| style.visuals.text_cursor.blink = blink);
+    }
 }
 
 pub fn refresh(ctx: &Context) {

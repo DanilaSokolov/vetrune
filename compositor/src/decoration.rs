@@ -125,10 +125,14 @@ impl Smallvil {
         }) {
             return icon;
         }
+        // surface_under already excludes server decorations from client
+        // focus. Reuse that hit test for ordinary pointer and frame updates.
+        if pointer.current_focus().is_some() {
+            return self.client_cursor;
+        }
         match self.caption_hit(pointer.current_location()) {
             Some((_, Action::Resize(edge))) => edge.cursor(),
-            Some(_) => CursorIcon::Default,
-            None => self.client_cursor,
+            _ => CursorIcon::Default,
         }
     }
 

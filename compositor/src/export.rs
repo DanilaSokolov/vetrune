@@ -293,13 +293,13 @@ impl Exporter {
             overlay,
             flat_overlay: overlay.is_some() && state.flat_overlay,
             eco_glass: state.eco_glass(),
-            cursor: wire_cursor(state.cursor_icon()),
+            cursor: Default::default(),
             layers,
         })
     }
 }
 
-fn wire_cursor(icon: smithay::input::pointer::CursorIcon) -> wire::CursorIcon {
+pub(super) fn wire_cursor(icon: smithay::input::pointer::CursorIcon) -> wire::CursorIcon {
     use smithay::input::pointer::CursorIcon::*;
     match icon {
         EwResize => wire::CursorIcon::EwResize,
