@@ -2,6 +2,7 @@
 mod buffers;
 mod bypass;
 mod cursor;
+mod devices;
 pub(crate) mod import;
 mod kms;
 mod outputs;
@@ -16,7 +17,7 @@ use smithay::{
         egl::{native::EGLSurfacelessDisplay, EGLContext, EGLDevice, EGLDisplay},
         renderer::{gles::GlesRenderer, ImportDma},
         session::{libseat::LibSeatSession, Event, Session},
-        udev::{all_gpus, primary_gpu, UdevBackend, UdevEvent},
+        udev::{all_gpus, primary_gpu, UdevBackend},
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::{calloop::EventLoop, rustix::fs::OFlags},
@@ -90,7 +91,7 @@ fn open(
         session: session.clone(),
         events: Rc::new(RefCell::new(Vec::new())),
     }));
-    let outputs = kms::select_all(&card, true)?;
+    let outputs = kms::select_all(&card)?;
     if outputs.is_empty() {
         return Err("no connected monitor".into());
     }
@@ -185,6 +186,40 @@ fn finish_frame(state: &mut Smallvil, waylands: &[Output]) {
     state.popups.cleanup();
 }
 
+/// Keep the captured frame local to this draw. No mirror may replay a
+/// desktop frame after lock, a VT switch or primary reassignment.
+fn present(
+    devices: &devices::Devices,
+    modes: &[kms::Output],
+    targets: &mut [vulkan::Presentation],
+    mut draw: impl FnMut(
+        usize,
+        &kms::Output,
+        &vulkan::Gpu,
+        &mut vulkan::Presentation,
+    ) -> Result<(bool, bool)>,
+) -> Result<(bool, u64)> {
+    let mut primary = None;
+    let mut retry = false;
+    let mut count = 0;
+    for (index, (mode, target)) in modes.iter().zip(targets).enumerate() {
+        let gpu = &devices.get(mode).gpu;
+        let result = if mode.mirror {
+            target.draw_mirror(gpu, primary.as_ref().ok_or("primary image unavailable")?)
+        } else {
+            draw(index, mode, gpu, target)
+        };
+        let (more, presented) =
+            result.map_err(|e| format!("{} on {}: {e}", mode.name, mode.gpu_name))?;
+        if index == 0 && presented {
+            primary = target.take_mirror_frame();
+        }
+        count += u64::from(presented);
+        retry |= more || !presented;
+    }
+    Ok((retry, count))
+}
+
 // Drop cursor planes before releasing scanouts or the DRM seat.
 #[derive(Default)]
 struct SeatOutput {
@@ -199,7 +234,7 @@ pub(super) fn init(
     if env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some() {
         return Err("Direct output needs an active Linux VT outside a graphical session".into());
     }
-    let (mut session, notifier) = LibSeatSession::new().map_err(|e| {
+    let (session, notifier) = LibSeatSession::new().map_err(|e| {
         format!(
             "Cannot acquire local seat via libseat: {e}. Check logind or seatd and the active VT."
         )
@@ -244,34 +279,20 @@ pub(super) fn init(
         }
     }
     let monitor = UdevBackend::new(session.seat())?;
-    let mut chosen = None;
-    for path in cards(&session)? {
-        match open(&mut session, &path) {
-            Ok(devices) => {
-                chosen = Some((path, devices));
-                break;
-            }
-            Err(e) => eprintln!("Skipping {}: {e}", path.display()),
-        }
-    }
-    let (path, (card, modes, gpu)) = chosen
-        .ok_or("No connected KMS output with matching hardware Vulkan adapter on this seat")?;
-    let device = smithay::reexports::rustix::fs::fstat(card.as_fd())?.st_rdev;
-    handle.insert_source(monitor, move |event, _, data| {
-        let id = match event {
-            UdevEvent::Changed { device_id }
-            | UdevEvent::Added { device_id, .. }
-            | UdevEvent::Removed { device_id } => device_id,
-        };
-        if id == device {
-            data.state.screens.rescan(Duration::from_millis(120));
-        }
+    let mut devices = devices::Devices::new(session.clone());
+    let modes = devices.scan(true)?;
+    let origin = devices.get(&modes[0]);
+    let importer_card = Rc::downgrade(&origin.card.0);
+    let gl = Rc::new(RefCell::new(importer(&origin.path)?));
+    handle.insert_source(monitor, move |_, _, data| {
+        // An idle GPU may gain its first external monitor, so listen to
+        // changes across the entire seat, including previously unused cards.
+        data.state.screens.rescan(Duration::from_millis(120));
     })?;
-    let gl = Rc::new(RefCell::new(importer(&path)?));
     let formats = gl.borrow().dmabuf_formats();
     if formats.iter().next().is_some() {
         let mut protocols = DmabufState::new();
-        let device = smithay::reexports::rustix::fs::fstat(card.as_fd())?.st_rdev;
+        let device = smithay::reexports::rustix::fs::fstat(origin.card.as_fd())?.st_rdev;
         let feedback = DmabufFeedbackBuilder::new(device, formats).build()?;
         protocols.create_global_with_default_feedback::<Smallvil>(&data.display_handle, &feedback);
         data.state.native_buffers = Some(ClientBuffers {
@@ -281,12 +302,11 @@ pub(super) fn init(
     }
     let mut displays = outputs::Outputs::default();
     let mut layers = Exporter::default();
-    layers.device = gpu.linear.then(|| gpu.device.clone());
+
     *input.borrow_mut() = Some(native_input::init(&handle, session.clone())?);
     displays.start(
         &mut data.state,
-        &card,
-        &gpu,
+        &devices,
         &mut output.borrow_mut().target,
         modes,
     )?;
@@ -299,7 +319,7 @@ pub(super) fn init(
             return Ok(false);
         }
         let SeatOutput { cursors, target } = &mut *output.borrow_mut();
-        if let Err(err) = displays.update(state, &card, &gpu, target) {
+        if let Err(err) = displays.update(state, &mut devices, target) {
             cursors.clear();
             displays.failed(state, target, err);
             return Ok(false);
@@ -314,6 +334,19 @@ pub(super) fn init(
             return Ok(false);
         }
         let modes = &displays.modes;
+        let main = &modes[0];
+        let owner = devices.get(main);
+        // A Vulkan buffer belongs to one logical device. For a desktop spanning
+        // cards, share the exporter's revision-cached pixel data instead.
+        let local_import = importer_card.ptr_eq(&Rc::downgrade(&owner.card.0))
+            && modes.iter().all(|m| m.gpu == main.gpu);
+        let linear = local_import && owner.gpu.linear;
+        if layers.device.is_some() != linear {
+            layers = Exporter::default();
+            layers.device = linear.then(|| owner.gpu.device.clone());
+            previous = None;
+            eprintln!("Vetrune DRM: shared layer copies = {}", !linear);
+        }
         let waylands = &displays.waylands;
         let wallpapers = &displays.wallpapers;
         let bounds = state.desktop_rect().size;
@@ -327,29 +360,36 @@ pub(super) fn init(
             previous = None;
             scanning = false;
             animating = false;
-            let mut retry = false;
-            for (mode, presentation) in modes.iter().zip(target.as_mut().unwrap()) {
-                let (w, h) = mode.mode.size();
-                let local = lock.frame(w.into(), h.into(), eco_glass);
-                match presentation.draw(&gpu, &local, None) {
-                    Ok((more, presented)) => {
-                        retry |= more || !presented;
-                        state.presented += u64::from(presented);
+            let result = present(
+                &devices,
+                modes,
+                target.as_mut().unwrap(),
+                |_, mode, gpu, presentation| {
+                    let (w, h) = mode.mode.size();
+                    let local = lock.frame(w.into(), h.into(), eco_glass);
+                    presentation.draw(gpu, &local, None)
+                },
+            );
+            match result {
+                Ok((retry, count)) => {
+                    if count == modes.len() as u64 {
+                        state.screens.record_vrr(target.as_ref().unwrap());
                     }
-                    Err(e) => {
-                        cursors.clear();
-                        displays.failed(state, target, e);
-                        return Ok(false);
-                    }
+                    state.presented += count;
+                    state.force_redraw = false;
+                    return Ok(retry);
+                }
+                Err(e) => {
+                    displays.failed(state, target, e);
+                    return Ok(false);
                 }
             }
-            state.force_redraw = false;
-            return Ok(retry);
         }
         if state.cursor_hidden {
-            cursors.update(&card, modes, None);
+            cursors.update(&devices, modes, None);
         }
         if zero_copy
+            && local_import
             && modes.len() == 1
             && match target.as_mut().unwrap()[0].try_scanout(state, &mut gl.borrow_mut()) {
                 Ok(direct) => direct,
@@ -366,6 +406,7 @@ pub(super) fn init(
             scanning = true;
             previous = None;
             animating = false;
+            state.screens.record_vrr(target.as_ref().unwrap());
             state.presented += 1;
             finish_frame(state, waylands);
             return Ok(false);
@@ -382,7 +423,7 @@ pub(super) fn init(
         // cursor plane once that commit has completed. Hardware motion is not
         // part of the software scene, so it needs no Vulkan present.
         let first = previous.is_none();
-        let cursor = if first || position.is_none() || cursors.update(&card, modes, position) {
+        let cursor = if first || position.is_none() || cursors.update(&devices, modes, position) {
             None
         } else {
             cursor
@@ -392,40 +433,44 @@ pub(super) fn init(
             .is_none_or(|(old, pos)| !frame.same_scene(old) || *pos != cursor);
         let mut ready = !frame.layers.is_empty();
         if ready && (animating || changed || state.force_redraw) {
-            let frames = target.as_mut().unwrap();
-            animating = false;
-            for ((mode, wallpaper), presentation) in
-                modes.iter().zip(wallpapers).zip(frames.iter_mut())
-            {
-                let local = viewport(&frame, mode, wallpaper.as_ref());
-                let local_cursor = cursor.and_then(|p| {
-                    let (x, y) = mode.position;
-                    let (w, h) = mode.mode.size();
-                    (p.x >= x as f64
-                        && p.y >= y as f64
-                        && p.x < (x + i32::from(w)) as f64
-                        && p.y < (y + i32::from(h)) as f64)
-                        .then_some([p.x as f32 - x as f32, p.y as f32 - y as f32])
-                });
-                presentation.prepare(&gpu, &local, &layers);
-                let (more, presented) = match presentation.draw(&gpu, &local, local_cursor) {
-                    Ok(result) => result,
-                    Err(e) => {
-                        cursors.clear();
-                        displays.failed(state, target, e);
-                        return Ok(false);
+            let result = present(
+                &devices,
+                modes,
+                target.as_mut().unwrap(),
+                |i, source, gpu, presentation| {
+                    let local = viewport(&frame, source, wallpapers[i].as_ref());
+                    let local_cursor = cursor.and_then(|p| {
+                        let (x, y) = source.position;
+                        let (w, h) = source.mode.size();
+                        (p.x >= x as f64
+                            && p.y >= y as f64
+                            && p.x < (x + i32::from(w)) as f64
+                            && p.y < (y + i32::from(h)) as f64)
+                            .then_some([p.x as f32 - x as f32, p.y as f32 - y as f32])
+                    });
+                    presentation.prepare(gpu, &local, &layers);
+                    presentation.draw(gpu, &local, local_cursor)
+                },
+            );
+            match result {
+                Ok((retry, count)) => {
+                    animating = retry;
+                    ready = count == modes.len() as u64;
+                    if ready {
+                        state.screens.record_vrr(target.as_ref().unwrap());
                     }
-                };
-                ready &= presented;
-                animating |= more || !presented;
-                if presented {
-                    state.presented += 1;
+                    state.presented += count;
+                }
+                Err(e) => {
+                    cursors.clear();
+                    displays.failed(state, target, e);
+                    return Ok(false);
                 }
             }
         }
         if first && ready && position.is_some() {
             // Schedule one software redraw if the device has no usable plane.
-            animating |= !cursors.update(&card, modes, position);
+            animating |= !cursors.update(&devices, modes, position);
         }
         if !first || ready {
             previous = Some((frame, cursor));

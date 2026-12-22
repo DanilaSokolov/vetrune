@@ -2,9 +2,8 @@
 //! Only the compositor thread owns DRM objects. The socket thread never
 //! performs a modeset and an abandoned settings client cannot strand a VT.
 use super::{
-    background, kms,
-    vulkan::{Gpu, Presentation},
-    wire, Card, Mode, Output, PhysicalProperties, Result, Smallvil, Subpixel, Transform,
+    background, devices::Devices, kms, vulkan::Presentation, wire, Mode, Output,
+    PhysicalProperties, Result, Smallvil, Subpixel, Transform,
 };
 use crate::{
     monitors::{self, Change, Monitor, Snapshot},
@@ -25,6 +24,12 @@ pub(crate) struct Screens {
     pub(super) suspended: bool,
 }
 impl Screens {
+    pub(super) fn record_vrr(&mut self, targets: &[Presentation]) {
+        if self.snapshot.active_vrr.is_empty() {
+            self.snapshot.active_vrr = targets.iter().map(Presentation::vrr_active).collect();
+        }
+    }
+
     pub(crate) fn deadline(&self) -> Option<Instant> {
         if self.suspended {
             return None;
@@ -74,7 +79,16 @@ impl Screens {
 fn filename(layout: &[Monitor]) -> String {
     let mut names: Vec<_> = layout.iter().map(|m| m.name.as_str()).collect();
     names.sort_unstable();
-    format!("displays-{}.json", names.join("_"))
+    let key = names.join("_");
+    if key.len() <= 200 {
+        return format!("displays-{key}.json");
+    }
+    // Leave space for the temporary suffix used by preferences::write.
+    // Profile loading also validates the full connector set against the file.
+    let fingerprint = key.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    });
+    format!("displays-set-{fingerprint:016x}.json")
 }
 fn profile(modes: &[kms::Output], former: &[Monitor]) -> Vec<kms::Output> {
     let mut layout = kms::describe(modes);
@@ -101,17 +115,22 @@ fn profile(modes: &[kms::Output], former: &[Monitor]) -> Vec<kms::Output> {
             .unwrap_or(usize::MAX)
     });
     let mut right = 0;
+    let primary_kept = former.first().is_some_and(|m| m.name == layout[0].name);
     for m in &mut layout {
         if let Some(p) = former.iter().find(|p| p.name == m.name) {
             if m.modes.contains(&p.mode) {
                 m.mode = p.mode;
             }
             (m.x, m.y) = (p.x, p.y);
+            m.mirror = primary_kept && p.mirror;
+            m.vrr = p.vrr && m.vrr_capable && !m.mirror;
         } else {
             m.x = right;
             m.y = 0;
         }
-        right = right.max(m.x + m.mode.width as i32);
+        if !m.mirror {
+            right = right.max(m.x + m.mode.width as i32);
+        }
     }
     monitors::arrange(&mut layout, usize::MAX);
     if monitors::valid(&layout) {
@@ -138,10 +157,19 @@ pub(super) struct Outputs {
     adaptive_profile: Option<u32>,
 }
 type Targets = Option<Vec<Presentation>>;
-fn create(card: &Card, gpu: &Gpu, modes: &[kms::Output]) -> Result<Vec<Presentation>> {
+fn create(devices: &Devices, modes: &[kms::Output]) -> Result<Vec<Presentation>> {
     let mut targets = Vec::with_capacity(modes.len());
-    for mode in modes {
-        targets.push(gpu.presentation(card.clone(), mode, &targets)?);
+    let mirrors = modes.iter().any(|m| m.mirror);
+    for (index, mode) in modes.iter().enumerate() {
+        let node = devices.get(mode);
+        let presentation = if index == 0 && mirrors {
+            node.gpu.mirror_source(node.card.clone(), mode, &targets)
+        } else {
+            node.gpu.presentation(node.card.clone(), mode, &targets)
+        };
+        targets.push(
+            presentation.map_err(|error| format!("{} ({}): {error}", mode.name, mode.gpu_name))?,
+        );
     }
     Ok(targets)
 }
@@ -149,8 +177,7 @@ impl Outputs {
     fn apply_adaptive(
         &mut self,
         state: &mut Smallvil,
-        card: &Card,
-        gpu: &Gpu,
+        devices: &Devices,
         target: &mut Targets,
     ) -> Result<()> {
         if self.previous.is_some()
@@ -175,7 +202,7 @@ impl Outputs {
             // A transient refresh change does not invalidate a draft in Settings.
             let generation = state.screens.snapshot.generation;
             let error = state.screens.snapshot.error.clone();
-            if let Err(err) = self.switch(state, card, gpu, target, next) {
+            if let Err(err) = self.switch(state, devices, target, next) {
                 if target.is_none() {
                     return Err(err);
                 }
@@ -206,6 +233,13 @@ impl Outputs {
             .collect();
         let mut wallpaper = std::mem::take(&mut self.wallpapers);
         for mode in &modes {
+            if mode.mirror {
+                // A mirror is an extra scanout of the primary's coordinates.
+                // Advertising it to Wayland would give clients a second,
+                // possibly larger rectangle at the origin.
+                self.wallpapers.push(None);
+                continue;
+            }
             let (w, h) = mode.mode.size();
             let current = Mode {
                 size: (w as i32, h as i32).into(),
@@ -260,13 +294,20 @@ impl Outputs {
         let next = kms::describe(&modes);
         if !next.is_empty() {
             if !self.last.is_empty() {
-                state.rearrange(&self.last, &next);
+                let logical = |layout: &[Monitor]| {
+                    monitors::compact(layout)
+                        .into_iter()
+                        .filter(|m| !m.mirror)
+                        .collect::<Vec<_>>()
+                };
+                state.rearrange(&logical(&self.last), &logical(&next));
             }
             self.last = monitors::compact(&next);
         }
         self.modes = modes;
         let snap = &mut state.screens.snapshot;
         snap.outputs = next;
+        snap.active_vrr.clear();
         snap.active_refresh = self.modes.iter().map(|mode| mode.refresh).collect();
         snap.generation += 1;
         snap.error.clear();
@@ -275,8 +316,7 @@ impl Outputs {
     pub(super) fn start(
         &mut self,
         state: &mut Smallvil,
-        card: &Card,
-        gpu: &Gpu,
+        devices: &Devices,
         target: &mut Targets,
         defaults: Vec<kms::Output>,
     ) -> Result<()> {
@@ -297,10 +337,10 @@ impl Outputs {
         } else {
             profile(&defaults, &self.confirmed)
         };
-        let next = create(card, gpu, &modes).or_else(|e| {
+        let next = create(devices, &modes).or_else(|e| {
             eprintln!("Vetrune DRM: cannot restore layout ({e}), trying default modes");
             modes = defaults;
-            create(card, gpu, &modes)
+            create(devices, &modes)
         })?;
         *target = Some(next);
         // Suppress another attempt at a rejected timing until the user changes
@@ -323,8 +363,7 @@ impl Outputs {
     fn switch(
         &mut self,
         state: &mut Smallvil,
-        card: &Card,
-        gpu: &Gpu,
+        devices: &Devices,
         target: &mut Targets,
         modes: Vec<kms::Output>,
     ) -> Result<()> {
@@ -333,19 +372,27 @@ impl Outputs {
             .iter()
             .map(|m| {
                 self.modes.iter().position(|old| {
-                    m.connector == old.connector && m.crtc == old.crtc && m.mode == old.mode
+                    m.gpu == old.gpu
+                        && m.connector == old.connector
+                        && m.crtc == old.crtc
+                        && m.mode == old.mode
+                        && m.vrr == old.vrr
+                        && m.mirror == old.mirror
                 })
             })
             .collect();
-        if let (Some(order), Some(frames)) = (order, target.as_mut()) {
+        // Changing the primary in a mirrored layout changes the readback source.
+        let new_source = modes.iter().any(|m| m.mirror)
+            && modes.first().map(|m| &m.name) != self.modes.first().map(|m| &m.name);
+        if let (Some(order), Some(frames)) = (order.filter(|_| !new_source), target.as_mut()) {
             let mut bank: Vec<_> = frames.drain(..).map(Some).collect();
             frames.extend(order.into_iter().map(|i| bank[i].take().unwrap()));
         } else {
             target.take();
-            match create(card, gpu, &modes) {
+            match create(devices, &modes) {
                 Ok(frames) => *target = Some(frames),
                 Err(e) => {
-                    *target = create(card, gpu, &self.modes).ok();
+                    *target = create(devices, &self.modes).ok();
                     state.force_redraw = true;
                     return Err(e);
                 }
@@ -357,13 +404,12 @@ impl Outputs {
     fn revert(
         &mut self,
         state: &mut Smallvil,
-        card: &Card,
-        gpu: &Gpu,
+        devices: &Devices,
         target: &mut Targets,
     ) -> Result<()> {
         state.screens.rollback = None;
         if let Some(previous) = self.previous.take() {
-            if let Err(e) = self.switch(state, card, gpu, target, previous) {
+            if let Err(e) = self.switch(state, devices, target, previous) {
                 // An unavailable old mode must not leave the preview in use.
                 target.take();
                 return Err(e);
@@ -375,8 +421,7 @@ impl Outputs {
     fn change(
         &mut self,
         state: &mut Smallvil,
-        card: &Card,
-        gpu: &Gpu,
+        devices: &Devices,
         target: &mut Targets,
         change: Change,
     ) -> Result<&'static str> {
@@ -393,7 +438,7 @@ impl Outputs {
                     return Ok("");
                 }
                 let old = self.modes.clone();
-                self.switch(state, card, gpu, target, next)?;
+                self.switch(state, devices, target, next)?;
                 self.previous = Some(old);
                 self.adaptive_profile = None;
                 state.screens.rollback = Some(Instant::now() + Duration::from_secs(15));
@@ -410,9 +455,7 @@ impl Outputs {
                 state.screens.snapshot.generation += 1;
                 state.screens.snapshot.error.clear();
             }
-            Change::Revert(_) if self.previous.is_some() => {
-                self.revert(state, card, gpu, target)?
-            }
+            Change::Revert(_) if self.previous.is_some() => self.revert(state, devices, target)?,
             _ => return Ok("failed"),
         }
         Ok("")
@@ -420,23 +463,23 @@ impl Outputs {
     pub(super) fn update(
         &mut self,
         state: &mut Smallvil,
-        card: &Card,
-        gpu: &Gpu,
+        devices: &mut Devices,
         target: &mut Targets,
     ) -> Result<()> {
         let now = Instant::now();
         if state.screens.scan.is_some_and(|t| t <= now) {
             state.screens.scan = None;
-            if target.is_none() || !kms::same_hardware(&self.modes, &kms::select_all(card, false)?)
-            {
+            let probed = devices.scan(false)?;
+            if target.is_none() || !kms::same_hardware(&self.modes, &probed) {
                 target.take();
                 // Query again after releasing the old scanouts: save the VT's
                 // previous framebuffer, never one of our just-dropped buffers.
-                self.start(state, card, gpu, target, kms::select_all(card, false)?)?;
+                let defaults = devices.scan(false)?;
+                self.start(state, devices, target, defaults)?;
             }
         }
         if state.screens.rollback.is_some_and(|t| t <= now) {
-            self.revert(state, card, gpu, target)?;
+            self.revert(state, devices, target)?;
         }
         if let Some((change, tx)) = state.screens.pending.take() {
             if state.screens.scan.is_some() || target.is_none() {
@@ -444,12 +487,12 @@ impl Outputs {
                 return Ok(());
             }
             let reply = self
-                .change(state, card, gpu, target, change)
+                .change(state, devices, target, change)
                 .unwrap_or_else(|e| {
                     eprintln!("Vetrune DRM: cannot change display layout: {e}");
                     "failed"
                 });
-            let applied = self.apply_adaptive(state, card, gpu, target);
+            let applied = self.apply_adaptive(state, devices, target);
             state
                 .screens
                 .respond(tx, if applied.is_err() { "failed" } else { reply });
@@ -459,7 +502,7 @@ impl Outputs {
             }
             return Ok(());
         }
-        self.apply_adaptive(state, card, gpu, target)
+        self.apply_adaptive(state, devices, target)
     }
     pub(super) fn failed(
         &mut self,

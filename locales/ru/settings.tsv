@@ -145,3 +145,12 @@ keyboard.read_failed	Ошибка чтения keyboard.json. Для замен�
 keyboard.save_failed	Не удалось сохранить настройки клавиатуры.
 keyboard.reload_failed	Сохранено. Для применения войдите в сеанс Vetrune Wayland.
 keyboard.no_layout	Для смены раскладки нужен сеанс Vetrune Wayland.
+GPU	GPU
+Mirror	Дублирование
+Mirrored display	Дублирование основного
+Mirror main display	Дублировать основной монитор
+Variable refresh rate	Переменная частота обновления
+Variable refresh unavailable	Переменная частота недоступна
+VRR is unavailable while mirroring	Переменная частота отключена при дублировании.
+VRR enabled by driver	Драйвер включил переменную частоту
+Driver kept fixed refresh	Драйвер оставил фиксированную частоту

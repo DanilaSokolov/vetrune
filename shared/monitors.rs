@@ -18,6 +18,20 @@ pub struct Monitor {
     pub mode: Mode,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modes: Vec<Mode>,
+    /// Mirror the primary output instead of extending the desktop geometry.
+    #[serde(default)]
+    pub mirror: bool,
+    /// User-selected variable refresh mode. The compositor may ignore it when
+    /// the output is not capable or is currently mirrored.
+    #[serde(default)]
+    pub vrr: bool,
+    /// Reported by the active compositor snapshot, never sent in a compact
+    /// apply request.
+    #[serde(default)]
+    pub vrr_capable: bool,
+    /// Reported GPU/adapter label, never sent in a compact apply request.
+    #[serde(default)]
+    pub gpu: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -27,6 +41,9 @@ pub struct Snapshot {
     /// Current millihertz in outputs order. Never persist a temporary power mode.
     #[serde(default)]
     pub active_refresh: Vec<u32>,
+    /// CRTC VRR readback, in output order. Empty until the first modeset.
+    #[serde(default)]
+    pub active_vrr: Vec<bool>,
     pub remaining: u32,
     pub error: String,
 }
@@ -43,16 +60,24 @@ pub fn compact(monitors: &[Monitor]) -> Vec<Monitor> {
         .iter()
         .map(|m| Monitor {
             name: m.name.clone(),
-            x: m.x,
-            y: m.y,
+            x: if m.mirror { 0 } else { m.x },
+            y: if m.mirror { 0 } else { m.y },
             mode: m.mode,
             modes: vec![],
+            mirror: m.mirror,
+            vrr: m.vrr && !m.mirror,
+            vrr_capable: false,
+            gpu: String::new(),
         })
         .collect()
 }
 
 pub fn valid(layout: &[Monitor]) -> bool {
-    if layout.is_empty() || layout.len() > 32 || (layout[0].x, layout[0].y) != (0, 0) {
+    if layout.is_empty()
+        || layout.len() > 32
+        || layout[0].mirror
+        || (layout[0].x, layout[0].y) != (0, 0)
+    {
         return false;
     }
     for (i, m) in layout.iter().enumerate() {
@@ -63,30 +88,39 @@ pub fn valid(layout: &[Monitor]) -> bool {
             || m.mode.refresh == 0
             || layout[..i]
                 .iter()
-                .any(|o| o.name == m.name || overlap(m, o))
+                .any(|o| o.name == m.name || (!m.mirror && !o.mirror && overlap(m, o)))
         {
+            return false;
+        }
+        if m.mirror && ((m.x, m.y) != (0, 0) || m.vrr) {
             return false;
         }
     }
     // A positive length of shared edge is required. A corner alone leaves
     // the pointer no usable path between the two parts of the desktop.
+    let physical: Vec<_> = layout
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| (!m.mirror).then_some(i))
+        .collect();
     let mut seen = vec![false; layout.len()];
     seen[0] = true;
     loop {
         let mut progress = false;
-        for (i, m) in layout.iter().enumerate() {
+        for &i in &physical {
+            let m = &layout[i];
             if !seen[i]
                 && layout
                     .iter()
                     .enumerate()
-                    .any(|(j, o)| seen[j] && adjacent(m, o))
+                    .any(|(j, o)| !o.mirror && seen[j] && adjacent(m, o))
             {
                 seen[i] = true;
                 progress = true;
             }
         }
         if !progress {
-            return seen.iter().all(|v| *v);
+            return physical.iter().all(|&i| seen[i]);
         }
     }
 }
@@ -107,7 +141,7 @@ fn adjacent(a: &Monitor, b: &Monitor) -> bool {
 
 #[allow(dead_code)]
 pub fn primary(layout: &mut [Monitor], index: usize) {
-    if index >= layout.len() {
+    if index >= layout.len() || layout[index].mirror {
         return;
     }
     layout[..=index].rotate_right(1);
@@ -115,11 +149,18 @@ pub fn primary(layout: &mut [Monitor], index: usize) {
 }
 
 fn normalize(layout: &mut [Monitor]) {
-    let Some(first) = layout.first() else { return };
+    let Some(first) = layout.iter().find(|m| !m.mirror) else {
+        return;
+    };
     let (x, y) = (first.x, first.y);
     for m in layout {
-        m.x -= x;
-        m.y -= y;
+        if m.mirror {
+            m.x = 0;
+            m.y = 0;
+        } else {
+            m.x -= x;
+            m.y -= y;
+        }
     }
 }
 
@@ -174,14 +215,32 @@ fn attach(layout: &mut [Monitor], fixed: &[usize], idx: usize) {
 /// Keep a connected group intact and reattach displaced displays, placing
 /// the dragged rectangle last so that dragging never pushes the primary.
 pub fn arrange(layout: &mut [Monitor], moved: usize) {
-    if layout.len() < 2 {
+    for monitor in layout.iter_mut().filter(|m| m.mirror) {
+        monitor.x = 0;
+        monitor.y = 0;
+    }
+    let physical: Vec<_> = layout
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| (!m.mirror).then_some(i))
+        .collect();
+    let moved_position = physical.iter().position(|&i| i == moved);
+    // Mirroring a middle display can split the desktop. Reattach all
+    // remaining logical outputs even when the moved output is now a mirror.
+    if physical.len() < 2 {
         normalize(layout);
         return;
     }
-    let anchor = if moved == 0 { 1 } else { 0 };
+    let anchor = if moved_position == Some(0) {
+        physical[1]
+    } else {
+        physical[0]
+    };
     let mut fixed = vec![anchor];
-    let mut waiting: Vec<_> = (0..layout.len())
-        .filter(|&i| i != anchor && i != moved)
+    let mut waiting: Vec<_> = physical
+        .iter()
+        .copied()
+        .filter(|&i| i != anchor && (moved == usize::MAX || i != moved))
         .collect();
     while !waiting.is_empty() {
         let index = waiting.iter().position(|&i| {
@@ -194,7 +253,7 @@ pub fn arrange(layout: &mut [Monitor], moved: usize) {
         }
         fixed.push(idx);
     }
-    if moved < layout.len() {
+    if moved_position.is_some() {
         attach(layout, &fixed, moved);
     }
     normalize(layout);

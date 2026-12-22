@@ -1,12 +1,13 @@
 //! Cursor planes for the legacy KMS path. The compositor invalidates these
 //! buffers on every modeset, hotplug, seat change and lock.
-use super::{kms::Output, Card};
+use super::{devices::Devices, kms::Output, Card};
 use drm::{
     buffer::{Buffer, DrmFourcc},
     control::{crtc, dumbbuffer::DumbBuffer, Device as ControlDevice},
     Device, DriverCapability,
 };
 use std::io;
+use std::rc::Rc;
 
 pub(super) const POINTER: [&str; 22] = [
     "#",
@@ -154,11 +155,13 @@ impl Cursors {
     /// False requests a software cursor until the next output reconfiguration.
     pub(super) fn update(
         &mut self,
-        card: &Card,
+        devices: &Devices,
         modes: &[Output],
         pos: Option<(i32, i32)>,
     ) -> bool {
-        if !self.enabled || self.failed {
+        // Mirror destinations share the software pointer with the primary
+        // so scaling, bars and the click location always agree.
+        if !self.enabled || self.failed || modes.iter().any(|m| m.mirror) {
             return pos.is_none();
         }
         let active = pos.and_then(|(x, y)| {
@@ -169,7 +172,7 @@ impl Cursors {
                     .then_some((output, (dx, dy)))
             })
         });
-        match self.place(card, active) {
+        match self.place(devices, active) {
             Ok(()) => true,
             Err(e) => {
                 eprintln!("Vetrune DRM: using software cursor ({e})");
@@ -180,16 +183,28 @@ impl Cursors {
         }
     }
 
-    fn place(&mut self, card: &Card, active: Option<(&Output, (i32, i32))>) -> io::Result<()> {
+    fn place(
+        &mut self,
+        devices: &Devices,
+        active: Option<(&Output, (i32, i32))>,
+    ) -> io::Result<()> {
         for surface in &mut self.surfaces {
-            if active.is_none_or(|(output, _)| output.crtc != surface.crtc) {
+            if active.is_none_or(|(output, _)| {
+                output.crtc != surface.crtc
+                    || !Rc::ptr_eq(&devices.get(output).card.0, &surface.card.0)
+            }) {
                 surface.place(None)?;
             }
         }
         let Some((output, position)) = active else {
             return Ok(());
         };
-        if let Some(surface) = self.surfaces.iter_mut().find(|s| s.crtc == output.crtc) {
+        let card = &devices.get(output).card;
+        if let Some(surface) = self
+            .surfaces
+            .iter_mut()
+            .find(|s| s.crtc == output.crtc && Rc::ptr_eq(&s.card.0, &card.0))
+        {
             return surface.place(Some(position));
         }
         let mut surface = CursorSurface::new(card, output)?;

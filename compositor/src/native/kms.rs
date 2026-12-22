@@ -3,9 +3,11 @@
 use drm::{
     buffer::{Buffer as DrmBuffer, DrmFourcc},
     control::{
-        connector, crtc, dumbbuffer::DumbBuffer, framebuffer, Device as ControlDevice, Event, Mode,
-        ModeTypeFlags, PageFlipFlags,
+        atomic::AtomicModeReq, connector, crtc, dumbbuffer::DumbBuffer, framebuffer, property,
+        AtomicCommitFlags, Device as ControlDevice, Event, Mode, ModeTypeFlags, PageFlipFlags,
+        ResourceHandle,
     },
+    ClientCapability, Device as DrmDevice,
 };
 use std::{
     collections::HashMap,
@@ -26,6 +28,11 @@ pub struct Output {
     pub name: String,
     pub mode: Mode,
     pub refresh: u32,
+    pub(super) gpu: usize,
+    pub(super) gpu_name: String,
+    pub(super) mirror: bool,
+    pub(super) vrr: bool,
+    pub(super) vrr_capable: bool,
     pub(crate) crtc: crtc::Handle,
     /// Position in the logical DRM desktop.  The first connector starts at
     /// the origin and additional connectors are laid out left-to-right.
@@ -42,6 +49,156 @@ fn mode_key(mode: Mode) -> (u16, u16, u32) {
     (mode.size().0, mode.size().1, mode_refresh(mode))
 }
 
+fn property<T: ResourceHandle>(
+    card: &Card,
+    handle: T,
+    name: &[u8],
+) -> Option<(property::Handle, u64, property::Info)> {
+    let properties = card.get_properties(handle).ok()?;
+    let result = properties.iter().find_map(|(handle, value)| {
+        let info = card.get_property(*handle).ok()?;
+        (info.name().to_bytes() == name).then_some((*handle, *value, info))
+    });
+    result
+}
+
+fn current_property<T: ResourceHandle>(
+    card: &Card,
+    handle: T,
+    id: property::Handle,
+) -> Option<u64> {
+    let properties = card.get_properties(handle).ok()?;
+    let result = properties
+        .iter()
+        .find_map(|(current, value)| (*current == id).then_some(*value));
+    result
+}
+
+fn write_property(
+    card: &Card,
+    handle: crtc::Handle,
+    id: property::Handle,
+    info: &property::Info,
+    value: u64,
+) -> io::Result<()> {
+    if info.atomic() {
+        let mut request = AtomicModeReq::new();
+        request.add_raw_property(handle.into(), id, value);
+        card.atomic_commit(AtomicCommitFlags::ALLOW_MODESET, request)
+    } else {
+        card.set_property(handle, id, value)
+    }
+}
+
+fn output_vrr_capable(card: &Card, connector: connector::Handle, crtc: crtc::Handle) -> bool {
+    let Some((_, connector_value, _)) = property(card, connector, b"vrr_capable") else {
+        return false;
+    };
+    connector_value != 0
+        && property(card, crtc, b"VRR_ENABLED").is_some_and(|(_, _, info)| info.mutable())
+}
+
+/// A best-effort VRR property lease. The driver is queried after every write;
+/// a successful ioctl that leaves a different value is treated as unsupported.
+/// A failed request is deliberately non-fatal so a monitor remains usable with
+/// fixed refresh. The old value is restored before the guard is dropped.
+pub(super) struct Vrr {
+    card: Card,
+    crtc: crtc::Handle,
+    property: property::Handle,
+    info: property::Info,
+    original: u64,
+    requested: u64,
+    attempted: bool,
+    active: bool,
+}
+
+impl Vrr {
+    pub(super) fn for_output(card: Card, output: &Output) -> Option<Self> {
+        if !output.vrr_capable {
+            return None;
+        }
+        let (property, original, info) = property(&card, output.crtc, b"VRR_ENABLED")?;
+        if !info.mutable() {
+            return None;
+        }
+        let requested = u64::from(output.vrr);
+        Some(Self {
+            card,
+            crtc: output.crtc,
+            property,
+            info,
+            original,
+            requested,
+            attempted: false,
+            active: false,
+        })
+    }
+
+    pub(super) fn apply_after_modeset(&mut self, output: &str) {
+        if self.attempted {
+            return;
+        }
+        self.attempted = true;
+        if current_property(&self.card, self.crtc, self.property) == Some(self.requested) {
+            self.active = self.requested == 1;
+            return;
+        }
+        if let Err(error) = write_property(
+            &self.card,
+            self.crtc,
+            self.property,
+            &self.info,
+            self.requested,
+        ) {
+            eprintln!(
+                "Vetrune DRM: cannot {} VRR on {output}: {error}",
+                if self.requested == 1 {
+                    "enable"
+                } else {
+                    "disable"
+                }
+            );
+            self.active = current_property(&self.card, self.crtc, self.property) == Some(1);
+            return;
+        }
+        if current_property(&self.card, self.crtc, self.property) == Some(self.requested) {
+            self.active = self.requested == 1;
+            return;
+        }
+        eprintln!("Vetrune DRM: driver did not activate requested VRR state on {output}");
+        let _ = write_property(
+            &self.card,
+            self.crtc,
+            self.property,
+            &self.info,
+            self.original,
+        );
+        self.active = current_property(&self.card, self.crtc, self.property) == Some(1);
+    }
+
+    pub(super) fn active(&self) -> bool {
+        self.active
+    }
+}
+
+impl Drop for Vrr {
+    fn drop(&mut self) {
+        if current_property(&self.card, self.crtc, self.property) == Some(self.original) {
+            return;
+        }
+        if let Err(error) = write_property(
+            &self.card,
+            self.crtc,
+            self.property,
+            &self.info,
+            self.original,
+        ) {
+            eprintln!("Vetrune DRM: cannot restore VRR state: {error}");
+        }
+    }
+}
+
 pub(super) fn describe(outputs: &[Output]) -> Vec<crate::monitors::Monitor> {
     outputs
         .iter()
@@ -54,6 +211,10 @@ pub(super) fn describe(outputs: &[Output]) -> Vec<crate::monitors::Monitor> {
                 height: u32::from(output.mode.size().1),
                 refresh: output.refresh,
             },
+            gpu: output.gpu_name.clone(),
+            mirror: output.mirror,
+            vrr: output.vrr,
+            vrr_capable: output.vrr_capable,
             modes: output
                 .available_modes
                 .iter()
@@ -78,11 +239,13 @@ pub(super) fn configure(
     let mut used = std::collections::HashSet::new();
 
     for setting in settings {
-        let Some((index, current)) = outputs
-            .iter()
-            .enumerate()
-            .find(|(index, output)| !used.contains(index) && output.name == setting.name)
-        else {
+        let Some((index, current)) = outputs.iter().enumerate().find(|(index, output)| {
+            !used.contains(index)
+                && output.name == setting.name
+                && (setting.gpu.is_empty()
+                    || output.gpu_name.is_empty()
+                    || output.gpu_name == setting.gpu)
+        }) else {
             return Err(format!("display is no longer connected: {}", setting.name).into());
         };
         let selected_key = (
@@ -107,7 +270,13 @@ pub(super) fn configure(
         let mut output = current.clone();
         output.mode = mode;
         output.refresh = mode_refresh(mode);
-        output.position = (setting.x, setting.y);
+        output.position = if setting.mirror {
+            (0, 0)
+        } else {
+            (setting.x, setting.y)
+        };
+        output.mirror = setting.mirror;
+        output.vrr = setting.vrr && !setting.mirror && output.vrr_capable;
         configured.push(output);
         used.insert(index);
     }
@@ -119,40 +288,38 @@ pub(super) fn configure(
 }
 
 pub(super) fn same_hardware(a: &[Output], b: &[Output]) -> bool {
-    let mut left: Vec<_> = a
-        .iter()
-        .map(|output| {
-            let mut modes: Vec<_> = output
-                .available_modes
-                .iter()
-                .map(|mode| mode_key(*mode))
-                .collect();
-            modes.sort_unstable();
-            (output.name.clone(), output.connector, output.crtc, modes)
+    // The mode inventory is sorted and deduplicated during probing.
+    // Compare connector identities independently of the user's primary order.
+    a.len() == b.len()
+        && a.iter().all(|left| {
+            b.iter().any(|right| {
+                left.gpu == right.gpu
+                    && left.gpu_name == right.gpu_name
+                    && left.name == right.name
+                    && left.connector == right.connector
+                    && left.crtc == right.crtc
+                    && left.vrr_capable == right.vrr_capable
+                    && left.available_modes.iter().copied().map(mode_key).eq(right
+                        .available_modes
+                        .iter()
+                        .copied()
+                        .map(mode_key))
+            })
         })
-        .collect();
-    let mut right: Vec<_> = b
-        .iter()
-        .map(|output| {
-            let mut modes: Vec<_> = output
-                .available_modes
-                .iter()
-                .map(|mode| mode_key(*mode))
-                .collect();
-            modes.sort_unstable();
-            (output.name.clone(), output.connector, output.crtc, modes)
-        })
-        .collect();
-    left.sort_by(|a, b| a.0.cmp(&b.0));
-    right.sort_by(|a, b| a.0.cmp(&b.0));
-    left == right
 }
 
 pub(super) fn same_configuration(a: &Output, b: &Output) -> bool {
-    a.connector == b.connector && a.crtc == b.crtc && a.position == b.position && a.mode == b.mode
+    a.name == b.name
+        && a.gpu == b.gpu
+        && a.connector == b.connector
+        && a.crtc == b.crtc
+        && a.position == b.position
+        && a.mode == b.mode
+        && a.mirror == b.mirror
+        && a.vrr == b.vrr
 }
 
-fn mode_refresh(mode: Mode) -> u32 {
+pub(super) fn mode_refresh(mode: Mode) -> u32 {
     let (_, _, horizontal) = mode.hsync();
     let (_, _, vertical) = mode.vsync();
     let total = u64::from(horizontal) * u64::from(vertical) * u64::from(mode.vscan().max(1));
@@ -168,7 +335,7 @@ pub(super) fn adaptive_refresh(outputs: &mut [Output], limit_hz: u32) {
     // Allow a nominal 60/90 Hz timing with fractional clock rounding.
     let ceiling = limit_hz * 1000 + 100;
     for output in outputs {
-        if limit_hz >= 180 || output.refresh <= ceiling {
+        if output.vrr || limit_hz >= 180 || output.refresh <= ceiling {
             continue;
         }
         let best = output
@@ -204,7 +371,7 @@ fn valid(mode: &Mode) -> bool {
             .intersects(drm::control::ModeFlags::INTERLACE | drm::control::ModeFlags::DBLSCAN)
         && mode_refresh(*mode) > 0
 }
-fn choose_mode(modes: &[Mode], primary: bool) -> Result<Mode> {
+pub(super) fn choose_mode(modes: &[Mode], primary: bool) -> Result<Mode> {
     let modes: Vec<_> = modes.iter().copied().filter(valid).collect();
     let best = |size| {
         modes
@@ -251,7 +418,10 @@ fn choose_mode(modes: &[Mode], primary: bool) -> Result<Mode> {
 /// claimed CRTCs while walking the connectors and retain the original CRTC
 /// routing for restoration on shutdown.  `VETRUNE_DRM_CONNECTOR` remains an
 /// explicit single-output override.
-pub fn select_all(card: &Card, startup: bool) -> Result<Vec<Output>> {
+pub fn select_all(card: &Card) -> Result<Vec<Output>> {
+    if let Err(error) = card.set_client_capability(ClientCapability::Atomic, true) {
+        eprintln!("Vetrune DRM: atomic client capability unavailable: {error}");
+    }
     let resources = card.resource_handles()?;
     let requested = std::env::var("VETRUNE_DRM_CONNECTOR")
         .ok()
@@ -311,13 +481,9 @@ pub fn select_all(card: &Card, startup: bool) -> Result<Vec<Output>> {
         let mut available_modes: Vec<_> = info.modes().iter().copied().filter(valid).collect();
         available_modes.sort_by_key(|m| mode_key(*m));
         available_modes.dedup_by_key(|m| mode_key(*m));
-        let mode = match choose_mode(info.modes(), startup && outputs.is_empty()) {
+        let mode = match choose_mode(info.modes(), false) {
             Ok(mode) => mode,
             Err(e) => {
-                if startup && outputs.is_empty() && std::env::var_os("VETRUNE_RESOLUTION").is_some()
-                {
-                    return Err(e);
-                }
                 failures.push(format!("{name}: {e}"));
                 continue;
             }
@@ -355,6 +521,11 @@ pub fn select_all(card: &Card, startup: bool) -> Result<Vec<Output>> {
                 name,
                 mode,
                 refresh: mode_refresh(mode),
+                gpu: 0,
+                gpu_name: String::new(),
+                mirror: false,
+                vrr: false,
+                vrr_capable: output_vrr_capable(card, info.handle(), crtc),
                 crtc,
                 position: (0, 0),
                 available_modes,
@@ -379,14 +550,6 @@ pub fn select_all(card: &Card, startup: bool) -> Result<Vec<Output>> {
         ));
         return Err(failures.join(", ").into());
     }
-    // The DRM API exposes no compositor-wide layout.  Keep the default
-    // deterministic and allow callers to place outputs later without changing
-    // connector selection or modesetting state.
-    let mut x = 0i32;
-    for output in &mut outputs {
-        output.position = (x, 0);
-        x = x.saturating_add(i32::from(output.mode.size().0));
-    }
     if !failures.is_empty() {
         eprintln!("Vetrune DRM: skipped outputs: {}", failures.join(", "));
     }
@@ -405,6 +568,7 @@ pub struct Scanout {
     front: usize,
     flip_pending: bool,
     modeset: bool,
+    vrr: Option<Vrr>,
     client: Option<super::bypass::ClientFrame>,
     pending_client: Option<super::bypass::ClientFrame>,
 }
@@ -413,6 +577,7 @@ impl Scanout {
     pub fn new(card: Card, output: &Output) -> Result<Self> {
         let (width, height) = output.mode.size();
         let size = (u32::from(width), u32::from(height));
+        let vrr = Vrr::for_output(card.clone(), output);
         let mut this = Self {
             card,
             output: output.clone(),
@@ -420,6 +585,7 @@ impl Scanout {
             front: 0,
             flip_pending: false,
             modeset: false,
+            vrr,
             client: None,
             pending_client: None,
         };
@@ -442,6 +608,10 @@ impl Scanout {
         Ok(this)
     }
 
+    pub(super) fn vrr_active(&self) -> bool {
+        self.vrr.as_ref().is_some_and(Vrr::active)
+    }
+
     fn wait_flip(&mut self) -> Result<()> {
         if !self.flip_pending {
             return Ok(());
@@ -462,24 +632,38 @@ impl Scanout {
             events: libc::POLLIN,
             revents: 0,
         };
-        // SAFETY: one live pollfd referring to our owned card descriptor.
-        let result = unsafe { libc::poll(&mut pollfd, 1, 1000) };
-        if result == 0 {
-            return Err("timed out waiting for DRM page flip".into());
-        }
-        if result < 0 {
-            return Err(io::Error::last_os_error().into());
-        }
-        for event in self.card.receive_events()? {
-            if matches!(event, Event::PageFlip(ref page) if page.crtc == self.output.crtc) {
-                self.flip_pending = false;
-                break;
-            } else {
-                self.card.0.events.borrow_mut().push(event);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while self.flip_pending {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Err("timed out waiting for DRM page flip".into());
             }
-        }
-        if self.flip_pending {
-            return Err("DRM returned no matching page-flip event".into());
+            // SAFETY: one live pollfd referring to our owned card descriptor.
+            let result = unsafe { libc::poll(&mut pollfd, 1, left.as_millis().max(1) as i32) };
+            if result < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error.into());
+            }
+            if result == 0 {
+                continue;
+            }
+            if pollfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                return Err("DRM descriptor unavailable during page flip".into());
+            }
+            // Other CRTCs on the card share this fd. Drain the entire batch,
+            // including events following our own completion.
+            for event in self.card.receive_events()? {
+                match event {
+                    Event::PageFlip(page) if page.crtc == self.output.crtc => {
+                        self.flip_pending = false
+                    }
+                    other @ Event::PageFlip(_) => self.card.0.events.borrow_mut().push(other),
+                    _ => (),
+                }
+            }
         }
         Ok(())
     }
@@ -507,6 +691,9 @@ impl Scanout {
                 return Ok(false);
             }
             self.modeset = true;
+            if let Some(vrr) = self.vrr.as_mut() {
+                vrr.apply_after_modeset(&self.output.name);
+            }
         } else {
             if self
                 .card
@@ -559,6 +746,9 @@ impl Scanout {
                 Some(self.output.mode),
             )?;
             self.modeset = true;
+            if let Some(vrr) = self.vrr.as_mut() {
+                vrr.apply_after_modeset(&self.output.name);
+            }
         } else {
             self.card
                 .page_flip(self.output.crtc, framebuffer, PageFlipFlags::EVENT, None)?;
@@ -581,6 +771,9 @@ impl Scanout {
 impl Drop for Scanout {
     fn drop(&mut self) {
         let _ = self.wait_flip();
+        // Restore the driver's original VRR state before restoring the old
+        // framebuffer and connector routing.
+        let _ = self.vrr.take();
         if self.modeset {
             if let Some(old_fb) = self.output.old_crtc.framebuffer() {
                 let _ = self.card.set_crtc(

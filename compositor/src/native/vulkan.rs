@@ -5,6 +5,7 @@ use ash::{ext, khr, vk};
 use std::{
     env,
     os::fd::{AsFd, AsRawFd},
+    rc::Rc,
     sync::mpsc,
 };
 use wgpu::hal::api::Vulkan;
@@ -111,24 +112,61 @@ impl Gpu {
             linear,
         })
     }
+    pub(super) fn name(&self) -> String {
+        self.adapter.get_info().name
+    }
     pub(super) fn presentation(
         &self,
         card: Card,
         mode: &kms::Output,
         previous: &[Presentation],
     ) -> Result<Presentation> {
+        self.presentation_inner(card, mode, previous, false)
+    }
+    /// Create a KMS-copy presentation whose final pixels can be shared with
+    /// mirror outputs on this or another GPU. Direct WSI has no readable
+    /// compositor image, so a mirror source must use this path.
+    pub(super) fn mirror_source(
+        &self,
+        card: Card,
+        mode: &kms::Output,
+        previous: &[Presentation],
+    ) -> Result<Presentation> {
+        self.presentation_inner(card, mode, previous, true)
+    }
+    fn presentation_inner(
+        &self,
+        card: Card,
+        mode: &kms::Output,
+        previous: &[Presentation],
+        mirror_source: bool,
+    ) -> Result<Presentation> {
         let (w, h) = mode.mode.size();
         let (width, height) = (w as u32, h as u32);
         let choice = env::var("VETRUNE_DRM_PRESENT").unwrap_or_else(|_| "auto".into());
+        let vrr = mode.vrr;
         let direct = match choice.as_str() {
-            "auto" | "direct" => match self.direct(card.clone(), mode, previous) {
-                Ok(output) => Some(output),
-                Err(e) if choice == "auto" => {
-                    eprintln!("Direct Vulkan display unavailable ({e}), using KMS copy");
-                    None
+            "auto" if vrr => {
+                eprintln!("Vetrune presentation: VRR output requires KMS copy");
+                None
+            }
+            "direct" if vrr => {
+                return Err("direct Vulkan presentation cannot control a VRR CRTC".into());
+            }
+            "direct" if mirror_source => {
+                return Err("mirror source presentation requires KMS copy".into());
+            }
+            "auto" | "direct" if !mirror_source => {
+                match self.direct(card.clone(), mode, previous) {
+                    Ok(output) => Some(output),
+                    Err(e) if choice == "auto" => {
+                        eprintln!("Direct Vulkan display unavailable ({e}), using KMS copy");
+                        None
+                    }
+                    Err(e) => return Err(e),
                 }
-                Err(e) => return Err(e),
-            },
+            }
+            "auto" | "direct" => None,
             "copy" => None,
             _ => return Err("VETRUNE_DRM_PRESENT must be auto, direct or copy".into()),
         };
@@ -178,6 +216,10 @@ impl Gpu {
             target,
             renderer,
             pointer,
+            mirror_format: format,
+            mirror_renderer: None,
+            readback: None,
+            capture_readback: mirror_source,
             failures: 0,
         })
     }
@@ -235,10 +277,14 @@ impl Gpu {
                 continue;
             }
             let index = i as u32;
-            if previous
-                .iter()
-                .any(|p| matches!(&p.target, Target::Direct(d) if d.plane==index))
-            {
+            if previous.iter().any(|p| {
+                matches!(
+                    &p.target,
+                    Target::Direct(d)
+                        if d.plane == index
+                            && Rc::ptr_eq(&card.0, &d._lease._card.0)
+                )
+            }) {
                 continue;
             }
             if !unsafe { api.get_display_plane_supported_displays(physical, index) }?
@@ -343,13 +389,371 @@ enum Target {
     },
 }
 
+/// Keep the primary's staging buffer mapped only until this batch has
+/// reached every mirror. A map is CPU-accessible even across devices and
+/// avoids allocating and copying a second full-resolution image each frame.
+pub(super) struct MirrorFrame {
+    width: u32,
+    height: u32,
+    stride: usize,
+    staging: wgpu::Buffer,
+}
+
+impl Drop for MirrorFrame {
+    fn drop(&mut self) {
+        self.staging.unmap();
+    }
+}
+
+impl MirrorFrame {
+    fn read(
+        gpu: &Gpu,
+        texture: &wgpu::Texture,
+        staging: &wgpu::Buffer,
+        stride: u32,
+    ) -> Result<Self> {
+        let size = texture.size();
+        let mut commands = gpu.device.create_command_encoder(&Default::default());
+        commands.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: Some(size.height),
+                },
+            },
+            size,
+        );
+        gpu.queue.submit([commands.finish()]);
+        let (tx, rx) = mpsc::sync_channel(1);
+        staging
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |status| {
+                let _ = tx.send(status);
+            });
+        gpu.device.poll(wgpu::PollType::Wait)?;
+        rx.recv()??;
+        Ok(Self {
+            width: size.width,
+            height: size.height,
+            stride: stride as usize,
+            staging: staging.clone(),
+        })
+    }
+}
+
+struct MirrorRenderer {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    params: wgpu::Buffer,
+    texture: Option<wgpu::Texture>,
+    bind_group: Option<wgpu::BindGroup>,
+}
+
+impl MirrorRenderer {
+    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Vetrune mirror layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Vetrune mirror shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+struct Params {
+    scale: vec2<f32>,
+};
+@group(0) @binding(0) var mirror_sampler: sampler;
+@group(0) @binding(1) var mirror_texture: texture_2d<f32>;
+@group(0) @binding(2) var<uniform> params: Params;
+
+struct VertexOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> VertexOut {
+    let positions = array<vec2<f32>, 6>(
+        vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, 1.0), vec2<f32>(1.0, -1.0),
+        vec2<f32>(-1.0, 1.0), vec2<f32>(1.0, -1.0), vec2<f32>(-1.0, -1.0),
+    );
+    var output: VertexOut;
+    let position = positions[index] * params.scale;
+    output.position = vec4<f32>(position, 0.0, 1.0);
+    output.uv = vec2<f32>((positions[index].x + 1.0) * 0.5,
+                          (1.0 - positions[index].y) * 0.5);
+    return output;
+}
+
+@fragment
+fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
+    return textureSample(mirror_texture, mirror_sampler, input.uv);
+}
+"#
+                .into(),
+            ),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Vetrune mirror pipeline layout"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Vetrune mirror pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("Vetrune mirror sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Vetrune mirror parameters"),
+            size: 8,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            pipeline,
+            layout,
+            sampler,
+            params,
+            texture: None,
+            bind_group: None,
+        }
+    }
+
+    fn draw(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target: &wgpu::TextureView,
+        target_width: u32,
+        target_height: u32,
+        source: &MirrorFrame,
+    ) {
+        let recreate = self.texture.as_ref().is_none_or(|texture| {
+            let size = texture.size();
+            size.width != source.width || size.height != source.height
+        });
+        if recreate {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("Vetrune mirror source"),
+                size: wgpu::Extent3d {
+                    width: source.width,
+                    height: source.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Bgra8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Vetrune mirror bind group"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.params.as_entire_binding(),
+                    },
+                ],
+            }));
+            self.texture = Some(texture);
+        }
+        let texture = self.texture.as_ref().unwrap();
+        queue.write_texture(
+            texture.as_image_copy(),
+            &source.staging.slice(..).get_mapped_range(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(source.stride as u32),
+                rows_per_image: Some(source.height),
+            },
+            texture.size(),
+        );
+        let source_ratio = source.width as f32 / source.height as f32;
+        let target_ratio = target_width as f32 / target_height as f32;
+        let (scale_x, scale_y) = if source_ratio > target_ratio {
+            (1.0, target_ratio / source_ratio)
+        } else {
+            (source_ratio / target_ratio, 1.0)
+        };
+        queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&[scale_x, scale_y]));
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Vetrune mirror pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, self.bind_group.as_ref().unwrap(), &[]);
+            pass.draw(0..6, 0..1);
+        }
+        queue.submit([encoder.finish()]);
+    }
+}
+
 pub(super) struct Presentation {
     target: Target,
     renderer: Renderer,
     pointer: wgpu::BindGroup,
+    mirror_format: wgpu::TextureFormat,
+    mirror_renderer: Option<MirrorRenderer>,
+    readback: Option<MirrorFrame>,
+    capture_readback: bool,
     failures: u8,
 }
 impl Presentation {
+    pub(super) fn vrr_active(&self) -> bool {
+        matches!(&self.target, Target::Copy { scanout, .. } if scanout.vrr_active())
+    }
+    pub(super) fn take_mirror_frame(&mut self) -> Option<MirrorFrame> {
+        self.readback.take()
+    }
+    fn render_mirror(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+        source: &MirrorFrame,
+    ) {
+        let format = self.mirror_format;
+        let renderer = self
+            .mirror_renderer
+            .get_or_insert_with(|| MirrorRenderer::new(&gpu.device, format));
+        renderer.draw(&gpu.device, &gpu.queue, target, width, height, source);
+    }
+    /// Present the already-composited primary image with exact aspect-fit
+    /// letterboxing. The source pixels are uploaded to the destination GPU,
+    /// so this works even when the outputs do not share a physical device.
+    pub(super) fn draw_mirror(&mut self, gpu: &Gpu, source: &MirrorFrame) -> Result<(bool, bool)> {
+        let (width, height) = match &self.target {
+            Target::Direct(direct) => (direct.config.width, direct.config.height),
+            Target::Copy { texture, .. } => {
+                let size = texture.size();
+                (size.width, size.height)
+            }
+        };
+        if matches!(&self.target, Target::Direct(_)) {
+            let image = match &mut self.target {
+                Target::Direct(direct) => match direct.surface.get_current_texture() {
+                    Ok(frame) => frame,
+                    Err(wgpu::SurfaceError::Timeout) if self.failures < 3 => {
+                        self.failures += 1;
+                        return Ok((true, false));
+                    }
+                    Err(e) => return Err(e.into()),
+                },
+                Target::Copy { .. } => unreachable!(),
+            };
+            self.failures = 0;
+            let view = image.texture.create_view(&Default::default());
+            self.render_mirror(gpu, &view, width, height, source);
+            image.present();
+            return Ok((false, true));
+        }
+
+        if width == source.width && height == source.height {
+            if let Target::Copy { scanout, .. } = &mut self.target {
+                scanout.present(&source.staging.slice(..).get_mapped_range(), source.stride)?;
+                return Ok((false, true));
+            }
+        }
+
+        let view = match &self.target {
+            Target::Copy { texture, .. } => texture.create_view(&Default::default()),
+            Target::Direct(_) => unreachable!(),
+        };
+        self.render_mirror(gpu, &view, width, height, source);
+        if let Target::Copy {
+            texture,
+            staging,
+            stride,
+            scanout,
+            ..
+        } = &mut self.target
+        {
+            let frame = MirrorFrame::read(gpu, texture, staging, *stride)?;
+            scanout.present(&frame.staging.slice(..).get_mapped_range(), frame.stride)?;
+        }
+        Ok((false, true))
+    }
     pub(super) fn prepare(&mut self, gpu: &Gpu, frame: &Frame, layers: &crate::export::Exporter) {
         for layer in &frame.layers {
             if let Some(import) = layers.imported(layer.id) {
@@ -417,32 +821,11 @@ impl Presentation {
                 let more = self
                     .renderer
                     .draw(device, queue, view, width, height, frame);
-                let mut commands = device.create_command_encoder(&Default::default());
-                commands.copy_texture_to_buffer(
-                    texture.as_image_copy(),
-                    wgpu::TexelCopyBufferInfo {
-                        buffer: staging,
-                        layout: wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(*stride),
-                            rows_per_image: Some(height),
-                        },
-                    },
-                    texture.size(),
-                );
-                queue.submit([commands.finish()]);
-                let (tx, rx) = mpsc::sync_channel(1);
-                staging
-                    .slice(..)
-                    .map_async(wgpu::MapMode::Read, move |status| {
-                        let _ = tx.send(status);
-                    });
-                device.poll(wgpu::PollType::Wait)?;
-                rx.recv()??;
-                let result =
-                    scanout.present(&staging.slice(..).get_mapped_range(), *stride as usize);
-                staging.unmap();
-                result?;
+                let frame = MirrorFrame::read(gpu, texture, staging, *stride)?;
+                scanout.present(&frame.staging.slice(..).get_mapped_range(), frame.stride)?;
+                if self.capture_readback {
+                    self.readback = Some(frame);
+                }
                 Ok((more, true))
             }
         }

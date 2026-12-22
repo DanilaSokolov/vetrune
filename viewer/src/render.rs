@@ -480,6 +480,12 @@ impl Renderer {
             if t >= 1. {
                 m.phase = Phase::Stable
             }
+            if !self.textures.contains_key(&id) {
+                // An offscreen layer still has a motion record, so crossing a
+                // GPU boundary does not replay the window-open animation.
+                m.phase = Phase::Stable;
+                continue;
+            }
             if m.phase == Phase::Stable && m.hidden {
                 continue;
             }
@@ -891,6 +897,22 @@ impl Renderer {
     fn update_textures(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
         for layer in &frame.layers {
             if layer.pixels.len() != (layer.width as usize * layer.height as usize * 4) {
+                continue;
+            }
+            // A separate presentation device can cover just one rectangle of
+            // the desktop. Keep pixels shared on the CPU until the window (or
+            // its shadow) intersects that output. Re-entry forces a full upload.
+            if layer.kind != 1
+                && !matches!(
+                    layer.id,
+                    crate::wire::LOCK_BACKDROP | crate::wire::LOCK_CARD
+                )
+                && (i64::from(layer.x) + i64::from(layer.width) < -64
+                    || i64::from(layer.y) + i64::from(layer.height) < -64
+                    || i64::from(layer.x) > i64::from(frame.width) + 64
+                    || i64::from(layer.y) > i64::from(frame.height) + 64)
+            {
+                self.textures.remove(&layer.id);
                 continue;
             }
             let recreate = self.textures.get(&layer.id).is_none_or(|cached| {

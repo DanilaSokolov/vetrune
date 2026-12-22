@@ -136,6 +136,22 @@ impl DisplayPanel {
     }
 
     fn arrangement(&mut self, ui: &mut Ui) {
+        let monitors = self.monitors().to_vec();
+        let mirrors = monitors.iter().filter(|m| m.mirror).count();
+        if mirrors > 0 {
+            // Mirrors have no independent rectangle. Keep every physical
+            // connector selectable even when several share the same image.
+            ui.horizontal_wrapped(|ui| {
+                for (index, monitor) in monitors.iter().enumerate() {
+                    let label = if monitor.mirror {
+                        format!("{} · {}", monitor.name, tr("Mirror"))
+                    } else {
+                        monitor.name.clone()
+                    };
+                    ui.selectable_value(&mut self.selected, index, label);
+                }
+            });
+        }
         let (rect, _) = ui.allocate_exact_size(
             vec2(
                 ui.available_width(),
@@ -151,16 +167,15 @@ impl DisplayPanel {
             Stroke::new(1_f32, Color32::from_white_alpha(210)),
             StrokeKind::Inside,
         );
-        let min_x = self.monitors().iter().map(|m| m.x).min().unwrap_or(0) as f32;
-        let min_y = self.monitors().iter().map(|m| m.y).min().unwrap_or(0) as f32;
-        let max_x = self
-            .monitors()
+        let physical: Vec<_> = monitors.iter().filter(|m| !m.mirror).collect();
+        let min_x = physical.iter().map(|m| m.x).min().unwrap_or(0) as f32;
+        let min_y = physical.iter().map(|m| m.y).min().unwrap_or(0) as f32;
+        let max_x = physical
             .iter()
             .map(|m| m.x + m.mode.width as i32)
             .max()
             .unwrap_or(1920) as f32;
-        let max_y = self
-            .monitors()
+        let max_y = physical
             .iter()
             .map(|m| m.y + m.mode.height as i32)
             .max()
@@ -170,17 +185,22 @@ impl DisplayPanel {
             .clamp(0.001, 0.28);
         let offset =
             rect.center() - vec2((max_x + min_x) * scale / 2., (max_y + min_y) * scale / 2.);
-        let mut order: Vec<_> = (0..self.monitors().len()).collect();
-        order.sort_by_key(|i| self.drag_origin.is_some_and(|(n, _)| n == *i));
+        let mut order: Vec<_> = (0..monitors.len())
+            .filter(|i| !monitors[*i].mirror)
+            .collect();
+        if let Some((dragged, _)) = self.drag_origin {
+            if let Some(position) = order.iter().position(|index| *index == dragged) {
+                let dragged = order.remove(position);
+                order.push(dragged);
+            }
+        }
         let mut release = None;
         for index in order {
-            let monitor = &self.monitors()[index];
-            let top_left = offset + vec2(monitor.x as f32, monitor.y as f32) * scale;
+            let monitor = &monitors[index];
             let tile_rect = Rect::from_min_size(
-                top_left,
+                offset + vec2(monitor.x as f32, monitor.y as f32) * scale,
                 vec2(monitor.mode.width as f32, monitor.mode.height as f32) * scale,
             );
-            let name = monitor.name.clone();
             let id = ui.make_persistent_id(("display-tile", index));
             let response = ui.interact(tile_rect, id, Sense::click_and_drag());
             if response.clicked() {
@@ -202,7 +222,8 @@ impl DisplayPanel {
                 release = Some((index, delta / scale));
                 self.drag_origin = None;
             }
-            let active = self.selected == index;
+            let active = self.selected == index
+                || (index == 0 && monitors.get(self.selected).is_some_and(|m| m.mirror));
             painter.rect_filled(
                 tile_rect,
                 8.,
@@ -236,7 +257,11 @@ impl DisplayPanel {
             painter.text(
                 tile_rect.center(),
                 Align2::CENTER_CENTER,
-                &name,
+                if index == 0 && mirrors > 0 {
+                    format!("{} +{}", monitor.name, mirrors)
+                } else {
+                    monitor.name.clone()
+                },
                 FontId::proportional(12.),
                 Color32::WHITE,
             );
@@ -253,6 +278,9 @@ impl DisplayPanel {
         if let Some((index, delta)) = release
             && let Some(layout) = self.monitors_mut()
         {
+            if layout[index].mirror {
+                return;
+            }
             layout[index].x += delta.x.round() as i32;
             layout[index].y += delta.y.round() as i32;
             monitors::arrange(layout, index);
@@ -282,6 +310,12 @@ impl DisplayPanel {
                     ui.weak(format!("{} · {}", tr("Active refresh rate"), hz(*rate)));
                 }
             }
+            let gpu = if monitor.gpu.is_empty() {
+                tr("Unavailable")
+            } else {
+                &monitor.gpu
+            };
+            ui.weak(format!("{} · {}", tr("GPU"), gpu));
         });
         ui.add_space(8.);
         let selected_index = self.selected;
@@ -352,22 +386,81 @@ impl DisplayPanel {
                     });
                 ui.end_row();
                 ui.label(tr("Primary display"));
-                if ui
-                    .button(if self.selected == 0 {
+                if monitor.mirror {
+                    ui.weak(tr("Mirrored display"));
+                } else if ui
+                    .add(crate::theme::palette().secondary(if self.selected == 0 {
                         tr("Main display")
                     } else {
                         tr("Set as main display")
-                    })
+                    }))
                     .clicked()
                 {
                     let selected = self.selected;
-                    if let Some(monitors) = self.monitors_mut() {
-                        monitors::primary(monitors, selected);
+                    if selected != 0 {
+                        if let Some(monitors) = self.monitors_mut() {
+                            monitors::primary(monitors, selected);
+                        }
+                        self.selected = 0;
                     }
-                    self.selected = 0;
                 }
                 ui.end_row();
             });
+        ui.add_space(8.);
+        let selected_index = self.selected;
+        let mut mirror = monitor.mirror;
+        let mirror_changed = ui
+            .add_enabled_ui(selected_index != 0, |ui| {
+                crate::theme::palette().toggle(ui, 1., tr("Mirror main display"), &mut mirror)
+            })
+            .inner
+            .changed();
+        if mirror_changed {
+            if let Some(monitors) = self.monitors_mut() {
+                if let Some(current) = monitors.get_mut(selected_index) {
+                    current.mirror = mirror;
+                    current.x = 0;
+                    current.y = 0;
+                    if mirror {
+                        current.vrr = false;
+                    }
+                }
+                monitors::arrange(monitors, selected_index);
+            }
+        }
+        ui.add_space(5.);
+        if monitor.vrr_capable {
+            let mut vrr = monitor.vrr && !mirror;
+            let vrr_changed = ui
+                .add_enabled_ui(!mirror, |ui| {
+                    crate::theme::palette().toggle(ui, 1., tr("Variable refresh rate"), &mut vrr)
+                })
+                .inner
+                .changed();
+            if vrr_changed
+                && let Some(current) = self.monitors_mut().and_then(|m| m.get_mut(selected_index))
+            {
+                current.vrr = vrr;
+            }
+            if mirror {
+                ui.small(tr("VRR is unavailable while mirroring"));
+            } else if vrr
+                && let Some(snapshot) = &self.snapshot
+                && let Some((_, active)) = snapshot
+                    .outputs
+                    .iter()
+                    .zip(&snapshot.active_vrr)
+                    .find(|(m, _)| m.name == monitor.name && m.vrr)
+            {
+                ui.small(if *active {
+                    tr("VRR enabled by driver")
+                } else {
+                    tr("Driver kept fixed refresh")
+                });
+            }
+        } else {
+            ui.weak(tr("Variable refresh unavailable"));
+        }
     }
 
     fn actions(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
@@ -391,18 +484,20 @@ impl DisplayPanel {
                 {
                     let mut x = 0;
                     for m in layout {
-                        m.x = x;
-                        m.y = 0;
-                        x += m.mode.width as i32;
+                        if m.mirror {
+                            m.x = 0;
+                            m.y = 0;
+                        } else {
+                            m.x = x;
+                            m.y = 0;
+                            x += m.mode.width as i32;
+                        }
                     }
                 }
                 let changed =
                     self.monitors() != snapshot.outputs && monitors::valid(self.monitors());
                 if ui
-                    .add_enabled(
-                        changed,
-                        crate::theme::palette().primary(tr("Apply")),
-                    )
+                    .add_enabled(changed, crate::theme::palette().primary(tr("Apply")))
                     .clicked()
                 {
                     self.client
