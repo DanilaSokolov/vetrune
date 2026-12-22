@@ -56,13 +56,13 @@ pub fn recent() -> Vec<Point> {
 }
 
 pub(super) fn record(data: &mut Vec<Point>, point: Point) -> io::Result<()> {
-    let Some(path) = path() else { return Ok(()) };
     if data
         .last()
         .is_some_and(|prev| prev.at / 60 == point.at / 60)
     {
         return Ok(());
     }
+    let Some(path) = path() else { return Ok(()) };
     data.retain(|p| p.at < point.at && point.at - p.at < DAY);
     data.push(point);
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));

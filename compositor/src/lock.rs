@@ -119,6 +119,25 @@ impl Smallvil {
         self.pending_frame = true;
         true
     }
+    pub(crate) fn lock_timeout(&self) -> Option<Duration> {
+        let lock = self.lock.as_ref()?;
+        if lock.attempt.is_some() {
+            return Some(Duration::from_millis(80));
+        }
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        if self.screens.sleeping() {
+            return None;
+        }
+        // The lock card displays minutes. Align the next wake with the clock
+        // boundary even if an unrelated input event interrupted the wait.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        Some(Duration::from_millis(
+            60_000 - (now.as_millis() % 60_000) as u64,
+        ))
+    }
+
     pub fn tick_lock(&mut self) {
         let Some(lock) = &mut self.lock else { return };
         if lock.poll() {
@@ -144,13 +163,6 @@ impl Lock {
             .find(|(k, _)| *k == key)
             .map(|(_, v)| v)
             .unwrap_or("")
-    }
-    pub fn timeout(&self) -> Duration {
-        if self.attempt.is_some() {
-            Duration::from_millis(80)
-        } else {
-            Duration::from_secs(1)
-        }
     }
     fn poll(&mut self) -> bool {
         let now = Instant::now();

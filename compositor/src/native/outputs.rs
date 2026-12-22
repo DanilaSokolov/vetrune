@@ -97,6 +97,15 @@ impl Screens {
         }
     }
 
+    // The clock and client commits can schedule a draw while locked.
+    // Neither should power the connectors back up. Input wakes them directly.
+    pub(crate) fn sleeping(&self) -> bool {
+        self.dpms.as_ref().is_some_and(kms::Dpms::active)
+            && self.pending.is_none()
+            && self.scan.is_none()
+            && self.rollback.is_none()
+    }
+
     pub(crate) fn wake_dpms(&mut self) -> bool {
         let Some(dpms) = self.dpms.as_mut() else {
             return false;

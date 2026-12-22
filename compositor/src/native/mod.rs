@@ -348,7 +348,7 @@ pub(super) fn init(
     let zero_copy = env::var("VETRUNE_ZERO_COPY").as_deref() != Ok("0");
     let mut scanning = false;
     Ok(Box::new(move |state| {
-        if !session.is_active() {
+        if !session.is_active() || (state.lock.is_some() && state.screens.sleeping()) {
             return Ok(false);
         }
         let SeatOutput { cursors, target } = &mut *output.borrow_mut();

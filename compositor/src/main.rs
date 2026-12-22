@@ -356,7 +356,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .min();
         let timeout = timeout
             .into_iter()
-            .chain(data.state.lock.as_ref().map(lock::Lock::timeout))
+            .chain(data.state.lock_timeout())
             .chain(data.state.clipboard.timeout())
             .min();
         event_loop.dispatch(timeout, &mut data)?;

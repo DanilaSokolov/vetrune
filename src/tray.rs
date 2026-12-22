@@ -55,6 +55,7 @@ enum Event {
 #[cfg(target_os = "linux")]
 #[derive(Clone, Debug)]
 enum Command {
+    Refresh,
     Activate(String),
     Secondary(String),
     Context(String),
@@ -74,7 +75,7 @@ struct MenuEntry {
 #[cfg(target_os = "linux")]
 pub struct Tray {
     events: Arc<Mutex<Receiver<Event>>>,
-    commands: SyncSender<Command>,
+    commands: Arc<SyncSender<Command>>,
     items: Vec<Item>,
     textures: HashMap<String, TextureHandle>,
     menus: HashMap<String, Vec<MenuEntry>>,
@@ -99,7 +100,7 @@ impl Tray {
         let (command_tx, _command_rx) = mpsc::sync_channel(128);
         Self {
             events: Arc::new(Mutex::new(event_rx)),
-            commands: command_tx,
+            commands: Arc::new(command_tx),
             items: Vec::new(),
             textures: HashMap::new(),
             menus: HashMap::new(),
@@ -116,9 +117,11 @@ impl Tray {
     pub fn new(ctx: Context) -> Self {
         let (event_tx, event_rx) = mpsc::sync_channel(128);
         let (command_tx, command_rx) = mpsc::sync_channel(128);
+        let command_tx = Arc::new(command_tx);
+        let wake = Arc::downgrade(&command_tx);
         std::thread::Builder::new()
             .name("vetrune-status-notifier".into())
-            .spawn(move || run_worker(event_tx, command_rx, ctx))
+            .spawn(move || run_worker(event_tx, command_rx, wake, ctx))
             .ok();
         Self {
             events: Arc::new(Mutex::new(event_rx)),
@@ -304,6 +307,7 @@ impl Tray {
 #[cfg(target_os = "linux")]
 #[derive(Clone)]
 struct Registry {
+    wake: std::sync::Weak<SyncSender<Command>>,
     items: Arc<Mutex<HashMap<String, Registered>>>,
     host_registered: Arc<Mutex<bool>>,
 }
@@ -342,6 +346,11 @@ impl Registry {
         let id = register_name(&self.items, &service, sender.as_deref()).ok_or_else(|| {
             zbus::fdo::Error::InvalidArgs("Invalid or excessive tray registration".into())
         })?;
+        // Register before waking the worker. A full queue already guarantees
+        // a refresh, even if the first registration races with going idle.
+        if let Some(tx) = self.wake.upgrade() {
+            let _ = tx.try_send(Command::Refresh);
+        }
         let _ = emitter.status_notifier_item_registered(&id).await;
         Ok(())
     }
@@ -376,11 +385,17 @@ impl Registry {
 }
 
 #[cfg(target_os = "linux")]
-fn run_worker(events: SyncSender<Event>, commands: Receiver<Command>, ctx: Context) {
+fn run_worker(
+    events: SyncSender<Event>,
+    commands: Receiver<Command>,
+    wake: std::sync::Weak<SyncSender<Command>>,
+    ctx: Context,
+) {
     use zbus::blocking::{Proxy, connection::Builder};
     let registry = Arc::new(Mutex::new(HashMap::<String, Registered>::new()));
     let host_registered = Arc::new(Mutex::new(false));
     let service = Registry {
+        wake,
         items: registry.clone(),
         host_registered: host_registered.clone(),
     };
@@ -463,7 +478,20 @@ fn run_worker(events: SyncSender<Event>, commands: Receiver<Command>, ctx: Conte
                 }
             }
         }
-        if let Ok(command) = commands.recv_timeout(Duration::from_secs(2)) {
+        // Our watcher wakes on registration. Keep the fallback poll for
+        // external watchers and clients that omit icon change signals.
+        let idle = owns_watcher && registry.lock().is_ok_and(|items| items.is_empty());
+        let command = if idle {
+            let Ok(command) = commands.recv() else { break };
+            Some(command)
+        } else {
+            match commands.recv_timeout(Duration::from_secs(2)) {
+                Ok(command) => Some(command),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        };
+        if let Some(command) = command {
             handle_command(&connection, &registry, &events, &ctx, command);
         }
         while let Ok(command) = commands.try_recv() {
@@ -495,6 +523,7 @@ fn handle_command(
 ) {
     use zbus::blocking::Proxy;
     let item = registry.lock().ok().and_then(|items| match &command {
+        Command::Refresh => None,
         Command::Activate(id)
         | Command::Secondary(id)
         | Command::Context(id)
@@ -513,6 +542,7 @@ fn handle_command(
         return;
     };
     match command {
+        Command::Refresh => return,
         Command::Activate(_) => {
             let _ = proxy.call::<_, _, ()>("Activate", &(0i32, 0i32));
         }
