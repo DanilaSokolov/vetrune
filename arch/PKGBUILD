@@ -2,7 +2,7 @@
 # The checkout is intentionally not declared as a source archive: prepare() copies
 # only the Cargo crates and runtime files needed for this package into $srcdir.
 pkgname=vetrune-desktop
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'

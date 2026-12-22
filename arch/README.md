@@ -21,7 +21,7 @@ sudo pacman -Syu --needed arch-audit reflector
 Скачайте пакет для x86_64 и откройте терминал в каталоге с ним. Установите Vetrune и проверьте зависимости.
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.5.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.6.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -32,7 +32,7 @@ vetrune-desktop --check
 - `vetrune-desktop --drm` использует прямой вывод DRM/KMS и требует аппаратной поддержки Vulkan.
 - `vetrune-desktop --tty` запускает полноэкранный сеанс через Cage. Для диагностики с программным Vulkan доступен `vetrune-desktop --tty --software`.
 
-Пакет Arch версии 0.5.0-1 добавляет сеанс Vetrune в меню входа GDM или SDDM. Автоматическую настройку greetd выполняет установщик Arch из Live-образа.
+Пакет Arch версии 0.6.0-1 добавляет сеанс Vetrune в меню входа GDM или SDDM. Автоматическую настройку greetd выполняет установщик Arch из Live-образа.
 
 Пакет не заменяет существующий display manager, не создаёт `/etc/greetd/config.toml`
 и не включает службы systemd. Если на чистом Arch ещё нет GDM или SDDM, установите
@@ -176,7 +176,7 @@ vulkaninfo --summary
 cd arch
 makepkg --printsrcinfo
 makepkg -s
-sudo pacman -U ./vetrune-desktop-0.5.0-1-$(uname -m).pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.6.0-1-$(uname -m).pkg.tar.zst
 ```
 
 Во время `prepare()` checkout берётся из `$startdir/..`, а в `arch/src/`

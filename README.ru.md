@@ -8,7 +8,7 @@
 
 Vetrune можно установить рядом с текущим рабочим столом на **Debian 13, Fedora 44 и Arch Linux**. Для запуска на оборудовании используются DRM/KMS и Vulkan. [Руководство по графике](GPU.md) описывает поддержку видеокарт и запуск через Metal на Mac.
 
-**В Vetrune 0.5.0** окна адаптируются к разрешению монитора, системный монитор показывает загрузку видеокарт, а Магазин отслеживает обновления pacman. Окно можно перетащить за свободное место в заголовке. На краях и углах курсор показывает направление изменения размера.
+**В Vetrune 0.6.0** текстовые поля и Терминал реже перерисовываются в простое. «Файлы» рассчитывают размер миниатюр по масштабу экрана и при запуске на HiDPI загружают только видимые изображения. Подробнее в [замерах CPU и памяти](MEASUREMENTS.md).
 
 [Скачать видео о Vetrune](https://github.com/DanilaSokolov/vetrune/raw/refs/heads/main/docs/media/vetrune-demo.mp4) (MP4, 1080p, 38 секунд) · [Обложка для публикаций](docs/media/vetrune-social.png)
 
@@ -80,7 +80,7 @@ cargo run
 
 Скачайте пакет для Debian 13 (`.deb`), Fedora 44 (`.rpm`) или Arch Linux (`.pkg.tar.zst`). Для Debian и Fedora также доступны графические установщики `.run`. Все сборки предназначены для x86_64. Сохраните выбранный файл и `SHA256SUMS` в пустую папку и выполните в ней `sha256sum --check --ignore-missing SHA256SUMS`. Проверьте, что для скачанного файла выведено `OK`.
 
-После успешной сборки одного коммита `main` на всех трёх дистрибутивах GitHub Actions обновляет предварительный релиз `nightly`. Отправка тега вида `v0.5.0` запускает отдельную сборку стабильного релиза. Версия тега должна совпадать с `pkgver` в [arch/PKGBUILD](arch/PKGBUILD). В имена файлов также входит номер сборки `pkgrel`.
+После успешной сборки одного коммита `main` на всех трёх дистрибутивах GitHub Actions обновляет предварительный релиз `nightly`. Отправка тега вида `v0.6.0` запускает отдельную сборку стабильного релиза. Версия тега должна совпадать с `pkgver` в [arch/PKGBUILD](arch/PKGBUILD). В имена файлов также входит номер сборки `pkgrel`.
 
 ## Установка Arch Linux в скриншотах
 
@@ -105,7 +105,7 @@ cargo run
 Скачайте пакет для x86_64 и откройте терминал в каталоге с ним. Установите Vetrune и проверьте зависимости.
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.5.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.6.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -116,7 +116,7 @@ vetrune-desktop --check
 - `vetrune-desktop --drm` использует прямой вывод DRM/KMS и требует аппаратной поддержки Vulkan.
 - `vetrune-desktop --tty` запускает полноэкранный сеанс через Cage. Для диагностики с программным Vulkan доступен `vetrune-desktop --tty --software`.
 
-Пакет Arch версии 0.5.0-1 добавляет сеанс Vetrune в меню входа GDM или SDDM. Автоматическую настройку greetd выполняет установщик Arch из Live-образа.
+Пакет Arch версии 0.6.0-1 добавляет сеанс Vetrune в меню входа GDM или SDDM. Автоматическую настройку greetd выполняет установщик Arch из Live-образа.
 
 Подробнее о [драйверах и сборке из исходников](arch/README.md), [установке Arch Linux на диск](arch/live/README.md) и [нативном Debian Live-профиле](linux/live/debian/README.md).
 
@@ -129,15 +129,15 @@ vetrune-desktop --check
 **Debian 13**
 
 ```sh
-chmod +x Vetrune-Debian-0.5.0-1-x86_64.run
-./Vetrune-Debian-0.5.0-1-x86_64.run
+chmod +x Vetrune-Debian-0.6.0-1-x86_64.run
+./Vetrune-Debian-0.6.0-1-x86_64.run
 ```
 
 **Fedora 44**
 
 ```sh
-chmod +x Vetrune-Fedora-0.5.0-1-x86_64.run
-./Vetrune-Fedora-0.5.0-1-x86_64.run
+chmod +x Vetrune-Fedora-0.6.0-1-x86_64.run
+./Vetrune-Fedora-0.6.0-1-x86_64.run
 ```
 
 Выберите язык, проверьте систему и пакет. Выберите ядро, проверьте графические драйверы, найдите дополнительные программы и при необходимости включите поддержку отпечатков пальцев. Проверьте итоговый список и подтвердите установку. Системный агент polkit запросит авторизацию. Для загрузки зависимостей нужны подключение к сети и доступ к репозиториям. Дождитесь результата, сохраните работу, выйдите из системы и выберите **Vetrune Desktop** в меню сеансов. Разметка диска и установка ОС в этом режиме не выполняются.
@@ -149,13 +149,13 @@ chmod +x Vetrune-Fedora-0.5.0-1-x86_64.run
 Debian 13, из каталога загрузки
 
 ```sh
-sudo apt install ./vetrune-desktop_0.5.0-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.6.0-1_amd64.deb
 ```
 
 Fedora 44, из каталога загрузки
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.5.0-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.6.0-1.x86_64.rpm
 ```
 
 Для сканера нужны `fprintd` и модуль PAM, в Debian он называется `libpam-fprintd`, в Fedora — `fprintd-pam`. При отсутствии графического агента polkit зарегистрировать палец можно из текущего интерактивного сеанса командой `fprintd-enroll`. Для возврата к другой среде выберите её в меню входа. Удаление пакета из другой сессии выполняется через `sudo apt remove vetrune-desktop` или `sudo dnf remove vetrune-desktop`.
@@ -450,7 +450,7 @@ docker exec -i vetrune-perf-wayland-1 desktop --frames
 | `scheme` | `theme`, `dark`, `light`, `custom` | `theme` |
 | `background`, `foreground` | Три значения RGB от 0 до 255 для `custom` | `[13,19,31]`, `[218,226,241]` |
 | `cursor` | `bar`, `block`, `underline` | `bar` |
-| `blink` | Мигание курсора в активном окне | `false` |
+| `blink` | Мигание курсора в активном окне до четырёх секунд после ввода или возврата фокуса | `false` |
 | `scroll_on_input` | Возврат к последней строке при вводе | `true` |
 | `scrollback` | 0–20 000 строк истории вывода | 4096 |
 | `shell` | Установленные `bash`, `sh`, `zsh`, `fish` | `bash` |
