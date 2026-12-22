@@ -7,7 +7,7 @@
 ## Сборка
 
 ```sh
-sudo ./build.sh /абсолютный/путь/vetrune-desktop_0.6.0-1_amd64.deb /абсолютный/каталог/вывода
+sudo ./build.sh /абсолютный/путь/vetrune-desktop_0.7.0-1_amd64.deb /абсолютный/каталог/вывода
 ```
 
 Скрипт проверяет `.deb`, собирает `vetrune-install-helper` командой

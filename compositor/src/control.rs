@@ -1,9 +1,11 @@
 use crate::Smallvil;
+use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::{calloop::channel, wayland_protocols::xdg::shell::server::xdg_toplevel};
 use smithay::{
     desktop::Window,
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
-    wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER},
+    wayland::{compositor::with_states, seat::WaylandFocus, shell::xdg::XdgToplevelSurfaceData},
 };
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -17,6 +19,83 @@ pub(crate) fn is_fullscreen(top: &smithay::wayland::shell::xdg::ToplevelSurface)
     top.current_state()
         .states
         .contains(xdg_toplevel::State::Fullscreen)
+}
+
+/// Return the surface used by the seat for either a native Wayland or an X11
+/// window.  X11 windows intentionally have no xdg toplevel, and their
+/// associated wl_surface is only available after XWayland has associated it.
+pub(crate) fn window_surface(window: &Window) -> Option<WlSurface> {
+    window.wl_surface().map(|surface| surface.into_owned())
+}
+
+pub(crate) fn is_override_redirect(window: &Window) -> bool {
+    window
+        .x11_surface()
+        .is_some_and(|surface| surface.is_override_redirect())
+}
+
+/// Windows with this property are compositor-managed application windows.
+/// Override-redirect surfaces are handled as transient X11 surfaces by the
+/// XWM and must never enter the normal focus/list/decorations paths.
+pub(crate) fn is_managed_window(window: &Window) -> bool {
+    window.alive() && !is_override_redirect(window)
+}
+
+pub(crate) fn is_fullscreen_window(window: &Window) -> bool {
+    window.toplevel().is_some_and(is_fullscreen)
+        || window
+            .x11_surface()
+            .is_some_and(|surface| surface.is_fullscreen())
+}
+
+pub(crate) fn is_maximized_window(window: &Window) -> bool {
+    window.toplevel().is_some_and(|top| {
+        top.current_state()
+            .states
+            .contains(xdg_toplevel::State::Maximized)
+    }) || window
+        .x11_surface()
+        .is_some_and(|surface| surface.is_maximized())
+}
+
+pub(crate) fn is_minimized_window(window: &Window) -> bool {
+    window
+        .x11_surface()
+        .is_some_and(|surface| surface.is_minimized())
+}
+
+/// Configure the client-side geometry when possible.  For X11 this must be an
+/// explicit X11 configure: mapping an element in `Space` only changes the
+/// compositor's location and leaves the X11 client at its old root position.
+pub(crate) fn configure_window(window: &Window, geometry: Rectangle<i32, Logical>) {
+    if let Some(surface) = window.x11_surface() {
+        let _ = surface.configure(geometry);
+    } else if let Some(top) = window.toplevel() {
+        top.with_pending_state(|state| state.size = Some(geometry.size));
+        top.send_pending_configure();
+    }
+}
+
+pub(crate) fn send_window_configure(window: &Window) {
+    if let Some(surface) = window.x11_surface() {
+        let _ = surface.configure(Option::<Rectangle<i32, Logical>>::None);
+    } else if let Some(top) = window.toplevel() {
+        top.send_pending_configure();
+    }
+}
+
+pub(crate) fn x11_title_and_class(window: &Window) -> Option<(String, String)> {
+    let surface = window.x11_surface()?;
+    let title = surface.title();
+    let class = surface.class();
+    Some((
+        class,
+        if title.is_empty() {
+            surface.instance()
+        } else {
+            title
+        },
+    ))
 }
 
 pub enum Request {
@@ -138,10 +217,20 @@ impl Smallvil {
         })
     }
 
+    pub(crate) fn is_menubar_window(&self, window: &Window) -> bool {
+        self.menubar_surface.as_ref().is_some_and(|panel| {
+            window
+                .toplevel()
+                .is_some_and(|top| top.wl_surface() == panel)
+        })
+    }
+
     pub(crate) fn is_shell_window(&self, window: &Window) -> bool {
         window.toplevel().is_some_and(|top| {
             let surface = top.wl_surface();
-            self.shell.as_ref() == Some(surface) || self.dock_surface.as_ref() == Some(surface)
+            self.shell
+                .as_ref()
+                .is_some_and(|root| root.id().same_client_as(&surface.id()))
         })
     }
 
@@ -180,8 +269,10 @@ impl Smallvil {
     }
 
     pub(crate) fn is_visible_window(&self, window: &Window) -> bool {
-        !self.is_shell_window(window)
+        window.alive()
+            && !self.is_shell_window(window)
             && !self.minimized.contains(window)
+            && !is_minimized_window(window)
             && !self.hidden.contains_key(window)
             && !self.is_hidden_location(window)
     }
@@ -303,16 +394,20 @@ impl Smallvil {
     // Some clients restore a saved size even when it exceeds xdg bounds.
     // Request a smaller size just once, without fighting subsequent resizes.
     pub(crate) fn place_initial(&mut self, window: Window) {
-        let Some(top) = window.toplevel() else { return };
-        let greeter = with_states(top.wl_surface(), |s| {
-            s.data_map
-                .get::<XdgToplevelSurfaceData>()
-                .and_then(|attrs| {
-                    Some(attrs.lock().ok()?.app_id.as_deref() == Some("vetrune-greeter"))
-                })
-                .unwrap_or(false)
-        });
-        if greeter || is_fullscreen(top) {
+        let (greeter, fullscreen) = if let Some(top) = window.toplevel() {
+            let greeter = with_states(top.wl_surface(), |s| {
+                s.data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .and_then(|attrs| {
+                        Some(attrs.lock().ok()?.app_id.as_deref() == Some("vetrune-greeter"))
+                    })
+                    .unwrap_or(false)
+            });
+            (greeter, is_fullscreen(top))
+        } else {
+            (false, is_fullscreen_window(&window))
+        };
+        if greeter || fullscreen || !is_managed_window(&window) {
             return;
         }
         let size = window.geometry().size;
@@ -327,8 +422,7 @@ impl Smallvil {
         )
             .into();
         if size != fit {
-            top.with_pending_state(|state| state.size = Some(fit));
-            top.send_pending_configure();
+            configure_window(&window, Rectangle::new(origin, fit));
         }
         let at: Point<i32, Logical> = (
             origin
@@ -341,6 +435,9 @@ impl Smallvil {
         )
             .into();
         if at != origin {
+            if window.x11_surface().is_some() {
+                configure_window(&window, Rectangle::new(at, fit));
+            }
             self.space.map_element(window, at, false);
         }
     }
@@ -352,7 +449,7 @@ impl Smallvil {
     ) -> Point<i32, Logical> {
         let size = window.geometry().size;
         let screen = self.screen_for(Rectangle::new(location, size));
-        if window.toplevel().is_some_and(is_fullscreen) {
+        if is_fullscreen_window(window) {
             return screen.loc;
         }
         let area = self.available_on(screen);
@@ -398,7 +495,7 @@ impl Smallvil {
         self.space
             .elements()
             .rev()
-            .find(|window| self.is_visible_window(window))
+            .find(|window| is_managed_window(window) && self.is_visible_window(window))
             .cloned()
     }
 
@@ -409,6 +506,7 @@ impl Smallvil {
             .rev()
             .find(|window| {
                 Some(*window) != except
+                    && is_managed_window(window)
                     && self.is_visible_window(window)
                     && !self.is_hidden_location(window)
             })
@@ -425,52 +523,74 @@ impl Smallvil {
     }
 
     pub fn focus_window(&mut self, w: &Window) {
+        if self.lock.is_some() || is_override_redirect(w) || !w.alive() {
+            return;
+        }
         if self.is_shell_window(w) {
-            self.seat.get_keyboard().unwrap().set_focus(
-                self,
-                Some(w.toplevel().unwrap().wl_surface().clone()),
-                SERIAL_COUNTER.next_serial(),
-            );
+            if let Some(surface) = window_surface(w) {
+                self.seat.get_keyboard().unwrap().set_focus(
+                    self,
+                    Some(surface),
+                    SERIAL_COUNTER.next_serial(),
+                );
+            }
             return;
         }
         if let Some(dest) = self.hidden.remove(w) {
             self.space
                 .map_element(w.clone(), self.clamp_location(w, dest), true);
             self.desktop_hidden = !self.hidden.is_empty();
-        } else if self.minimized.remove(w) || self.is_hidden_location(w) {
+        } else if self.minimized.remove(w) || is_minimized_window(w) || self.is_hidden_location(w) {
             let dest = self.saved.remove(w).unwrap_or_else(|| (100, 64).into());
-            self.space
-                .map_element(w.clone(), self.clamp_location(w, dest), true);
+            let location = self.clamp_location(w, dest);
+            if let Some(surface) = w.x11_surface() {
+                let _ = surface.set_suspended(false);
+                let _ = surface.set_mapped(true);
+                let _ = surface.configure(Rectangle::new(location, w.geometry().size));
+            }
+            self.space.map_element(w.clone(), location, true);
         }
         self.space.raise_element(w, true);
-        self.seat.get_keyboard().unwrap().set_focus(
-            self,
-            Some(w.toplevel().unwrap().wl_surface().clone()),
-            SERIAL_COUNTER.next_serial(),
-        );
+        if let Some(surface) = window_surface(w) {
+            self.seat.get_keyboard().unwrap().set_focus(
+                self,
+                Some(surface),
+                SERIAL_COUNTER.next_serial(),
+            );
+        }
         for window in self.space.elements() {
-            window.toplevel().unwrap().send_pending_configure();
+            if is_override_redirect(window) {
+                continue;
+            }
+            send_window_configure(window);
         }
     }
 
     pub fn minimize_window(&mut self, w: &Window) {
-        if self.is_shell_window(w) || !self.is_visible_window(w) {
+        if self.is_shell_window(w) || !is_managed_window(w) || !self.is_visible_window(w) {
             return;
         }
         if let Some(location) = self.space.element_location(w) {
             self.saved.insert(w.clone(), location);
             self.minimized.insert(w.clone());
+            w.set_activated(false);
+            if let Some(surface) = w.x11_surface() {
+                let _ = surface.set_suspended(true);
+                let _ = surface.set_mapped(false);
+            }
             self.space.map_element(w.clone(), (-20000, -20000), false);
             self.focus_next_visible(Some(w));
         }
     }
 
     pub fn close_window(&mut self, w: &Window) {
-        if self.is_shell_window(w) {
+        if self.is_shell_window(w) || is_override_redirect(w) {
             return;
         }
         if let Some(top) = w.toplevel() {
             top.send_close();
+        } else if let Some(surface) = w.x11_surface() {
+            let _ = surface.close();
         }
     }
 
@@ -496,7 +616,7 @@ impl Smallvil {
         let visible: Vec<_> = self
             .space
             .elements()
-            .filter(|window| self.is_visible_window(window))
+            .filter(|window| is_managed_window(window) && self.is_visible_window(window))
             .filter_map(|window| {
                 self.space
                     .element_location(window)
@@ -519,14 +639,13 @@ impl Smallvil {
     }
 
     pub fn maximize_window(&mut self, w: &Window) {
-        if self.is_shell_window(w) || !self.is_visible_window(w) {
+        if self.is_shell_window(w) || !is_managed_window(w) || !self.is_visible_window(w) {
             return;
         }
         if self.maximized.contains_key(w) {
             return;
         }
-        let Some(top) = w.toplevel() else { return };
-        if is_fullscreen(top) {
+        if is_fullscreen_window(w) {
             return;
         }
         let old = self
@@ -537,30 +656,53 @@ impl Smallvil {
         let header = crate::decoration::height(w);
         let area = self.available_on(self.screen_for(old));
         let (width, height) = (area.size.w, area.size.h);
-        self.space
-            .map_element(w.clone(), (area.loc.x, area.loc.y + header), true);
-        top.with_pending_state(|state| {
-            state.states.set(xdg_toplevel::State::Maximized);
-            state.bounds = Some(area.size);
-            state.size = Some((width, (height - header).max(1)).into());
-        });
-        top.send_configure();
+        let target = Rectangle::new(
+            (area.loc.x, area.loc.y + header).into(),
+            (width, (height - header).max(1)).into(),
+        );
+        self.space.map_element(w.clone(), target.loc, true);
+        if let Some(top) = w.toplevel() {
+            top.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Maximized);
+                state.bounds = Some(area.size);
+                state.size = Some(target.size);
+            });
+            top.send_configure();
+        } else if let Some(surface) = w.x11_surface() {
+            let _ = surface.set_maximized(true);
+            let _ = surface.configure(target);
+        }
         self.focus_window(w);
     }
 
     pub fn restore_window(&mut self, w: &Window) {
-        let Some(old) = self.maximized.remove(w) else {
+        let Some(old) = self.maximized.remove(w).or_else(|| {
+            let surface = w.x11_surface()?;
+            if !surface.is_maximized() {
+                return None;
+            }
+            let location = self
+                .saved
+                .get(w)
+                .copied()
+                .or_else(|| self.space.element_location(w))?;
+            Some(Rectangle::new(location, surface.geometry().size))
+        }) else {
             return;
         };
-        let Some(top) = w.toplevel() else { return };
         // `old.loc` belongs to the pre-maximized geometry.  Clamping against
         // the current maximized size would incorrectly force it to (0, 32).
         self.space.map_element(w.clone(), old.loc, true);
-        top.with_pending_state(|state| {
-            state.states.unset(xdg_toplevel::State::Maximized);
-            state.size = Some(old.size);
-        });
-        top.send_configure();
+        if let Some(top) = w.toplevel() {
+            top.with_pending_state(|state| {
+                state.states.unset(xdg_toplevel::State::Maximized);
+                state.size = Some(old.size);
+            });
+            top.send_configure();
+        } else if let Some(surface) = w.x11_surface() {
+            let _ = surface.set_maximized(false);
+            let _ = surface.configure(old);
+        }
         self.focus_window(w);
     }
 
@@ -568,7 +710,40 @@ impl Smallvil {
     // An explicit user action can use the same configure/restore path as XDG.
     pub(crate) fn toggle_fullscreen(&mut self, window: &Window) {
         use smithay::wayland::shell::xdg::XdgShellHandler;
-        if !self.is_visible_window(window) || self.is_shell_window(window) {
+        if !is_managed_window(window)
+            || !self.is_visible_window(window)
+            || self.is_shell_window(window)
+        {
+            return;
+        }
+        if let Some(surface) = window.x11_surface() {
+            if surface.is_fullscreen() || self.fullscreen_restore.contains_key(window) {
+                let old = self.fullscreen_restore.remove(window).or_else(|| {
+                    let location = self
+                        .saved
+                        .get(window)
+                        .copied()
+                        .or_else(|| self.space.element_location(window))?;
+                    Some(Rectangle::new(location, surface.geometry().size))
+                });
+                let _ = surface.set_fullscreen(false);
+                if let Some(old) = old {
+                    let _ = surface.configure(old);
+                    self.space.map_element(window.clone(), old.loc, true);
+                }
+            } else {
+                let old = self
+                    .space
+                    .element_geometry(window)
+                    .unwrap_or_else(|| Rectangle::from_size(window.geometry().size));
+                let screen = self.screen_for(old);
+                self.fullscreen_restore.insert(window.clone(), old);
+                let _ = surface.set_fullscreen(true);
+                let _ = surface.configure(screen);
+                self.space.map_element(window.clone(), screen.loc, true);
+            }
+            self.focus_window(window);
+            self.pending_frame = true;
             return;
         }
         let Some(top) = window.toplevel().cloned() else {
@@ -584,7 +759,7 @@ impl Smallvil {
 
     pub fn toggle_zoom(&mut self) {
         if let Some(window) = self.active_window() {
-            if self.maximized.contains_key(&window) {
+            if self.maximized.contains_key(&window) || is_maximized_window(&window) {
                 self.restore_window(&window);
             } else {
                 self.maximize_window(&window);
@@ -614,6 +789,11 @@ impl Smallvil {
             }) {
                 self.chrome.colors = Some(colors);
             }
+            return result;
+        }
+        if action == "panel-overlay" {
+            self.panel_menu = self.menubar_surface.is_some() && words.next() == Some("open");
+            self.pending_frame = true;
             return result;
         }
         if action == "dock-tooltip" {
@@ -685,25 +865,33 @@ impl Smallvil {
         let active = self.active_window();
         let windows: Vec<_> = self.space.elements().cloned().collect();
         for w in windows.iter().rev() {
-            let top = w.toplevel().unwrap();
-            if self.is_shell_window(w) {
+            if self.is_shell_window(w) || !is_managed_window(w) {
                 continue;
             }
             if action == "list" {
-                let (app, title) = with_states(top.wl_surface(), |s| {
-                    let data = s
-                        .data_map
-                        .get::<XdgToplevelSurfaceData>()
-                        .unwrap()
-                        .lock()
-                        .unwrap();
-                    (
-                        data.app_id.clone().unwrap_or_default(),
-                        data.title.clone().unwrap_or_default(),
-                    )
-                });
+                let (app, title) = if let Some((class, title)) = x11_title_and_class(w) {
+                    (class, title)
+                } else if let Some(top) = w.toplevel() {
+                    with_states(top.wl_surface(), |s| {
+                        let Some(data) = s.data_map.get::<XdgToplevelSurfaceData>() else {
+                            return (String::new(), String::new());
+                        };
+                        let Ok(data) = data.lock() else {
+                            return (String::new(), String::new());
+                        };
+                        (
+                            data.app_id.clone().unwrap_or_default(),
+                            data.title.clone().unwrap_or_default(),
+                        )
+                    })
+                } else {
+                    continue;
+                };
                 let clean = |s: String| s.replace(['\n', '\r', '\t'], " ");
-                let status = if self.minimized.contains(w) || self.hidden.contains_key(w) {
+                let status = if self.minimized.contains(w)
+                    || self.hidden.contains_key(w)
+                    || is_minimized_window(w)
+                {
                     "minimized"
                 } else if active.as_ref() == Some(w) {
                     "active"
@@ -724,7 +912,7 @@ impl Smallvil {
                     "minimize" => self.minimize_window(w),
                     "fullscreen" => self.toggle_fullscreen(w),
                     "zoom" => {
-                        if self.maximized.contains_key(w) {
+                        if self.maximized.contains_key(w) || is_maximized_window(w) {
                             self.restore_window(w);
                         } else {
                             self.maximize_window(w);

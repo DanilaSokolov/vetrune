@@ -39,6 +39,12 @@ pub struct Smallvil {
     pub start_time: std::time::Instant,
     #[cfg(target_os = "linux")]
     pub(crate) xwayland: Option<crate::xwayland::Bridge>,
+    pub(crate) xwm: Option<smithay::xwayland::X11Wm>,
+    pub(crate) xwayland_shell: smithay::wayland::xwayland_shell::XWaylandShellState,
+    pub(crate) xwm_loop: Option<smithay::reexports::calloop::LoopHandle<'static, Self>>,
+    #[cfg(target_os = "linux")]
+    pub(crate) xserver: Option<crate::xwayland::native::Server>,
+    pub(crate) xwm_failed: bool,
     pub socket_name: OsString,
     pub display_handle: DisplayHandle,
 
@@ -94,6 +100,8 @@ pub struct Smallvil {
     pub shell_pid: u32,
     pub shell: Option<WlSurface>,
     pub dock_surface: Option<WlSurface>,
+    pub menubar_surface: Option<WlSurface>,
+    pub panel_menu: bool,
     pub seat_state: SeatState<Smallvil>,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
@@ -121,6 +129,8 @@ impl Smallvil {
         #[cfg(target_os = "linux")]
         if let Some(bridge) = &self.xwayland {
             bridge.configure(&mut command);
+        } else if let Some(server) = &self.xserver {
+            server.configure(&mut command);
         }
         command
     }
@@ -206,8 +216,10 @@ impl Smallvil {
             shell_pid: 0,
             shell: None,
             dock_surface: None,
+            menubar_surface: None,
+            panel_menu: false,
             start_time,
-            display_handle: dh,
+            display_handle: dh.clone(),
 
             space,
             viewer: None,
@@ -224,6 +236,12 @@ impl Smallvil {
             power_hz: crate::MAX_HZ as u32,
             #[cfg(target_os = "linux")]
             xwayland: None,
+            xwm: None,
+            xwayland_shell: smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh),
+            xwm_loop: None,
+            #[cfg(target_os = "linux")]
+            xserver: None,
+            xwm_failed: false,
             socket_name,
 
             compositor_state,
@@ -445,6 +463,9 @@ impl Smallvil {
         if let Some(surface) = self.layers.under(self, pos) {
             return Some(surface);
         }
+        if self.panel_menu {
+            return self.menubar_surface.clone().map(|s| (s, (0., 0.).into()));
+        }
         if self.overlay_at(pos) {
             return self.shell.clone().map(|s| (s, (0., 0.).into()));
         }
@@ -456,7 +477,9 @@ impl Smallvil {
             .and_then(|(window, location)| {
                 // A transparent margin accommodates the icon wave and tooltips.
                 // Forward pointer events outside the actual shelf to the desktop.
-                if self.is_dock_window(window) && !self.dock_hit(pos) {
+                if (self.is_dock_window(window) && !self.dock_hit(pos))
+                    || (self.is_menubar_window(window) && pos.y >= self.points(32) as f64)
+                {
                     return self.shell.clone().map(|s| (s, (0., 0.).into()));
                 }
                 window

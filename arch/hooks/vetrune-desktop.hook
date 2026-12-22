@@ -3,6 +3,7 @@ Operation = Upgrade
 Type = Package
 Target = vetrune-desktop
 Target = vetrune-desktop-bin
+Target = vetrune-desktop-git
 
 [Action]
 Description = Recording Vetrune Desktop relogin notice

@@ -244,10 +244,7 @@ impl Layer {
         let sx = dest.size.w as f32 / r.size.w.max(1) as f32;
         let sy = dest.size.h as f32 / r.size.h.max(1) as f32;
         let scale = crate::display::scale(material.screen.w as u32, material.screen.h as u32);
-        let fullscreen = self
-            .window
-            .toplevel()
-            .is_some_and(crate::control::is_fullscreen);
+        let fullscreen = crate::control::is_fullscreen_window(&self.window);
         let client_window = !self.desktop && !self.dock && !fullscreen && genie < 0.01;
         let base_radius = if self.app.starts_with("vetrune-") {
             crate::display::WINDOW_RADIUS * scale
@@ -456,19 +453,27 @@ impl Scene {
         }
         let mut old = std::mem::take(&mut self.layers);
         for win in state.space.elements() {
-            let top = win.toplevel().unwrap();
             let mut popup_ids = Vec::new();
-            for (popup, _) in PopupManager::popups_for_surface(top.wl_surface()) {
-                collect_surface_tree_ids(popup.wl_surface(), &mut popup_ids);
+            if let Some(top) = win.toplevel() {
+                for (popup, _) in PopupManager::popups_for_surface(top.wl_surface()) {
+                    collect_surface_tree_ids(popup.wl_surface(), &mut popup_ids);
+                }
             }
             let dock = state.is_dock_window(win);
             // `is_shell_window` intentionally covers both shell surfaces.
             // The main shell remains the desktop layer; the dock is kept as a
             // distinct layer so it can be inserted below application clients.
             let desk = state.is_shell_window(win) && !dock;
-            let loc = state.space.element_location(win).unwrap();
+            let Some(loc) = state.space.element_location(win) else {
+                // A window can be destroyed by an XWayland callback between
+                // collecting Space elements and rebuilding the scene.  It is
+                // safe to drop it from this frame; the next callback will
+                // rebuild the layer list.
+                continue;
+            };
+            let geometry = win.geometry();
             let hidden = loc.x == -20000;
-            let offset = loc - win.geometry().loc;
+            let offset = loc - geometry.loc;
             // Hide decorations while waiting for the fullscreen configure ACK.
             // The committed buffer still determines the drawable bounds.
             let header = if desk || dock || state.fullscreen_restore.contains_key(win) {
@@ -478,7 +483,7 @@ impl Scene {
             };
             let bounds = Rect::new(
                 (loc.x, loc.y - header).into(),
-                (win.geometry().size.w, win.geometry().size.h + header).into(),
+                (geometry.size.w, geometry.size.h + header).into(),
             );
             let idx = old.iter().position(|l| &l.window == win);
             if idx.is_some_and(|i| i != 0) {
@@ -491,16 +496,22 @@ impl Scene {
                 if bounds.size.is_empty() || hidden {
                     continue;
                 }
-                let app = with_states(top.wl_surface(), |s| {
-                    s.data_map
-                        .get::<XdgToplevelSurfaceData>()
-                        .unwrap()
-                        .lock()
-                        .unwrap()
-                        .app_id
-                        .clone()
+                let app = if let Some(top) = win.toplevel() {
+                    with_states(top.wl_surface(), |s| {
+                        s.data_map
+                            .get::<XdgToplevelSurfaceData>()
+                            .and_then(|data| data.lock().ok())
+                            .and_then(|data| data.app_id.clone())
+                            .unwrap_or_default()
+                    })
+                } else {
+                    // X11 clients have no xdg app_id.  The class is stable
+                    // enough for the generic visual policy and, importantly,
+                    // avoids treating an absent xdg role as a fatal error.
+                    win.x11_surface()
+                        .map(|surface| surface.class())
                         .unwrap_or_default()
-                });
+                };
                 self.dirty = true;
                 if !dock {
                     self.cache_dirty = true;
@@ -564,7 +575,7 @@ impl Scene {
                 if layer.bounds != bounds {
                     self.dirty = true;
                     self.cache_dirty = true;
-                    if !layer.dock
+                    if !layer.dock && !layer.desktop
                         && layer.bounds.size != bounds.size
                         && (bounds.size.w == size.w || layer.bounds.size.w == size.w)
                     {
@@ -592,6 +603,11 @@ impl Scene {
                 }
             }
             self.layers.push(layer);
+        }
+        if let Some(index) = self.layers.iter().position(|l| state.is_menubar_window(&l.window)
+            && (state.panel_menu || l.bounds.size.h > state.points(32) + 1)) {
+            let panel = self.layers.remove(index);
+            self.layers.push(panel);
         }
         let old_external = std::mem::take(&mut self.external);
         let mut external = Vec::new();
@@ -711,7 +727,7 @@ impl Scene {
             if lower {
                 draw_external(&mut f, &self.external, false)?;
             }
-            let active = self.layers.iter().rposition(|l| !l.hidden && !l.dock);
+            let active = self.layers.iter().rposition(|l| !l.hidden && !l.dock && !l.desktop);
             let mut tooltip = None;
             for (i, l) in self.layers.iter_mut().enumerate() {
                 let cut = i32::from(self.tooltip_rows);
@@ -809,7 +825,7 @@ impl Scene {
         // Match the swapchain orientation, then flip on sampling the cache.
         let mut f = r.render(&mut framebuffer, size, Transform::Flipped180)?;
         f.clear([0.04, 0.09, 0.19, 1.].into(), &[Rectangle::from_size(size)])?;
-        let active = self.layers.iter().rposition(|l| !l.hidden && !l.dock);
+        let active = self.layers.iter().rposition(|l| !l.hidden && !l.dock && !l.desktop);
         for (i, l) in self.layers.iter_mut().enumerate() {
             if !l.dock {
                 l.draw(&mut f, &self.material, Some(i) == active)?;

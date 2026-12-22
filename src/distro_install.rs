@@ -177,10 +177,11 @@ impl Wizard {
         self.pending = Some(rx);
         let ctx = ctx.clone();
         let system = self.system.filter(|_| install);
+        let boost = self.choice.as_ref().is_some_and(|choice| choice.laptop.boost);
         let ru = i18n::ru();
         thread::spawn(move || {
             let event = if let Some(system) = system {
-                Event::Finished(system.launch(ru, &extras))
+                Event::Finished(system.launch(ru, &extras, boost))
             } else if let Some(pkg) = package {
                 Event::Finished(pkg.install(&extras, |line| {
                     let _ = tx.send(Event::Line(line));
@@ -398,12 +399,18 @@ impl Wizard {
                 }
                 2..=4 => {
                     let debian = self.debian();
+                    let live = self.system.is_some();
                     let choice = self
                         .choice
-                        .get_or_insert_with(|| Selection::new(debian, ui.ctx()));
+                        .get_or_insert_with(|| Selection::new(debian, live, ui.ctx()));
                     match self.page {
                         2 => choice.kernel(ui),
-                        3 => choice.drivers(ui),
+                        3 => {
+                            choice.drivers(ui);
+                            if live {
+                                choice.laptop.power(ui);
+                            }
+                        }
                         _ => choice.software(ui),
                     }
                 }
@@ -416,6 +423,9 @@ impl Wizard {
                     ));
                     if let Some(choice) = &self.choice {
                         choice.summary(ui);
+                        if choice.laptop.boost {
+                            ui.label(tr("Performance on AC, Power Saver on battery"));
+                        }
                     }
                     if self.fingerprint {
                         ui.strong(tr("Fingerprint support"));

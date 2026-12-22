@@ -29,7 +29,7 @@ impl CompositorHandler for Smallvil {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
-        &client.get_data::<ClientState>().unwrap().compositor_state
+        get_client_state(client)
     }
 
     fn destroyed(&mut self, _: &WlSurface) {
@@ -51,10 +51,19 @@ impl CompositorHandler for Smallvil {
             while let Some(parent) = get_parent(&root) {
                 root = parent;
             }
+            // XWayland surfaces are represented by `Window` too, but they do
+            // not have an xdg toplevel.  Match through the common Wayland
+            // surface handle instead of unwrapping `toplevel()`.
             let window = self
                 .space
                 .elements()
-                .find(|w| w.toplevel().unwrap().wl_surface() == &root)
+                .find(|w| {
+                    w.toplevel()
+                        .is_some_and(|top| top.wl_surface() == &root)
+                        || w.x11_surface()
+                            .and_then(|surface| surface.wl_surface())
+                            .is_some_and(|surface| surface == root)
+                })
                 .cloned();
             if let Some(window) = window {
                 let geometry_before = self.space.element_geometry(&window);
@@ -62,7 +71,8 @@ impl CompositorHandler for Smallvil {
                 window.on_commit();
                 if self.is_dock_window(&window) {
                     self.position_dock(&window);
-                } else if was_empty
+                } else if window.toplevel().is_some()
+                    && was_empty
                     && self.is_visible_window(&window)
                     && !window.geometry().size.is_empty()
                 {
@@ -73,13 +83,36 @@ impl CompositorHandler for Smallvil {
         };
 
         xdg_shell::handle_commit(&mut self.popups, &self.space, surface);
-        resize_grab::handle_commit(&mut self.space, surface);
+        // The resize grab stores its state in an xdg surface's data map and
+        // assumes the matching space element has a toplevel.  An associated
+        // X11 surface may commit the same Wayland surface, so only invoke it
+        // for an actual xdg toplevel.
+        if self.space.elements().any(|w| {
+            w.toplevel()
+                .is_some_and(|top| top.wl_surface() == surface)
+        }) {
+            resize_grab::handle_commit(&mut self.space, surface);
+        }
         if let Some((window, before)) = tracked {
             if before != self.space.element_geometry(&window) {
                 self.refresh_output_file_for_window(&window);
             }
         }
     }
+}
+
+/// Return the compositor state attached to either a normal Wayland client or
+/// the special client data Smithay installs for XWayland.  XWayland surfaces
+/// are dispatched through the same compositor handler, so looking only for
+/// `ClientState` would panic on their first commit.
+fn get_client_state(client: &Client) -> &CompositorClientState {
+    if let Some(state) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
+        return &state.compositor_state;
+    }
+    client
+        .get_data::<ClientState>()
+        .map(|state| &state.compositor_state)
+        .expect("unknown Wayland client data")
 }
 
 impl BufferHandler for Smallvil {

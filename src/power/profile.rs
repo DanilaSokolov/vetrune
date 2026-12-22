@@ -21,12 +21,14 @@ enum Mode {
     PowerSaver,
     Balanced,
     Performance,
+    AutoBoost,
 }
-const ALL: [Mode; 4] = [
+const ALL: [Mode; 5] = [
     Mode::Automatic,
     Mode::PowerSaver,
     Mode::Balanced,
     Mode::Performance,
+    Mode::AutoBoost,
 ];
 
 impl Mode {
@@ -36,6 +38,7 @@ impl Mode {
             Self::PowerSaver => "power-saver",
             Self::Balanced => "balanced",
             Self::Performance => "performance",
+            Self::AutoBoost => "auto-boost",
         }
     }
     fn label(self) -> &'static str {
@@ -44,6 +47,7 @@ impl Mode {
             Self::PowerSaver => "power.saver",
             Self::Balanced => "power.balanced",
             Self::Performance => "power.performance",
+            Self::AutoBoost => "power.auto_boost",
         })
     }
     fn detail(self) -> &'static str {
@@ -52,6 +56,7 @@ impl Mode {
             Self::PowerSaver => "power.saver.help",
             Self::Balanced => "power.balanced.help",
             Self::Performance => "power.performance.help",
+            Self::AutoBoost => "power.auto_boost.help",
         })
     }
 }
@@ -67,7 +72,18 @@ impl Choice {
         fs::read(preferences::path(KEY))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+            .unwrap_or_else(|| {
+                static SYSTEM_DEFAULT: std::sync::OnceLock<Choice> = std::sync::OnceLock::new();
+                *SYSTEM_DEFAULT.get_or_init(|| {
+                    if fs::read_to_string("/etc/vetrune-power-profile")
+                        .is_ok_and(|value| value.trim() == "auto-boost")
+                    {
+                        Self { mode: Mode::AutoBoost, revision: 0 }
+                    } else {
+                        Self::default()
+                    }
+                })
+            })
     }
     fn save(mode: Mode) -> io::Result<Self> {
         let revision = SystemTime::now()
@@ -104,6 +120,12 @@ impl Plan {
         let target = match selected {
             Mode::Automatic if unplugged || draining => Mode::PowerSaver,
             Mode::Automatic => Mode::Balanced,
+            Mode::AutoBoost if supply.online == Some(true)
+                && supply.status != Status::Discharging => Mode::Performance,
+            Mode::AutoBoost if unplugged || supply.status == Status::Discharging => {
+                Mode::PowerSaver
+            }
+            Mode::AutoBoost => Mode::Balanced,
             other => other,
         };
         let fps_limit = match target {
@@ -136,7 +158,9 @@ fn system(target: Option<Mode>) -> SystemProfile {
     match ppd::sync(target.map(Mode::name)) {
         Ok(id) => ALL
             .into_iter()
-            .find(|m| m.name() == id && *m != Mode::Automatic)
+            .find(|m| {
+                m.name() == id && !matches!(*m, Mode::Automatic | Mode::AutoBoost)
+            })
             .map_or(SystemProfile::Failed, SystemProfile::Active),
         Err(Failure::ManagedExternally) => SystemProfile::ManagedExternally,
         Err(Failure::Unavailable) => SystemProfile::Unavailable,
@@ -206,7 +230,17 @@ impl Controller {
                 .is_none_or(|at| at.elapsed() >= Duration::from_secs(60))
         {
             let apply = changed || report.system == SystemProfile::Unavailable;
-            let active = system(apply.then_some(plan.target));
+            let mut active = system(apply.then_some(plan.target));
+            if apply
+                && choice.mode == Mode::AutoBoost
+                && plan.target == Mode::Performance
+                && active == SystemProfile::Unsupported
+            {
+                // AutoBoost is a Vetrune policy, never a Power Profiles daemon
+                // profile. If Performance is unavailable, use the daemon's
+                // ordinary Balanced profile and report what was actually set.
+                active = system(Some(Mode::Balanced));
+            }
             if apply
                 || !matches!(
                     report.system,

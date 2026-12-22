@@ -1,14 +1,14 @@
 pkgname=vetrune-desktop-bin
-pkgver=0.4.0
+url='https://github.com/DanilaSokolov/vetrune'
+pkgver=0.6.0
 pkgrel=1
+backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
 arch=('x86_64')
-url='https://github.com/DanilaSokolov/vetrune'
-license=('MIT')
-backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
-provides=('vetrune-desktop')
+provides=("vetrune-desktop=$pkgver")
 conflicts=('vetrune-desktop')
-
+license=('MIT')
+options=('!strip' '!debug')
 depends=(
     'coreutils'
     'pacman-contrib'
@@ -21,6 +21,7 @@ depends=(
     'ttf-liberation'
     'cage'
     'dbus'
+    'systemd'
     'at-spi2-core'
     'xdg-desktop-portal'
     'libdrm'
@@ -53,7 +54,6 @@ depends=(
     'sudo'
     'alsa-utils'
 )
-
 optdepends=(
     'xorg-xwayland: X11 clients via xwayland-satellite'
     'xwayland-satellite: rootless X11 integration'
@@ -67,6 +67,9 @@ optdepends=(
     'pipewire: audio server'
     'pipewire-pulse: PulseAudio compatibility'
     'wireplumber: PipeWire session manager'
+    'arch-audit: security advisories in the update center'
+    'reflector: rank HTTPS package mirrors'
+    'networkmanager-openvpn: connect saved OpenVPN profiles'
     'bluez: Bluetooth service'
     'bluez-utils: Bluetooth controls'
     'brightnessctl: screen backlight'
@@ -80,12 +83,11 @@ optdepends=(
 )
 
 _asset="vetrune-desktop-${pkgver}-1-x86_64.pkg.tar.zst"
-source=("https://github.com/DanilaSokolov/vetrune/releases/download/v${pkgver}/${_asset}")
-noextract=("${_asset}")
-sha256sums=('98858b750dd95cd3a91d040881643f749fc62fd970f353f47dc53b9a89d20447')
+source=("$url/releases/download/v$pkgver/$_asset")
+noextract=("$_asset")
+sha256sums=('02efae70b9891dd1b37ef1161ee2be7ab627e7e70ce140ddeebd6a9fc7d750aa')
 
 package() {
-    # Extract only the package payload.  Do not nest the source package's
-    # .PKGINFO/.BUILDINFO/.MTREE metadata inside the repacked AUR package.
-    bsdtar -xpf "${srcdir}/${_asset}" -C "${pkgdir}" etc usr
+    bsdtar -xpf "$srcdir/$_asset" -C "$pkgdir" etc usr
+    mv "$pkgdir/usr/share/licenses/vetrune-desktop" "$pkgdir/usr/share/licenses/$pkgname"
 }

@@ -100,6 +100,7 @@ impl Gpu {
 /// distro's privileged installation backend.
 pub struct Selection {
     debian: bool,
+    pub(crate) laptop: crate::laptop::Plan,
     kernel: Kernel,
     driver_mode: DriverMode,
     gpus: Vec<Gpu>,
@@ -112,7 +113,12 @@ pub struct Selection {
 }
 
 impl Selection {
-    pub fn new(debian: bool, ctx: &Context) -> Self {
+    pub fn new(debian: bool, live: bool, ctx: &Context) -> Self {
+        let os = if debian { crate::laptop::Os::Debian } else { crate::laptop::Os::Fedora };
+        let mut laptop = crate::laptop::Plan::new(os, false);
+        if live {
+            laptop.fresh_install(os);
+        }
         let gpus = detect_gpus();
         let drivers = automatic_drivers(debian, &gpus);
         let (tx, rx) = mpsc::channel();
@@ -134,6 +140,7 @@ impl Selection {
         });
         Self {
             debian,
+            laptop,
             kernel: Kernel::Current,
             driver_mode: DriverMode::Automatic,
             gpus,
@@ -196,6 +203,7 @@ impl Selection {
     }
 
     pub fn drivers(&mut self, ui: &mut Ui) {
+        self.poll_repository();
         ui.label(tr(
             "Automatic mode uses PCI hardware detection. Manual mode lets you correct the selection.",
         ));
@@ -257,6 +265,7 @@ impl Selection {
         ui.small(RichText::new(tr(
             "The installer uses Mesa and firmware packages from the distribution repositories.",
         )));
+        self.laptop.show(ui, &mut self.software);
     }
 
     pub fn software(&mut self, ui: &mut Ui) {
@@ -454,6 +463,12 @@ impl Selection {
                 self.loading = None;
             }
             Err(TryRecvError::Empty) => {}
+        }
+        if self.loading.is_none() {
+            self.laptop.seed(
+                |name| self.repository_available && self.catalog.binary_search_by(|p| p.as_str().cmp(name)).is_ok(),
+                &mut self.software,
+            );
         }
     }
 }

@@ -34,7 +34,7 @@ const KERNELS: &[&str] = &[
     "linux-rt",
     "linux-rt-lts",
 ];
-const DRIVERS: &[&str] = &["vulkan-intel", "vulkan-radeon", "vulkan-nouveau"];
+const DRIVERS: &[&str] = &["vulkan-intel", "vulkan-radeon", "vulkan-nouveau", "nvidia-open", "nvidia-open-lts"];
 const STAGES: &[&str] = &["packages", "configure", "bootloader"];
 const BOOTSTRAP: &[&str] = &[
     "base",
@@ -475,7 +475,9 @@ fn validate(req: &Map<String, Value>) -> Result<()> {
     .into_iter()
     .collect();
     require(
-        req.len() == allowed.len() && req.keys().all(|k| allowed.contains(k.as_str())),
+        allowed.iter().all(|key| req.contains_key(*key))
+            && req.keys().all(|k| allowed.contains(k.as_str()) || k == "auto_boost")
+            && req.get("auto_boost").is_none_or(Value::is_boolean),
         "Incomplete installation request.",
     )?;
     for key in [
@@ -531,6 +533,15 @@ fn validate(req: &Map<String, Value>) -> Result<()> {
                 == drivers.len(),
         "Invalid driver selection.",
     )?;
+    if !debian::live() {
+        let has = |name: &str| drivers.iter().any(|v| v.as_str() == Some(name));
+        require(
+            (!has("nvidia-open") || req["kernel"] == "linux")
+                && (!has("nvidia-open-lts") || req["kernel"] == "linux-lts")
+                && !(has("vulkan-nouveau") && (has("nvidia-open") || has("nvidia-open-lts"))),
+            "Select one NVIDIA driver matching the kernel.",
+        )?;
+    }
     let mut seen = HashSet::new();
     let packages = req["packages"].as_array().unwrap();
     require(
@@ -1280,6 +1291,9 @@ fn setup_target(
         .transpose()?;
     let mut c = env_command(&args[0]);
     c.args(&args[1..]);
+    if req.get("auto_boost").and_then(Value::as_bool) == Some(true) {
+        c.env("VETRUNE_AUTO_BOOST", "1");
+    }
     if let Some(uuid) = swap_uuid {
         c.env("VETRUNE_SWAP_UUID", uuid);
     }

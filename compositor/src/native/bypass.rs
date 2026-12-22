@@ -61,7 +61,7 @@ impl Drop for ClientFrame {
 }
 
 pub(super) fn candidate(state: &Smallvil, gl: &mut GlesRenderer) -> Option<Buffer> {
-    if !state.cursor_hidden || state.overlay.is_some() || state.space.outputs().count() != 1 {
+    if !state.cursor_hidden || state.overlay.is_some() || state.panel_menu || state.space.outputs().count() != 1 {
         return None;
     }
     let window = state

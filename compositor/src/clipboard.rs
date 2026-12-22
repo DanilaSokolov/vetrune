@@ -8,8 +8,8 @@ use smithay::{
     },
     wayland::selection::{
         data_device::{
-            clear_data_device_selection, request_data_device_client_selection,
-            set_data_device_selection,
+            clear_data_device_selection, current_data_device_selection_userdata,
+            request_data_device_client_selection, set_data_device_selection,
         },
         SelectionHandler, SelectionSource, SelectionTarget,
     },
@@ -104,7 +104,8 @@ impl Clipboard {
 }
 
 impl SelectionHandler for Smallvil {
-    type SelectionUserData = Text;
+    // None is a live X11 offer. Some holds a bounded, validated text copy.
+    type SelectionUserData = Option<Text>;
 
     fn new_selection(
         &mut self,
@@ -116,11 +117,49 @@ impl SelectionHandler for Smallvil {
             return;
         }
         self.clipboard.invalidate();
+        if let Some(wm) = self.xwm.as_mut() {
+            let mimes = source
+                .as_ref()
+                .filter(|_| self.lock.is_none())
+                .map(|s| s.mime_types());
+            let _ = wm.new_selection(ty, mimes);
+            return;
+        }
         if self.lock.is_some() || !self.bridge_has_focus() {
             return;
         }
         let Some(source) = source else { return };
-        let mimes = source.mime_types();
+        self.capture_text(&source.mime_types());
+    }
+
+    fn send_selection(
+        &mut self,
+        ty: SelectionTarget,
+        mime: String,
+        fd: OwnedFd,
+        _seat: Seat<Self>,
+        text: &Option<Text>,
+    ) {
+        if ty != SelectionTarget::Clipboard || self.lock.is_some() {
+            return;
+        }
+        match text {
+            Some(bytes)
+                if TEXT.contains(&mime.as_str())
+                    && self.clipboard.sends.len() + self.clipboard.active.len() < MAX_SENDS =>
+            {
+                self.clipboard.sends.push((fd, bytes.clone()));
+            }
+            None => {
+                self.request_x11(mime, fd);
+            }
+            _ => (),
+        }
+    }
+}
+
+impl Smallvil {
+    fn capture_text(&mut self, mimes: &[String]) {
         // A strict allow-list excludes rich formats, file lists and privacy
         // markers (including x-kde-passwordManagerHint) even alongside text.
         if mimes.iter().any(|m| {
@@ -138,25 +177,38 @@ impl SelectionHandler for Smallvil {
             .map(|mime| mime.to_string());
     }
 
-    fn send_selection(
-        &mut self,
-        ty: SelectionTarget,
-        mime: String,
-        fd: OwnedFd,
-        _seat: Seat<Self>,
-        text: &Text,
-    ) {
-        if ty == SelectionTarget::Clipboard
-            && self.lock.is_none()
-            && TEXT.contains(&mime.as_str())
-            && self.clipboard.sends.len() + self.clipboard.active.len() < MAX_SENDS
-        {
-            self.clipboard.sends.push((fd, text.clone()));
+    fn request_x11(&mut self, mime: String, fd: OwnedFd) -> bool {
+        let (Some(wm), Some(handle)) = (&mut self.xwm, &self.xwm_loop) else {
+            return false;
+        };
+        wm.send_selection(SelectionTarget::Clipboard, mime, fd, handle.clone())
+            .is_ok()
+    }
+
+    pub(crate) fn x11_selection(&mut self, mimes: Vec<String>) {
+        if self.lock.is_some() || self.xwm.is_none() {
+            return;
+        }
+        self.clipboard.invalidate();
+        self.capture_text(&mimes);
+        set_data_device_selection(&self.display_handle, &self.seat, mimes, None);
+    }
+
+    pub(crate) fn x11_clear_selection(&mut self) {
+        // A text copy already captured by the compositor may outlive its owner.
+        let live = current_data_device_selection_userdata(&self.seat).is_some_and(|d| d.is_none());
+        if live {
+            self.clipboard.invalidate();
+            clear_data_device_selection(&self.display_handle, &self.seat);
         }
     }
-}
 
-impl Smallvil {
+    pub(crate) fn x11_send_selection(&mut self, mime: String, fd: OwnedFd) {
+        if self.lock.is_none() {
+            let _ = request_data_device_client_selection(&self.seat, mime, fd);
+        }
+    }
+
     // Smithay only accepts SetSelection from the keyboard-focused client.
     // Match that client to the satellite child, not an untrusted app_id.
     fn bridge_has_focus(&self) -> bool {
@@ -181,6 +233,9 @@ impl Smallvil {
 
     pub(crate) fn clear_clipboard(&mut self) {
         self.clipboard.invalidate();
+        if let Some(wm) = &mut self.xwm {
+            let _ = wm.new_selection(SelectionTarget::Clipboard, None);
+        }
         clear_data_device_selection(&self.display_handle, &self.seat);
     }
 
@@ -218,7 +273,11 @@ impl Smallvil {
         let Ok((reader, writer)) = io::pipe() else {
             return;
         };
-        if request_data_device_client_selection(&self.seat, mime, writer.into()).is_err() {
+        if self.xwm.is_some() {
+            if !self.request_x11(mime, writer.into()) {
+                return;
+            }
+        } else if request_data_device_client_selection(&self.seat, mime, writer.into()).is_err() {
             return;
         }
         let mut text = Zeroizing::new(Vec::new());
@@ -236,7 +295,7 @@ impl Smallvil {
                                 &state.display_handle,
                                 &state.seat,
                                 TEXT.map(String::from).to_vec(),
-                                Arc::new(std::mem::take(&mut text)),
+                                Some(Arc::new(std::mem::take(&mut text))),
                             );
                         }
                         return Ok(());

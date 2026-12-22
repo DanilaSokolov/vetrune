@@ -1,6 +1,6 @@
 # Local Arch package and repository
 
-This recipe repackages the x86_64 release of Vetrune 0.4.0-1. You can build
+This recipe repackages the x86_64 release of Vetrune 0.6.0-1. You can build
 it locally without AUR access. Changes made after the release require a
 build from the main Arch PKGBUILD.
 
@@ -9,8 +9,22 @@ The package recipe is in
 is pinned to this SHA-256 digest:
 
 ```text
-98858b750dd95cd3a91d040881643f749fc62fd970f353f47dc53b9a89d20447
+02efae70b9891dd1b37ef1161ee2be7ab627e7e70ce140ddeebd6a9fc7d750aa
 ```
+
+## AUR preparation
+
+Both recipes are staged here for review. Neither is published to the AUR by this change. [The Git package](aur/vetrune-desktop-git) builds the current GitHub `main` branch and calculates its version from Git tags. It does not include local changes until they reach that branch. [The binary package](aur/vetrune-desktop-bin) repackages the pinned release above. Install only one variant at a time.
+
+To check the Git recipe on Arch, run as a regular user in a clean build environment.
+
+```sh
+cd arch/aur/vetrune-desktop-git
+makepkg --printsrcinfo | diff -u .SRCINFO -
+makepkg -s
+```
+
+Before publishing, check both packages in a clean chroot, compare their file lists and verify upgrades from the previous release. Submit each recipe and its generated `.SRCINFO` to its own AUR repository.
 
 ## Build the binary AUR package
 
@@ -38,12 +52,12 @@ makepkg --syncdeps --cleanbuild --sign --key "$REPO_KEY_ID"
 ```
 
 The resulting package and detached signature are
-`vetrune-desktop-bin-0.4.0-1-x86_64.pkg.tar.zst` and its `.sig` file. Inspect
+`vetrune-desktop-bin-0.6.0-1-x86_64.pkg.tar.zst` and its `.sig` file. Inspect
 the result before installing it:
 
 ```sh
-pacman -Qip ./vetrune-desktop-bin-0.4.0-1-x86_64.pkg.tar.zst
-pacman -Qlp ./vetrune-desktop-bin-0.4.0-1-x86_64.pkg.tar.zst
+pacman -Qip ./vetrune-desktop-bin-0.6.0-1-x86_64.pkg.tar.zst
+pacman -Qlp ./vetrune-desktop-bin-0.6.0-1-x86_64.pkg.tar.zst
 ```
 
 The source is already an Arch package archive, so the PKGBUILD deliberately
@@ -84,7 +98,7 @@ the signed package and its `.sig` beside it:
 ```sh
 repo_dir="$HOME/.local/share/vetrune-repository"
 install -d -m 0755 "$repo_dir"
-install -m 0644 ./vetrune-desktop-bin-0.4.0-1-x86_64.pkg.tar.zst* "$repo_dir/"
+install -m 0644 ./vetrune-desktop-bin-0.6.0-1-x86_64.pkg.tar.zst* "$repo_dir/"
 ```
 
 Create the initial signed database. `--include-sigs` embeds available package
@@ -94,7 +108,7 @@ directory as well.
 ```sh
 repo_db="$repo_dir/vetrune-local.db.tar.zst"
 repo-add --sign --key "$REPO_KEY_ID" --include-sigs \
-  "$repo_db" "$repo_dir/vetrune-desktop-bin-0.4.0-1-x86_64.pkg.tar.zst"
+  "$repo_db" "$repo_dir/vetrune-desktop-bin-0.6.0-1-x86_64.pkg.tar.zst"
 ```
 
 On later updates, verify the old database before replacing it and sign the new

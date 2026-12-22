@@ -1,10 +1,14 @@
 //! Window and seat geometry migration for physical and nested outputs.
 //!
 //! Output discovery owns the `wl_output` objects.  This module only migrates
-//! compositor-owned geometry and sends fresh xdg-shell configurations to the
-//! clients, so it is safe to call after the Space has been remapped.
+//! compositor-owned geometry and sends fresh xdg-shell/X11 configurations to
+//! the clients, so it is safe to call after the Space has been remapped.
 
-use crate::{control::is_fullscreen, monitors::Monitor, Smallvil};
+use crate::{
+    control::{is_fullscreen_window, is_minimized_window},
+    monitors::Monitor,
+    Smallvil,
+};
 use smithay::{
     desktop::Window,
     utils::{Logical, Point, Rectangle},
@@ -108,14 +112,21 @@ fn remap_rect(value: Rect, old: &[Monitor], new: &[Monitor]) -> Rect {
 }
 
 fn configure(window: &Window, bounds: Rect, size: Option<(i32, i32)>) {
-    let Some(top) = window.toplevel() else { return };
-    top.with_pending_state(|state| {
-        state.bounds = Some(bounds.size.into());
+    if let Some(surface) = window.x11_surface() {
+        let mut rect = bounds;
         if let Some((width, height)) = size {
-            state.size = Some((width.max(1), height.max(1)).into());
+            rect.size = (width.max(1), height.max(1)).into();
         }
-    });
-    top.send_pending_configure();
+        let _ = surface.configure(rect);
+    } else if let Some(top) = window.toplevel() {
+        top.with_pending_state(|state| {
+            state.bounds = Some(bounds.size.into());
+            if let Some((width, height)) = size {
+                state.size = Some((width.max(1), height.max(1)).into());
+            }
+        });
+        top.send_pending_configure();
+    }
 }
 
 impl Smallvil {
@@ -191,6 +202,12 @@ impl Smallvil {
         let active = self.active_window();
         for window in windows {
             let focused = active.as_ref() == Some(&window);
+            if window
+                .x11_surface()
+                .is_some_and(|surface| surface.is_override_redirect())
+            {
+                continue;
+            }
             if self.is_shell_window(&window) {
                 if self.is_dock_window(&window) {
                     self.position_dock(&window);
@@ -199,11 +216,14 @@ impl Smallvil {
                         self.space
                             .map_element(window.clone(), primary_rect.loc, false);
                     }
-                    configure(
-                        &window,
-                        primary_rect,
-                        Some((primary_rect.size.w, primary_rect.size.h)),
-                    );
+                    // The panel uses its own viewport height, including open menus.
+                    if !self.is_menubar_window(&window) {
+                        configure(
+                            &window,
+                            primary_rect,
+                            Some((primary_rect.size.w, primary_rect.size.h)),
+                        );
+                    }
                 }
                 continue;
             }
@@ -211,9 +231,12 @@ impl Smallvil {
             let Some(current) = self.space.element_geometry(&window) else {
                 continue;
             };
-            let minimized = self.minimized.contains(&window) || self.is_hidden_location(&window);
+            let minimized = self.minimized.contains(&window)
+                || is_minimized_window(&window)
+                || self.is_hidden_location(&window);
             let hidden = self.hidden.contains_key(&window);
-            let fullscreen = window.toplevel().is_some_and(is_fullscreen);
+            let fullscreen =
+                is_fullscreen_window(&window) || self.fullscreen_restore.contains_key(&window);
 
             if minimized || hidden {
                 // Keep parking positions out of the monitor union.  `saved`
@@ -275,6 +298,13 @@ impl Smallvil {
                 configure(&window, area, Some(fit));
             }
             let location = self.clamp_location(&window, migrated.loc);
+            if window.x11_surface().is_some() {
+                configure(
+                    &window,
+                    Rectangle::new(location, (fit.0.max(1), fit.1.max(1)).into()),
+                    None,
+                );
+            }
             self.space.map_element(window, location, focused);
         }
 

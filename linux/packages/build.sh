@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Build distribution packages from already-linked target binaries.
 # Usage from the repository root:
-#   linux/packages/build.sh /tmp/bin /tmp/dist 0.6.0 1 [deb|rpm|both]
+#   linux/packages/build.sh /tmp/bin /tmp/dist 0.7.0 1 [deb|rpm|both]
 # This script only creates packages and standalone installers. It never invokes a package manager,
 # enables a display manager, edits host PAM policy, or strips executables.
 

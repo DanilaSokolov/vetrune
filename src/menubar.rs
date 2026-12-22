@@ -4,11 +4,19 @@ use crate::{glyph, windows};
 use chrono::{Datelike, Local};
 use eframe::egui::*;
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const INK: Color32 = Color32::from_rgb(255, 255, 255);
 const DARK_INK: Color32 = Color32::from_rgb(29, 37, 51);
+
+#[derive(Default)]
+struct PanelState {
+    height: f32,
+    overlay: bool,
+    center_open: bool,
+}
 
 #[derive(Default)]
 pub struct StatusArea {
@@ -17,10 +25,136 @@ pub struct StatusArea {
     controls: crate::controls::Controls,
     power: crate::power::Indicator,
     pub(crate) tray: crate::tray::Tray,
+    panel: Arc<Mutex<PanelState>>,
+}
+
+/// Draw the menu bar either in its own Wayland viewport or in the root
+/// viewport when deferred viewports are unavailable.
+pub fn show(
+    ui: &mut Ui,
+    clients: &[crate::windows::WindowInfo],
+    cfg: &mut crate::settings::Config,
+    layout: &str,
+    brand: &crate::distro::Brand,
+    status: &Arc<Mutex<StatusArea>>,
+) {
+    let detached = !ui.ctx().embed_viewports()
+        && std::env::var_os("VETRUNE_MENUBAR_SURFACE").is_some();
+    if !detached {
+        let mut status = status.lock().unwrap();
+        let panel = status.panel.clone();
+        let mut panel = panel.lock().unwrap();
+        if std::mem::take(&mut panel.overlay) {
+            crate::windows::panel_overlay(false);
+        }
+        panel.center_open = false;
+        panel.height = 32.;
+        drop(panel);
+        draw(ui, clients, cfg, layout, brand, &mut status);
+        return;
+    }
+
+    let id = ViewportId::from_hash_of("vetrune-menubar");
+    let screen = ui.max_rect().size();
+    let panel = status.lock().unwrap().panel.clone();
+    let height = {
+        let mut state = panel.lock().unwrap();
+        if state.height <= 0. {
+            state.height = 32.;
+        }
+        state.height
+    };
+    let clients = clients.to_vec();
+    let cfg = cfg.clone();
+    let layout = layout.to_owned();
+    let brand = crate::distro::Brand {
+        name: brand.name.clone(),
+        icon: brand.icon.clone(),
+    };
+    let status = status.clone();
+    let panel_for_viewport = panel.clone();
+    ui.ctx().show_viewport_deferred(
+        id,
+        ViewportBuilder::default()
+            .with_app_id("vetrune-menubar")
+            .with_title("Vetrune Menu Bar")
+            .with_inner_size([screen.x, height])
+            .with_position([0., 0.])
+            .with_transparent(true)
+            .with_decorations(false)
+            .with_active(false)
+            .with_resizable(false),
+        move |ctx, _| {
+            CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                let mut status = status.lock().unwrap();
+                draw(ui, &clients, &mut cfg.clone(), &layout, &brand, &mut status);
+            });
+
+            let (popup, tooltip) = panel_areas(ctx);
+            // The first popup frame is constrained to a 32-point viewport.
+            // Give egui room to lay out submenus and reposition near edges.
+            let open = popup.is_some() || Popup::is_any_open(ctx);
+            let height = if open {
+                // Submenus need room to grow below their parent. Round up
+                // to avoid allocating a new buffer for each small variation.
+                let needed = popup.map_or(384., |r| r.bottom() + 96.);
+                ((needed / 128.).ceil() * 128.).max(384.).min(screen.y)
+            } else if let Some(rect) = tooltip {
+                (rect.height() + 64.).clamp(32., screen.y.max(32.))
+            } else {
+                32.
+            };
+            let mut state = panel_for_viewport.lock().unwrap();
+            let center = Popup::is_id_open(ctx, crate::notifications::center_id());
+            if state.center_open != center {
+                state.center_open = center;
+                ctx.request_repaint_of(ViewportId::ROOT);
+            }
+            if state.overlay != open {
+                state.overlay = open;
+                crate::windows::panel_overlay(open);
+            }
+            if (state.height - height).abs() > 0.5 {
+                state.height = height;
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(screen.x, height)));
+            }
+        },
+    );
+    ui.ctx().request_repaint_of(id);
+}
+
+pub fn panel_center_open(status: &Arc<Mutex<StatusArea>>) -> bool {
+    status.lock().unwrap().panel.lock().unwrap().center_open
+}
+
+fn panel_areas(ctx: &Context) -> (Option<Rect>, Option<Rect>) {
+    ctx.memory(|memory| {
+        let mut popup = None;
+        let mut tooltip = None;
+        for layer in memory.areas().visible_layer_ids() {
+            let Some(rect) = memory.area_rect(layer.id) else {
+                continue;
+            };
+            match layer.order {
+                Order::Foreground => {
+                    if rect.is_positive() {
+                        popup = Some(popup.map_or(rect, |old: Rect| old.union(rect)));
+                    }
+                }
+                Order::Tooltip => {
+                    if rect.is_positive() {
+                        tooltip = Some(tooltip.map_or(rect, |old: Rect| old.union(rect)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        (popup, tooltip)
+    })
 }
 
 /// Draw Vetrune's transparent 32px menu bar inside the parent desktop UI.
-pub fn show(
+fn draw(
     ui: &mut Ui,
     clients: &[crate::windows::WindowInfo],
     cfg: &mut crate::settings::Config,
@@ -34,6 +168,7 @@ pub fn show(
         notifications,
         power,
         tray,
+        ..
     } = status;
     tray.poll(ui.ctx());
     let screen = ui.max_rect();

@@ -33,6 +33,12 @@ impl PointerGrab<Smallvil> for MoveSurfaceGrab {
             &self.window,
             (self.initial_window_location.to_f64() + delta).to_i32_round(),
         );
+        if let Some(surface) = self.window.x11_surface() {
+            let _ = surface.configure(smithay::utils::Rectangle::new(
+                new_location,
+                self.window.geometry().size,
+            ));
+        }
         data.space
             .map_element(self.window.clone(), new_location, true);
         // On a single output a move cannot change the client's scale.

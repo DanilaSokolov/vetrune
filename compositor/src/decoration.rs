@@ -1,6 +1,7 @@
 //! Window coordinates in Space refer to the client. The compositor owns
 //! the caption immediately above it, including pointer routing and effects.
 use crate::{
+    control::{is_fullscreen_window, is_managed_window},
     grabs::{resize_grab::ResizeEdge, MoveSurfaceGrab, ResizeSurfaceGrab},
     Smallvil,
 };
@@ -43,12 +44,22 @@ impl XdgDecorationHandler for Smallvil {
 delegate_xdg_decoration!(Smallvil);
 
 pub fn height(window: &Window) -> i32 {
-    let Some(top) = window.toplevel() else {
+    if let Some(top) = window.toplevel() {
+        let s = top.current_state();
+        if s.decoration_mode == Some(Mode::ServerSide)
+            && !s.states.contains(xdg_toplevel::State::Fullscreen)
+        {
+            return HEIGHT;
+        }
         return 0;
-    };
-    let s = top.current_state();
-    if s.decoration_mode == Some(Mode::ServerSide)
-        && !s.states.contains(xdg_toplevel::State::Fullscreen)
+    }
+    // X11 clients have no xdg decoration negotiation.  Add our caption only
+    // when the client did not explicitly opt into client-side decorations;
+    // override-redirect windows are transient surfaces and never get chrome.
+    if window
+        .x11_surface()
+        .is_some_and(|surface| !surface.is_override_redirect() && !surface.is_decorated())
+        && !is_fullscreen_window(window)
     {
         HEIGHT
     } else {
@@ -137,15 +148,25 @@ impl Smallvil {
     }
 
     pub fn caption(&self, w: &Window) -> Option<Caption> {
-        if height(w) == 0 {
+        if !is_managed_window(w) || height(w) == 0 {
             return None;
         }
-        let top = w.toplevel()?;
-        let title = with_states(top.wl_surface(), |s| {
-            let attrs = s.data_map.get::<XdgToplevelSurfaceData>()?.lock().ok()?;
-            attrs.title.clone().or_else(|| attrs.app_id.clone())
-        })
-        .unwrap_or_default();
+        let title = if let Some(surface) = w.x11_surface() {
+            let title = surface.title();
+            if title.is_empty() {
+                surface.class()
+            } else {
+                title
+            }
+        } else if let Some(top) = w.toplevel() {
+            with_states(top.wl_surface(), |s| {
+                let attrs = s.data_map.get::<XdgToplevelSurfaceData>()?.lock().ok()?;
+                attrs.title.clone().or_else(|| attrs.app_id.clone())
+            })
+            .unwrap_or_default()
+        } else {
+            return None;
+        };
         let hover = self
             .seat
             .get_pointer()
@@ -175,7 +196,7 @@ impl Smallvil {
     }
 
     pub fn caption_hit(&self, pos: Point<f64, Logical>) -> Option<(Window, Action)> {
-        if self.overlay_at(pos) {
+        if self.panel_menu || self.overlay_at(pos) {
             return None;
         }
         // Respect stacking, including subsurfaces and popups over other captions.
@@ -184,7 +205,7 @@ impl Smallvil {
             if client == Some(w) {
                 break;
             }
-            if !self.is_visible_window(w) || height(w) == 0 {
+            if !is_managed_window(w) || !self.is_visible_window(w) || height(w) == 0 {
                 continue;
             }
             let rect = self.space.element_geometry(w)?;
@@ -281,7 +302,9 @@ impl Smallvil {
             self.chrome.pressed = Some((window, action));
             return true;
         }
-        let initial_window_location = self.space.element_location(&window).unwrap();
+        let Some(initial_window_location) = self.space.element_location(&window) else {
+            return true;
+        };
         let start_data = GrabStartData {
             focus: None,
             button: event.button,
@@ -290,9 +313,10 @@ impl Smallvil {
         pointer.button(self, &event);
         if let Action::Resize(edge) = action {
             let rect = Rectangle::new(initial_window_location, window.geometry().size);
-            let top = window.toplevel().unwrap();
-            top.with_pending_state(|s| s.states.set(xdg_toplevel::State::Resizing));
-            top.send_pending_configure();
+            if let Some(top) = window.toplevel() {
+                top.with_pending_state(|s| s.states.set(xdg_toplevel::State::Resizing));
+                top.send_pending_configure();
+            }
             pointer.set_grab(
                 self,
                 ResizeSurfaceGrab::start(start_data, window, edge, rect),

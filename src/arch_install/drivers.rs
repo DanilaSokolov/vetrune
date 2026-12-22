@@ -45,7 +45,7 @@ impl Vendor {
         match self {
             Self::Intel => "Intel graphics",
             Self::Amd => "AMD graphics",
-            Self::Nvidia => "NVIDIA graphics (nouveau)",
+            Self::Nvidia => "NVIDIA graphics",
             Self::VirtualBox => "VirtualBox display adapter",
             Self::Qemu => "QEMU display adapter",
             Self::Other => "Other display adapter",
@@ -59,17 +59,36 @@ struct Gpu {
     vendor: Vendor,
     vendor_id: u16,
     device_id: u16,
+    model: Option<String>,
 }
 
 impl Gpu {
     fn label(&self) -> String {
         format!(
             "{}  ·  {}  ·  {:04x}:{:04x}",
-            tr(self.vendor.label()),
+            self.model
+                .as_deref()
+                .unwrap_or_else(|| tr(self.vendor.label())),
             tr("PCI device"),
             self.vendor_id,
             self.device_id
         )
+    }
+
+    fn supports_open_modules(&self) -> bool {
+        // hwdata uses chip names such as AD107M. Old and new GPUs can
+        // have adjacent PCI IDs, so avoid numeric ranges.
+        self.model.as_deref().is_some_and(|model| {
+            model.split_whitespace().any(|word| {
+                ["TU", "GA", "AD", "GB"].iter().any(|prefix| {
+                    word.strip_prefix(prefix).is_some_and(|tail| {
+                        tail.as_bytes()
+                            .get(..3)
+                            .is_some_and(|die| die.iter().all(u8::is_ascii_digit))
+                    })
+                })
+            })
+        })
     }
 
     fn is_virtual(&self) -> bool {
@@ -77,16 +96,16 @@ impl Gpu {
     }
 }
 
-/// The installer's graphics step.  `packages()` intentionally returns only
-/// optional Vulkan ICDs; linux-firmware, mesa and vulkan-swrast are base
-/// packages owned by the install backend.
+/// The backend supplies linux-firmware, mesa and vulkan-swrast.
 pub(super) struct Drivers {
     preview: bool,
     auto: bool,
     detected: Vec<Gpu>,
     manual_intel: bool,
     manual_amd: bool,
-    manual_nouveau: bool,
+    manual_nvidia: bool,
+    open_package: Option<&'static str>,
+    prefer_open: bool,
 }
 
 impl Drivers {
@@ -94,8 +113,12 @@ impl Drivers {
         let detected = if preview {
             preview_gpus()
         } else {
-            detect_gpus()
+            detect_gpus(Path::new("/sys"))
         };
+        Self::with_gpus(preview, detected)
+    }
+
+    fn with_gpus(preview: bool, detected: Vec<Gpu>) -> Self {
         let automatic = automatic_packages(&detected);
         Self {
             preview,
@@ -103,8 +126,39 @@ impl Drivers {
             detected,
             manual_intel: automatic[0],
             manual_amd: automatic[1],
-            manual_nouveau: automatic[2],
+            manual_nvidia: automatic[2],
+            open_package: None,
+            prefer_open: true,
         }
+    }
+
+    pub(super) fn update_kernel(&mut self, software: &super::software::Selection) {
+        self.select_module(software.kernel, |p| software.has(p));
+    }
+
+    fn select_module(&mut self, kernel: &str, available: impl Fn(&str) -> bool) {
+        let package = match kernel {
+            "linux" => Some("nvidia-open"),
+            "linux-lts" => Some("nvidia-open-lts"),
+            _ => None,
+        };
+        let mut cards = self
+            .detected
+            .iter()
+            .filter(|g| g.vendor == Vendor::Nvidia)
+            .peekable();
+        self.open_package = package.filter(|name| {
+            cards.peek().is_some()
+                && cards.all(Gpu::supports_open_modules)
+                && available(name)
+                && available("nvidia-utils")
+        });
+    }
+
+    fn nvidia_package(&self) -> &'static str {
+        self.open_package
+            .filter(|_| self.prefer_open)
+            .unwrap_or("vulkan-nouveau")
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui) {
@@ -126,7 +180,7 @@ impl Drivers {
                 });
                 ui.add_space(3.);
                 ui.label(tr(
-                    "Choose how Vetrune prepares Mesa Vulkan drivers for this computer.",
+                    "Choose Vulkan drivers for this computer.",
                 ));
                 ui.add_space(9.);
                 ui.horizontal(|ui| {
@@ -134,7 +188,7 @@ impl Drivers {
                     ui.selectable_value(&mut self.auto, false, tr("Manual"));
                     ui.label(
                         RichText::new(if self.auto {
-                            tr("Automatic mode selects the Mesa Vulkan ICDs for every detected GPU.")
+                            tr("Automatic mode selects drivers for all detected GPUs.")
                         } else {
                             tr("Manual mode")
                         })
@@ -144,6 +198,12 @@ impl Drivers {
                 });
                 ui.add_space(9.);
                 self.hardware_card(ui);
+                if let Some(pkg) = self.open_package {
+                    ui.checkbox(&mut self.prefer_open, format!("{} ({pkg})", tr("Use NVIDIA open kernel modules")));
+                    ui.small(tr("Includes proprietary NVIDIA user-space libraries. Uncheck to use Nouveau."));
+                } else if self.detected.iter().any(|g| g.vendor == Vendor::Nvidia) {
+                    ui.small(tr("No verified NVIDIA module for this GPU and kernel in the catalog. Using Nouveau."));
+                }
                 ui.add_space(9.);
                 if self.auto {
                     self.automatic_card(ui);
@@ -158,13 +218,7 @@ impl Drivers {
                     .small()
                     .weak(),
                 );
-                ui.label(
-                    RichText::new(tr(
-                        "No proprietary NVIDIA driver is offered. Nouveau uses the in-kernel driver.",
-                    ))
-                    .small()
-                    .weak(),
-                );
+
             });
     }
 
@@ -216,8 +270,8 @@ impl Drivers {
                     (selected[1], "vulkan-radeon", "AMD Vulkan ICD (vulkan-radeon)"),
                     (
                         selected[2],
-                        "vulkan-nouveau",
-                        "NVIDIA open driver (vulkan-nouveau)",
+                        self.nvidia_package(),
+                        "NVIDIA graphics",
                     ),
                 ] {
                     package_row(ui, enabled, package, description);
@@ -253,17 +307,15 @@ impl Drivers {
         vetrune_ui::frames::card()
             .inner_margin(Margin::symmetric(12, 9))
             .show(ui, |ui| {
-                ui.strong(tr("Choose Mesa Vulkan ICDs to install:"));
+                ui.strong(tr("Choose Vulkan drivers to install"));
                 ui.add_space(4.);
                 ui.checkbox(
                     &mut self.manual_intel,
                     tr("Intel Vulkan ICD (vulkan-intel)"),
                 );
                 ui.checkbox(&mut self.manual_amd, tr("AMD Vulkan ICD (vulkan-radeon)"));
-                ui.checkbox(
-                    &mut self.manual_nouveau,
-                    tr("NVIDIA open driver (vulkan-nouveau)"),
-                );
+                let package = self.nvidia_package();
+                ui.checkbox(&mut self.manual_nvidia, format!("NVIDIA ({package})"));
             });
     }
 
@@ -271,7 +323,7 @@ impl Drivers {
         if self.auto {
             automatic_packages(&self.detected)
         } else {
-            [self.manual_intel, self.manual_amd, self.manual_nouveau]
+            [self.manual_intel, self.manual_amd, self.manual_nvidia]
         }
     }
 
@@ -282,7 +334,7 @@ impl Drivers {
         [
             (selected[0], "vulkan-intel"),
             (selected[1], "vulkan-radeon"),
-            (selected[2], "vulkan-nouveau"),
+            (selected[2], self.nvidia_package()),
         ]
         .into_iter()
         .filter_map(|(enabled, package)| enabled.then_some(package))
@@ -336,8 +388,19 @@ fn supported_gpu_count(gpus: &[Gpu]) -> usize {
     .count()
 }
 
-fn detect_gpus() -> Vec<Gpu> {
-    let root = Path::new("/sys/bus/pci/devices");
+/// Diagnostic suggestions before checking the Live image's repository snapshot.
+pub(crate) fn graphics_candidates(root: &Path) -> serde_json::Value {
+    let mut drivers = Drivers::with_gpus(false, detect_gpus(root));
+    let mut choices = std::collections::BTreeMap::new();
+    for kernel in ["linux", "linux-lts", "linux-zen", "linux-hardened", "linux-rt", "linux-rt-lts"] {
+        drivers.select_module(kernel, |_| true);
+        choices.insert(kernel, drivers.packages());
+    }
+    serde_json::json!(choices)
+}
+
+fn detect_gpus(root: &Path) -> Vec<Gpu> {
+    let root = root.join("bus/pci/devices");
     let Ok(entries) = fs::read_dir(root) else {
         return Vec::new();
     };
@@ -364,6 +427,8 @@ fn read_gpu(path: PathBuf) -> Option<Gpu> {
         vendor: Vendor::from_id(vendor_id),
         vendor_id,
         device_id,
+        model: (vendor_id == NVIDIA)
+            .then(|| crate::graphics::pci_name("10de", &format!("{device_id:04x}"))),
     })
 }
 
@@ -380,12 +445,14 @@ fn preview_gpus() -> Vec<Gpu> {
             vendor: Vendor::Intel,
             vendor_id: INTEL,
             device_id: 0x9a49,
+            model: None,
         },
         Gpu {
             address: "0000:01:00.0".into(),
             vendor: Vendor::Amd,
             vendor_id: AMD,
             device_id: 0x73bf,
+            model: None,
         },
     ]
 }

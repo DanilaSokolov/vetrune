@@ -42,10 +42,12 @@ power.auto	Автоматический
 power.saver	Экономия
 power.balanced	Баланс
 power.performance	Производительность
+power.auto_boost	Автоускорение
 power.auto.help	От сети — «Баланс», от батареи — «Экономия»
 power.saver.help	Облегчённый Liquid Glass · До 60 FPS
 power.balanced.help	Повседневная работа · До 90 FPS
 power.performance.help	Высокая нагрузка · До 180 FPS
+power.auto_boost.help	180 FPS от сети · 60 FPS при разрядке · 90 FPS при неизвестном состоянии
 power.save_error	Не удалось сохранить профиль питания.
 power.wait	Ожидание применения профиля в сеансе Vetrune.
 power.no_compositor	Композитор не подтвердил лимит кадров.

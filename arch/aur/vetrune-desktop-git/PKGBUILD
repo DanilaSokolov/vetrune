@@ -1,0 +1,140 @@
+pkgname=vetrune-desktop-git
+url='https://github.com/DanilaSokolov/vetrune'
+provides=('vetrune-desktop')
+conflicts=('vetrune-desktop')
+pkgver=0.7.0
+pkgrel=1
+backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
+pkgdesc='Vetrune Desktop native Linux session'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+# Cargo uses lld to link Rust with native objects. Keep makepkg from
+# converting C objects in dependency archives to GCC-only LTO bytecode.
+options=('!lto')
+depends=(
+    'coreutils'
+    'pacman-contrib'
+    'fakeroot'
+    'curl'
+    'ca-certificates'
+    'pam'
+    'fontconfig'
+    'ttf-dejavu'
+    'ttf-liberation'
+    'cage'
+    'dbus'
+    'systemd'
+    'at-spi2-core'
+    'xdg-desktop-portal'
+    'libdrm'
+    'libinput'
+    'seatd'
+    'glib2'
+    'librsvg'
+    'libx11'
+    'libxcursor'
+    'libxi'
+    'libxrandr'
+    'libxkbcommon'
+    'xkeyboard-config'
+    'libxkbcommon-x11'
+    'libxtst'
+    'mesa'
+    'util-linux'
+    'vulkan-icd-loader'
+    'vulkan-swrast'
+    'vulkan-tools'
+    'wayland'
+    'xdotool'
+    'xorg-server-xvfb'
+    'xorg-xauth'
+    'polkit'
+    'xdg-desktop-portal-wlr'
+    'grim'
+    'slurp'
+    'networkmanager'
+    'sudo'
+    'alsa-utils'
+)
+makedepends=('git' 'rust' 'pkgconf')
+optdepends=(
+    'xorg-xwayland: X11 clients on Wayland'
+    'xwayland-satellite: fallback X11 integration'
+    'mesa-utils: check XWayland OpenGL acceleration'
+    'xorg-xdpyinfo: inspect DRI3 and Present support'
+    'wayland-utils: inspect DMA-BUF and explicit sync support'
+    'noto-fonts-cjk: Chinese, Japanese and Korean glyphs'
+    'noto-fonts-emoji: emoji fonts'
+    'orca: screen reader for the Vetrune session'
+    'fprintd: fingerprint authentication'
+    'pipewire: audio server'
+    'pipewire-pulse: PulseAudio compatibility'
+    'wireplumber: PipeWire session manager'
+    'arch-audit: security advisories in the update center'
+    'reflector: rank HTTPS package mirrors'
+    'networkmanager-openvpn: connect saved OpenVPN profiles'
+    'bluez: Bluetooth service'
+    'bluez-utils: Bluetooth controls'
+    'brightnessctl: screen backlight'
+    'upower: battery and AC events'
+    'power-profiles-daemon: system power profiles'
+    'libpulse: PulseAudio volume controls'
+    'vulkan-radeon: AMD Vulkan driver'
+    'vulkan-intel: Intel Vulkan driver'
+    'nvidia-utils: proprietary NVIDIA Vulkan driver'
+    'vulkan-nouveau: NVIDIA NVK Vulkan driver'
+)
+source=("vetrune-desktop::git+$url.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$srcdir/vetrune-desktop"
+    git describe --tags --long --match 'v[0-9]*' --abbrev=7 |
+        sed -E 's/^v//;s/-([0-9]+)-g([0-9a-f]+)$/.r\1.g\2/;s/-/./g'
+}
+
+build() {
+    cd "${srcdir:?}/vetrune-desktop"
+    # Reuse matching dependency builds across all three locked Cargo projects.
+    cargo build --release --locked --target-dir target
+    rustc --edition=2024 -O linux/fingerprint-login.rs -o target/release/fingerprint-login
+    rustc --edition=2024 -O linux/lock-auth.rs -o target/release/lock-auth
+    cargo build --release --locked --features drm --manifest-path compositor/Cargo.toml --target-dir target
+    cargo build --release --locked --manifest-path viewer/Cargo.toml --target-dir target
+}
+
+package() {
+    cd "${srcdir:?}/vetrune-desktop"
+    install -Dm755 target/release/fingerprint-login "$pkgdir/usr/lib/vetrune/fingerprint-login"
+    install -Dm755 target/release/lock-auth "$pkgdir/usr/lib/vetrune/lock-auth"
+    install -Dm644 -t "$pkgdir/etc/pam.d/" linux/pam/arch/*
+    install -Dm755 target/release/desktop "$pkgdir/usr/lib/vetrune/bin/desktop"
+    install -Dm755 target/release/vetrune-compositor "$pkgdir/usr/lib/vetrune/bin/vetrune-compositor"
+    install -Dm755 target/release/vetrune-viewer "$pkgdir/usr/lib/vetrune/bin/vetrune-viewer"
+    install -Dm755 linux-native.sh "$pkgdir/usr/lib/vetrune/linux-native.sh"
+    install -Dm755 linux/session "$pkgdir/usr/lib/vetrune/session"
+    install -Dm755 linux/greeter "$pkgdir/usr/lib/vetrune/greeter"
+    install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" arch/hooks/*.hook
+    install -Dm755 arch/hooks/vetrune-pacman-hook "$pkgdir/usr/lib/vetrune/arch/vetrune-pacman-hook"
+    install -Dm755 arch/vetrune-arch.sh "$pkgdir/usr/lib/vetrune/arch/vetrune-arch.sh"
+    install -Dm644 themes/Iris/theme.json "$pkgdir/usr/lib/vetrune/themes/Iris/theme.json"
+    install -Dm644 src/vetrune.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/vetrune.svg"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 compositor/LICENSE-Smithay.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE-Smithay.txt"
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/wayland-sessions/vetrune.desktop" <<'SESSION'
+[Desktop Entry]
+Name=Vetrune Desktop
+Comment=Vetrune Linux desktop session
+Exec=/usr/lib/vetrune/session
+TryExec=/usr/lib/vetrune/session
+Type=Application
+DesktopNames=Vetrune
+Icon=vetrune
+SESSION
+    install -Dm644 -t "$pkgdir/usr/lib/vetrune/share/applications" share/applications/*
+    install -Dm644 share/systemd/user/vetrune-session.target "$pkgdir/usr/lib/systemd/user/vetrune-session.target"
+    cp -a share/xdg-desktop-portal "$pkgdir/usr/share/"
+    install -Dm644 share/xdg-desktop-portal/Vetrune "$pkgdir/etc/xdg/xdg-desktop-portal-wlr/Vetrune"
+    cp -a share/vetrune "$pkgdir/usr/lib/vetrune/share/"
+    install -Dm755 arch/vetrune-desktop "$pkgdir/usr/bin/vetrune-desktop"
+}

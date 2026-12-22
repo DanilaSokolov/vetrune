@@ -42,10 +42,12 @@ power.auto	Automatic
 power.saver	Power Saver
 power.balanced	Balanced
 power.performance	Performance
+power.auto_boost	Auto Boost
 power.auto.help	Balanced on AC, Power Saver on battery
 power.saver.help	Lighter Liquid Glass · Up to 60 FPS
 power.balanced.help	Everyday work · Up to 90 FPS
 power.performance.help	Demanding workloads · Up to 180 FPS
+power.auto_boost.help	180 FPS on AC · 60 FPS while discharging · 90 FPS when unknown
 power.save_error	Could not save the power profile.
 power.wait	Waiting for the Vetrune session to apply the profile.
 power.no_compositor	The compositor has not confirmed the frame limit.

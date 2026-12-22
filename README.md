@@ -8,7 +8,7 @@
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
-**Vetrune 0.6.0** reduces idle redraws in text fields and Terminal. Files sizes thumbnails for the display and avoids decoding off-screen images on HiDPI startup. See the [CPU and memory measurements](MEASUREMENTS.md) and [session requirements](docs/platform.md#session-services).
+**Vetrune 0.7.0** adds a built-in X11 window manager, a separate Wayland surface for the top bar, laptop driver recommendations and Auto Boost power management. See [measurements](MEASUREMENTS.md) and [session requirements](docs/platform.md#session-services).
 
 ## Linux builds
 
@@ -44,17 +44,23 @@ Built-in apps follow the display that contains the largest part of their window.
 
 In **Notes**, click **+** or press **Ctrl+N** to start a note. **Aa** previews installed fonts with Cyrillic and Latin glyphs and sets the size for all notes. The choice is saved separately from note content.
 
+### Laptop setup
+
+The Live installer identifies ThinkPad, ASUS ROG and Zephyrus, Dell XPS 13, 15 and 16, and Dell G Series machines. It proposes packages based on detected devices and the distribution catalog. Review them on the driver page. Auto Boost requests Performance on external power and Power Saver when discharging. Existing profile choices are preserved.
+
+Run `desktop --hardware-json` for the detected hardware and candidate packages, or `desktop --power-json` to inspect the current power plan. See [laptop setup and hardware validation](docs/laptops.md) for limits and the release checklist.
+
 ### X11 applications
 
-On Linux, Vetrune can run X11 windows alongside Wayland clients using [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite). The Wayland Docker image includes both programs. For a native session install `xorg-xwayland xwayland-satellite` on Arch, or `xorg-x11-server-Xwayland xwayland-satellite` on Fedora. On Debian 13 install `xwayland` and build the helper [from source](https://github.com/Supreeeme/xwayland-satellite/tree/v0.8.3#building). Both executables must be on the compositor’s PATH at login. Use Xwayland 23.1 or newer and satellite 0.8.3.
+Vetrune 0.7.0 manages X11 windows directly in the Smithay compositor. Install Xwayland (`xorg-xwayland` on Arch, `xorg-x11-server-Xwayland` on Fedora or `xwayland` on Debian). Vetrune tries [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) if the built-in manager fails. To select the fallback at login, set `VETRUNE_XWAYLAND=satellite`. Older releases through 0.6 require satellite for X11.
 
-The compositor reserves a separate local X display, disables TCP and sets a per-session Xauthority file. Launch apps from the Vetrune session so they inherit the correct display. Set `VETRUNE_XWAYLAND=0` before starting the session to opt out. Missing helpers leave a Wayland-only session. If satellite exits, Vetrune restarts it with bounded backoff and reuses the display and authorization file. Reopen affected X11 applications. Existing X11 connections cannot be restored.
+The compositor reserves a separate local X display, disables TCP and sets a per-session Xauthority file. Launch apps from the Vetrune session so they inherit the correct display. Set `VETRUNE_XWAYLAND=0` before starting the session to opt out. If neither backend starts, the Wayland session stays available. If satellite exits, Vetrune restarts it with bounded backoff and reuses the display and authorization file. Reopen affected X11 applications. Existing X11 connections cannot be restored.
 
-The development branch keeps up to 1 MiB of plain UTF-8 clipboard text from the focused X11 bridge in memory after the source closes. A new copy, explicit clear or session lock replaces or clears it. PRIMARY remains separate. Rich content and offers with unknown formats or privacy markers are left with the source. An X11 application that exports a password as ordinary text cannot be distinguished from a normal copy.
+Vetrune keeps up to 1 MiB of plain UTF-8 clipboard text from the focused X11 bridge in memory after the source closes. A new copy, explicit clear or session lock replaces or clears it. PRIMARY remains separate. Rich content and offers with unknown formats or privacy markers are left with the source. An X11 application that exports a password as ordinary text cannot be distinguished from a normal copy.
 
 Choose **Window → Toggle full screen** or press `Super+F11` to switch the active window between fullscreen and its previous size. Existing keyboard profiles keep their bindings. Assign **Toggle full screen** in **Settings → Keyboard** to enable the menu item if the shortcut is missing. Some X11 games send their initial request before the bridge has assigned a window role. Use the shortcut if such a game opens cropped.
 
-Run `vetrune-compositor --xwayland-info` from Vetrune Terminal to inspect the X11 client's OpenGL renderer. The Docker preview ran glxgears and Neverball with Mesa llvmpipe. We verified menu input and the 800×600 → 1440×900 → 800×600 transition. Hardware acceleration, Steam and Proton still need validation on physical GPUs. See [XWayland diagnostics](GPU.md#xwayland).
+Run `vetrune-compositor --xwayland-info` from Vetrune Terminal to inspect the X11 client's OpenGL renderer. The satellite Docker preview ran glxgears and Neverball with Mesa llvmpipe. We verified menu input and the 800×600 → 1440×900 → 800×600 transition. Hardware acceleration, Steam and Proton still need validation on physical GPUs. See [XWayland diagnostics](GPU.md#xwayland).
 
 ### Vetrune UI Gallery
 
@@ -147,7 +153,7 @@ The installer appears in Applications and starts automatically on the Vetrune Ar
 - **Desktop and windows** — Open Applications from the Dock, pin shortcuts and search with `Super+Space`. Hover over an icon to see its label above application windows. Right-click Trash in the Dock or the Files sidebar to review the item count before emptying it.
 - **Files and editing** — Browse folders, create files, preview content and restore items from Trash. The built-in editor provides syntax highlighting, line numbers and search.
 - **Terminal** — Drag any edge or corner to resize the terminal. Use `Ctrl+,` to adjust fonts, colors, the cursor, scrollback and shell. Appearance changes apply to open windows. Start a new window to pick up a different shell or scrollback capacity.
-- **System Monitor and Power** — Inspect processes and resource use, switch between aggregate and per-core CPU charts, and choose automatic, power-saving, balanced or performance profiles.
+- **System Monitor and Power** — Inspect processes and resource use, switch between aggregate and per-core CPU charts, and choose Automatic, Auto Boost, Power Saver, Balanced or Performance.
 - **System Settings** — Change themes, wallpaper and display modes. In a nested Wayland session, applying a resolution resizes the desktop immediately while the host display keeps its physical mode. In a direct session, configure individual outputs, positions and refresh rates.
 - **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT or Arch pacman metadata. In narrow windows, **Categories** opens a menu with package sources and categories. The catalog, Arch update list and process table draw only visible rows. Arch users can opt into AUR search. The [Popular page](docs/platform.md#popular-applications) ranks available applications using public distribution statistics and caches results for 24 hours.
 - **Language and input** — Choose English or Russian in Settings. In **Settings → Keyboard**, select the US or Russian layout, change the Caps Lock action, adjust key repeat or turn it off, and reassign or disable system shortcuts. Choose **Apply** to save your profile in `~/.config/vetrune/keyboard.json` and update the Vetrune Wayland session. The Help menu lists active shortcuts. The defaults include `Ctrl+Space` for layout switching and `Super+,` for Settings.
@@ -205,8 +211,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.6.0 1 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.6.0 1 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.7.0 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.7.0 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -234,24 +240,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.6.0-1`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.7.0-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.6.0-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.7.0-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.6.0-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.7.0-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.6.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.7.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -260,7 +266,7 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.6.0-1-x86_64.run
+installer=./Vetrune-Debian-0.7.0-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
@@ -296,7 +302,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.6.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.6.0 -m "Vetrune 0.6.0"` followed by `git push origin v0.6.0`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.7.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.7.0 -m "Vetrune 0.7.0"` followed by `git push origin v0.7.0`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 

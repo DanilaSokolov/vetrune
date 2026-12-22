@@ -4,7 +4,7 @@ use crate::i18n::tr;
 use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -69,7 +69,7 @@ impl System {
             })
             .ok_or_else(|| tr("The installer must run in the Live user session.").into())
     }
-    pub(super) fn launch(self, ru: bool, items: &[String]) -> Result<(), String> {
+    pub(super) fn launch(self, ru: bool, items: &[String], boost: bool) -> Result<(), String> {
         if Self::detect() != Some(self) {
             return Err(tr("The Live medium is unavailable.").into());
         }
@@ -85,7 +85,7 @@ impl System {
             .open(&dest)
             .map_err(|e| e.to_string())?;
         let result = (|| {
-            file.write_all(&serde_json::to_vec(items).map_err(std::io::Error::other)?)?;
+            file.write_all(&serde_json::to_vec(&(items, boost)).map_err(std::io::Error::other)?)?;
             file.sync_all()?;
             Command::new(self.command())
                 .env("LANGUAGE", if ru { "ru:en" } else { "en" })
@@ -116,7 +116,7 @@ pub fn run() -> eframe::Result {
     super::open(Some(system))
 }
 
-fn read_plan(system: System) -> Result<Vec<String>, Box<dyn std::error::Error>> {
+fn read_plan(system: System) -> Result<(Vec<String>, bool), Box<dyn std::error::Error>> {
     let uid = system.user()?;
     let path = plan_file(uid);
     let file = match File::options()
@@ -126,18 +126,27 @@ fn read_plan(system: System) -> Result<Vec<String>, Box<dyn std::error::Error>> 
     {
         Ok(f) => f,
         // The native desktop entry also supports an unmodified installation.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Vec::new(), false)),
         Err(e) => return Err(e.into()),
     };
     let meta = file.metadata()?;
     if !meta.is_file() || meta.uid() != uid || meta.mode() & 0o077 != 0 || meta.len() > 16384 {
         return Err("Invalid Live selection file".into());
     }
-    let packages: Vec<String> = serde_json::from_reader(file.take(16385))?;
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Plan {
+        WithPower(Vec<String>, bool),
+        Legacy(Vec<String>),
+    }
+    let (packages, boost) = match serde_json::from_reader(file.take(16385))? {
+        Plan::WithPower(items, boost) => (items, boost),
+        Plan::Legacy(items) => (items, false),
+    };
     if !super::valid_packages(&packages) {
         return Err("Invalid package selection".into());
     }
-    Ok(packages)
+    Ok((packages, boost))
 }
 
 fn checked(command: &mut Command) -> Result<(), Box<dyn std::error::Error>> {
@@ -153,8 +162,8 @@ pub fn apply() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Root installer hook required".into());
     }
     let system = System::detect().ok_or("Live media required")?;
-    let items = read_plan(system)?;
-    if items.is_empty() {
+    let (items, boost) = read_plan(system)?;
+    if items.is_empty() && !boost {
         return Ok(());
     }
     let target = fs::canonicalize(std::env::args_os().nth(2).ok_or("Missing target")?)?;
@@ -175,7 +184,7 @@ pub fn apply() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Expected an installed Vetrune system on a separate mount".into());
     }
     match system {
-        System::Fedora => {
+        System::Fedora if !items.is_empty() => {
             checked(
                 Command::new("/usr/bin/dnf")
                     .arg("--installroot")
@@ -184,6 +193,19 @@ pub fn apply() -> Result<(), Box<dyn std::error::Error>> {
                     .args(&items),
             )?;
         }
+        System::Fedora => {}
+    }
+    if boost {
+        // Anaconda creates accounts itself. Set a default in the new system
+        // only. A saved per-user preference always wins.
+        let etc = target.join("etc");
+        if fs::canonicalize(&etc)? != etc {
+            return Err("Unexpected target configuration directory".into());
+        }
+        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o644)
+            .open(etc.join("vetrune-power-profile"))?;
+        file.write_all(b"auto-boost\n")?;
+        file.set_permissions(fs::Permissions::from_mode(0o644))?;
     }
     Ok(())
 }

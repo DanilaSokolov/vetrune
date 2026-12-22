@@ -42,6 +42,7 @@ mod wire;
 mod x11_info;
 #[cfg(target_os = "linux")]
 mod xwayland;
+mod xwm;
 
 use smithay::reexports::{
     calloop::{EventLoop, channel},
@@ -69,6 +70,8 @@ fn wait_for_frame(pending: bool, next: Instant, now: Instant) -> Option<Duration
 type Draw = Box<dyn FnMut(&mut Smallvil) -> Result<bool, Box<dyn std::error::Error>>>;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "linux")]
+    xwayland::native::exec_server()?;
     if let Ok(env_filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
         tracing_subscriber::fmt().with_env_filter(env_filter).init();
     } else {
@@ -288,10 +291,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     println!("Wayland socket: {:?}", data.state.socket_name);
     #[cfg(target_os = "linux")]
-    match xwayland::Bridge::start(&data.state, xwayland_tx.clone()) {
-        Ok(bridge) => data.state.xwayland = bridge,
-        Err(e) => eprintln!("Wayland-only session: {e}"),
-    }
+    xwayland::native::start(&mut event_loop, &mut data, xwayland_tx.clone());
     // Use the same environment as clients, including the real XWayland
     // authority. The compositor itself may still be connected to Xvfb.
     if std::env::var_os("VETRUNE_SYSTEMD_SESSION").is_some() {
@@ -323,7 +323,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if lock::available() {
         command.env("VETRUNE_CAN_LOCK", "1");
     }
-    let mut shell = command.env("VETRUNE_DOCK_SURFACE", "1").spawn()?;
+    let mut shell = command
+        .env("VETRUNE_DOCK_SURFACE", "1")
+        .env("VETRUNE_MENUBAR_SURFACE", "1")
+        .spawn()?;
     data.state.shell_pid = shell.id();
     if direct && std::env::var_os("VETRUNE_LOGIN_SESSION").is_some() {
         let runtime = std::env::var_os("VETRUNE_SESSION_DIR")
@@ -360,6 +363,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .chain(data.state.clipboard.timeout())
             .min();
         event_loop.dispatch(timeout, &mut data)?;
+        #[cfg(target_os = "linux")]
+        if data.state.xwm_failed {
+            xwayland::native::fallback(&event_loop.handle(), &mut data.state, xwayland_tx.clone());
+        }
         data.state.dispatch_clipboard(&event_loop.handle());
         data.state.tick_lock();
         #[cfg(all(target_os = "linux", feature = "drm"))]

@@ -31,6 +31,7 @@ const KERNELS: [(&str, &str); 6] = [
 const LIMIT: usize = 64;
 
 pub(super) struct Selection {
+    pub laptop: crate::laptop::Plan,
     pub kernel: &'static str,
     pub selected: BTreeSet<String>,
     loading: Option<Receiver<Vec<Package>>>,
@@ -62,6 +63,7 @@ impl Selection {
             catalog_ctx.request_repaint();
         });
         Self {
+            laptop: crate::laptop::Plan::new(crate::laptop::Os::Arch, offline),
             kernel: "linux",
             selected: Default::default(),
             loading: Some(catalog_rx),
@@ -104,12 +106,20 @@ impl Selection {
         });
         self.ranking_loading = Some(ranking_rx);
     }
+    pub fn has(&self, name: &str) -> bool {
+        self.catalog.binary_search_by(|p| p.name.as_str().cmp(name)).is_ok()
+    }
+
     pub fn poll(&mut self) {
         if let Some(rx) = &self.loading {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => {}
                 result => {
                     self.catalog = result.unwrap_or_default();
+                    self.laptop.seed(
+                        |name| self.catalog.binary_search_by(|p| p.name.as_str().cmp(name)).is_ok(),
+                        &mut self.selected,
+                    );
                     self.dirty = true;
                     self.loading = None;
                     if self.offline && self.catalog.is_empty() && self.ranking_ready {
@@ -241,6 +251,8 @@ impl Selection {
                     "vulkan-intel"
                         | "vulkan-radeon"
                         | "vulkan-nouveau"
+                        | "nvidia-open"
+                        | "nvidia-open-lts"
                         | "vulkan-swrast"
                         | "base"
                         | "linux-firmware"

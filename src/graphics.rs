@@ -39,7 +39,7 @@ fn read(path: impl AsRef<Path>) -> Option<String> {
     (!s.is_empty() && !s.chars().any(char::is_control)).then(|| s.to_owned())
 }
 
-fn pci_name(vendor: &str, device: &str) -> String {
+pub(crate) fn pci_name(vendor: &str, device: &str) -> String {
     let mut label = match vendor {
         "1002" => "AMD",
         "10de" => "NVIDIA",

@@ -97,7 +97,7 @@ fi
 mv -f -- "$target/etc/fstab.new" "$target/etc/fstab"
 
 printf 'STAGE configure\n'
-arch-chroot "$target" /bin/bash -s -- "$host_name" "$user_name" "$locale_name" "$zone_name" "$kernel_name" "$root_uuid" <<'CHROOT'
+arch-chroot "$target" /bin/bash -s -- "$host_name" "$user_name" "$locale_name" "$zone_name" "$kernel_name" "$root_uuid" "${VETRUNE_AUTO_BOOST:-0}" <<'CHROOT'
 set -Eeuo pipefail
 host_name=$1
 user_name=$2
@@ -131,6 +131,11 @@ printf 'pending:0\n' > "$prefs/tour"
 printf '%s\n' "${locale_name:0:2}" > "$prefs/language"
 chown "$user_name:$group" "$prefs/tour" "$prefs/language"
 chmod 0600 "$prefs/tour" "$prefs/language"
+if [[ $7 == 1 ]]; then
+    printf '%s\n' '{"mode":"auto-boost","revision":0}' > "$prefs/power-profile"
+    chown "$user_name:$group" "$prefs/power-profile"
+    chmod 0600 "$prefs/power-profile"
+fi
 printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/10-vetrune-wheel
 chmod 0440 /etc/sudoers.d/10-vetrune-wheel
 passwd --lock root >/dev/null

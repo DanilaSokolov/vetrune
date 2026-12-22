@@ -308,7 +308,11 @@ fn send_wayland_command(socket: &OsStr, command: &str, id: &str) {
     }
 
     if let Ok(mut stream) = UnixStream::connect(socket) {
-        let request = format!("{command} {id}\n");
+        let request = if id.is_empty() {
+            format!("{command}\n")
+        } else {
+            format!("{command} {id}\n")
+        };
         let _ = stream.write_all(request.as_bytes());
     }
 }
@@ -474,5 +478,12 @@ pub fn overlay(layer: Option<(eframe::egui::Rect, OverlayKind)>) {
             })
             .unwrap_or_default();
         send_wayland_command(&socket, command, &args);
+    }
+}
+
+/// Only a menu takes input outside the bar. Hover tooltips are passive.
+pub fn panel_overlay(open: bool) {
+    if let Some(socket) = vetrune_socket() {
+        send_wayland_command(&socket, "panel-overlay", if open { "open" } else { "closed" });
     }
 }

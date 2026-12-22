@@ -3,6 +3,7 @@
 //! The UI deliberately keeps disk operations in the root-owned helper.  It
 //! only sends one JSON request to the helper and consumes JSONL progress.
 mod drivers;
+pub(crate) use drivers::graphics_candidates;
 mod layout;
 mod software;
 pub(crate) mod wifi;
@@ -165,7 +166,7 @@ fn open(preview: bool, debian: bool) -> eframe::Result {
                 fingerprint: false,
                 #[cfg(target_os = "linux")]
                 choice: debian
-                    .then(|| crate::distro_install::selection::Selection::new(true, &cc.egui_ctx)),
+                    .then(|| crate::distro_install::selection::Selection::new(true, true, &cc.egui_ctx)),
                 preview,
                 disks: Vec::new(),
                 selected: None,
@@ -323,7 +324,7 @@ impl LiveInstall {
         };
         self.page = INSTALLING;
         let mut password = std::mem::take(&mut self.password);
-        let mut request = json!({"op":"install", "wifi_uuid":self.wifi.profile(), "drivers":self.drivers.packages(), "kernel":self.software.kernel, "packages":self.software.selected, "layout":self.plan.request(), "id":disk.id, "path":disk.path, "confirm":self.confirmation, "username":self.username, "hostname":self.hostname, "locale":self.locale, "timezone":self.timezone, "password":password});
+        let mut request = json!({"op":"install", "auto_boost":self.software.laptop.boost, "wifi_uuid":self.wifi.profile(), "drivers":self.drivers.packages(), "kernel":self.software.kernel, "packages":self.software.selected, "layout":self.plan.request(), "id":disk.id, "path":disk.path, "confirm":self.confirmation, "username":self.username, "hostname":self.hostname, "locale":self.locale, "timezone":self.timezone, "password":password});
         #[cfg(target_os = "linux")]
         if let Some(choice) = &self.choice {
             let (kernel, drivers, mut packages) = choice.debian_plan();
@@ -334,6 +335,7 @@ impl LiveInstall {
                     }
                 }
             }
+            request["auto_boost"] = json!(choice.laptop.boost);
             request["drivers"] = json!(drivers);
             request["kernel"] = json!(kernel);
             request["packages"] = json!(packages);
@@ -660,12 +662,18 @@ impl LiveInstall {
                 #[cfg(target_os = "linux")]
                 if let Some(choice) = &self.choice {
                     choice.summary(ui);
+                    if choice.laptop.boost {
+                        ui.label(tr("Performance on AC, Power Saver on battery"));
+                    }
                     if self.fingerprint {
                         ui.label(tr("Fingerprint support"));
                     }
                 }
                 if !self.debian {
                     self.software.summary(ui);
+                    if self.software.laptop.boost {
+                        ui.label(tr("Performance on AC, Power Saver on battery"));
+                    }
                     let mut drivers = self.drivers.packages();
                     drivers.push("vulkan-swrast");
                     let mode = if self.drivers.automatic() {
@@ -937,6 +945,7 @@ impl eframe::App for LiveInstall {
         crate::display::watch_output(ctx, &mut self.output_watch);
         self.poll();
         self.software.poll();
+        self.drivers.update_kernel(&self.software);
         if let Some(t) = self.simulation {
             let n = (t.elapsed().as_millis() / 950) as usize;
             if n >= STAGES.len() {
@@ -1126,6 +1135,7 @@ impl eframe::App for LiveInstall {
                                         KERNEL => choice.kernel(ui),
                                         DRIVERS => {
                                             choice.drivers(ui);
+                                            choice.laptop.power(ui);
                                             ui.separator();
                                             ui.checkbox(
                                                 &mut self.fingerprint,
@@ -1136,7 +1146,11 @@ impl eframe::App for LiveInstall {
                                     }
                                 }
                                 KERNEL => self.software.kernels(ui),
-                                DRIVERS => self.drivers.show(ui),
+                                DRIVERS => {
+                                    self.drivers.show(ui);
+                                    self.software.laptop.show(ui, &mut self.software.selected);
+                                    self.software.laptop.power(ui);
+                                }
                                 SOFTWARE => self.software.packages(ui),
                                 DISK => self.disk(ui),
                                 ACCOUNT if self.review => self.check_plan(ui),

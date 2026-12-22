@@ -12,6 +12,7 @@ use smithay::{
 };
 
 use crate::{
+    control::{is_managed_window, is_override_redirect, send_window_configure, window_surface},
     keyboard::{Action, Keyboard},
     state::Smallvil,
 };
@@ -203,6 +204,8 @@ impl Smallvil {
                         .focusable_under(self, pointer.current_location())
                     {
                         keyboard.set_focus(self, Some(surface), serial);
+                    } else if self.panel_menu {
+                        keyboard.set_focus(self, self.menubar_surface.clone(), serial);
                     } else if self.overlay_at(pointer.current_location()) {
                         keyboard.set_focus(self, self.shell.clone(), serial);
                     } else if let Some((window, _loc)) = self
@@ -210,27 +213,33 @@ impl Smallvil {
                         .element_under(pointer.current_location())
                         .map(|(w, l)| (w.clone(), l))
                     {
-                        if !self.is_shell_window(&window) {
-                            self.space.raise_element(&window, true);
+                        if self.is_dock_window(&window)
+                            && !self.dock_hit(pointer.current_location())
+                        {
+                            keyboard.set_focus(self, self.shell.clone(), serial);
+                        } else if is_managed_window(&window) {
+                            // `focus_window` handles both native xdg and X11
+                            // windows, and deliberately ignores
+                            // override-redirect surfaces.
+                            self.focus_window(&window);
+                        } else if self.is_shell_window(&window) {
+                            keyboard.set_focus(self, window_surface(&window), serial);
                         }
-                        keyboard.set_focus(
-                            self,
-                            if self.is_dock_window(&window)
-                                && !self.dock_hit(pointer.current_location())
-                            {
-                                self.shell.clone()
-                            } else {
-                                Some(window.toplevel().unwrap().wl_surface().clone())
-                            },
-                            serial,
-                        );
                         self.space.elements().for_each(|window| {
-                            window.toplevel().unwrap().send_pending_configure();
+                            if is_override_redirect(window) {
+                                return;
+                            }
+                            send_window_configure(window);
                         });
                     } else {
                         self.space.elements().for_each(|window| {
-                            window.set_activated(false);
-                            window.toplevel().unwrap().send_pending_configure();
+                            if is_override_redirect(window) {
+                                return;
+                            }
+                            if is_managed_window(window) {
+                                window.set_activated(false);
+                            }
+                            send_window_configure(window);
                         });
                         keyboard.set_focus(self, Option::<WlSurface>::None, serial);
                     }
@@ -332,7 +341,7 @@ impl Smallvil {
             .space
             .elements()
             .rev()
-            .filter(|window| self.is_visible_window(window))
+            .filter(|window| is_managed_window(window) && self.is_visible_window(window))
             .cloned()
             .collect();
         if candidates.is_empty() {

@@ -47,16 +47,18 @@ impl XdgShellHandler for Smallvil {
             for client in early_clients {
                 self.space.raise_element(&client, false);
             }
-        } else if self.dock_surface.is_none()
-            && self.shell.as_ref().is_some_and(|root| {
+        } else if self.shell.as_ref().is_some_and(|root| {
                 root.id()
                     .same_client_as(&window.toplevel().unwrap().wl_surface().id())
             })
         {
-            // The shell's deferred viewport shares its Wayland connection.
-            // Never grant a client this role based only on its public app ID.
-            self.dock_surface = Some(window.toplevel().unwrap().wl_surface().clone());
+            // The app ID arrives after new_toplevel. Do not infer the role
+            // from viewport creation order or an untrusted client's app ID.
+            let clients: Vec<_> = self.space.elements().filter(|w| !self.is_shell_window(w)).cloned().collect();
             self.space.map_element(window, (0, 0), false);
+            for client in clients {
+                self.space.raise_element(&client, false);
+            }
         } else {
             let screen = self.pointer_screen();
             let area = self.available_on(screen);
@@ -100,6 +102,15 @@ impl XdgShellHandler for Smallvil {
                 .clone()
                 .unwrap_or_default()
         });
+        let wl = surface.wl_surface();
+        if self.shell.as_ref().is_some_and(|root| root != wl && root.id().same_client_as(&wl.id())) {
+            match app.as_str() {
+                "vetrune-menubar" => self.menubar_surface = Some(wl.clone()),
+                "vetrune-dock" => self.dock_surface = Some(wl.clone()),
+                _ => (),
+            }
+            return;
+        }
         let win = self
             .space
             .elements()
@@ -293,6 +304,10 @@ impl XdgShellHandler for Smallvil {
         if !had_credentials {
             self.refresh_output_files();
         }
+        if self.menubar_surface.as_ref() == Some(surface.wl_surface()) {
+            self.menubar_surface = None;
+            self.panel_menu = false;
+        }
         if self.dock_surface.as_ref() == Some(surface.wl_surface()) {
             self.dock_surface = None;
             self.dock_tooltip_rows = 0;
@@ -353,10 +368,15 @@ impl XdgShellHandler for Smallvil {
             let window = self
                 .space
                 .elements()
-                .find(|w| w.toplevel().unwrap().wl_surface() == wl_surface)
-                .unwrap()
-                .clone();
-            let initial_window_location = self.space.element_location(&window).unwrap();
+                .find(|w| {
+                    w.toplevel()
+                        .is_some_and(|toplevel| toplevel.wl_surface() == wl_surface)
+                })
+                .cloned();
+            let Some(window) = window else { return };
+            let Some(initial_window_location) = self.space.element_location(&window) else {
+                return;
+            };
 
             let grab = MoveSurfaceGrab {
                 start_data,
@@ -385,10 +405,15 @@ impl XdgShellHandler for Smallvil {
             let window = self
                 .space
                 .elements()
-                .find(|w| w.toplevel().unwrap().wl_surface() == wl_surface)
-                .unwrap()
-                .clone();
-            let initial_window_location = self.space.element_location(&window).unwrap();
+                .find(|w| {
+                    w.toplevel()
+                        .is_some_and(|toplevel| toplevel.wl_surface() == wl_surface)
+                })
+                .cloned();
+            let Some(window) = window else { return };
+            let Some(initial_window_location) = self.space.element_location(&window) else {
+                return;
+            };
             let initial_window_size = window.geometry().size;
 
             surface.with_pending_state(|state| {
@@ -444,17 +469,18 @@ pub fn handle_commit(popups: &mut PopupManager, space: &Space<Window>, surface: 
     // Handle toplevel commits.
     if let Some(window) = space
         .elements()
-        .find(|w| w.toplevel().unwrap().wl_surface() == surface)
+        .find(|w| {
+            w.toplevel()
+                .is_some_and(|toplevel| toplevel.wl_surface() == surface)
+        })
         .cloned()
     {
         let initial_configure_sent = with_states(surface, |states| {
             states
                 .data_map
                 .get::<XdgToplevelSurfaceData>()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .initial_configure_sent
+                .and_then(|data| data.lock().ok())
+                .is_some_and(|data| data.initial_configure_sent)
         });
 
         if !initial_configure_sent {
@@ -533,7 +559,10 @@ impl Smallvil {
         let Some(window) = self
             .space
             .elements()
-            .find(|w| w.toplevel().unwrap().wl_surface() == &root)
+            .find(|w| {
+                w.toplevel()
+                    .is_some_and(|toplevel| toplevel.wl_surface() == &root)
+            })
         else {
             return;
         };

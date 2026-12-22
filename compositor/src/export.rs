@@ -47,6 +47,7 @@ pub struct Exporter {
     cache: HashMap<u64, Cached>,
     next_revision: u64,
     dock_target: Option<GlesTexture>,
+    menubar_target: Option<GlesTexture>,
     #[cfg(all(target_os = "linux", feature = "drm"))]
     pub(crate) device: Option<wgpu::Device>,
 }
@@ -64,6 +65,7 @@ impl Exporter {
     ) -> Result<wire::Frame, GlesError> {
         let mut layers = Vec::with_capacity(state.space.elements().len());
         let mut seen = HashSet::new();
+        let mut menubar = None;
         for window in state.space.elements() {
             let id = stable_id(window);
             seen.insert(id);
@@ -73,7 +75,11 @@ impl Exporter {
             let geometry = window.geometry();
             let shell = state.is_shell_window(window);
             let visible = shell || state.is_visible_window(window);
-            let kind = if shell { 1 } else { layer_kind(window) };
+            let panel = state.is_menubar_window(window);
+            let kind = if panel {
+                menubar = Some(id);
+                wire::PANEL
+            } else if shell { 1 } else { layer_kind(window) };
             let entry = self.cache.entry(id).or_insert_with(|| Cached {
                 caption: None,
                 caption_pixels: Vec::new(),
@@ -116,6 +122,8 @@ impl Exporter {
                     let mut transient = None;
                     let target = if state.is_dock_window(window) {
                         &mut self.dock_target
+                    } else if panel && size.h <= state.points(32) + 1 {
+                        &mut self.menubar_target
                     } else {
                         &mut transient
                     };
@@ -197,7 +205,7 @@ impl Exporter {
                 width: entry.width,
                 height: entry.height,
                 kind: entry.kind,
-                fullscreen: window.toplevel().is_some_and(crate::control::is_fullscreen),
+                fullscreen: is_fullscreen(window),
                 tooltip_rows: if state.is_dock_window(window) {
                     state.dock_tooltip_rows
                 } else {
@@ -283,6 +291,17 @@ impl Exporter {
                 layers.push(layer);
             }
         }
+        // Keep the root and Dock adjacent for damage tracking. An expanded
+        // transparent panel contains menus that must composite above clients.
+        if let Some(i) = layers.iter().position(|l| Some(l.id) == menubar) {
+            let bar = layers.remove(i);
+            let index = if bar.height as i32 > state.points(32) + 1 || state.panel_menu {
+                layers.len()
+            } else {
+                layers.iter().rposition(|l| l.kind == 1).map_or(0, |i| i + 1)
+            };
+            layers.insert(index, bar);
+        }
         self.cache.retain(|id, _| seen.contains(id));
         let overlay = state
             .overlay
@@ -339,6 +358,15 @@ pub(crate) fn layer_kind(window: &Window) -> u8 {
             _ => 0,
         }
     })
+}
+
+fn is_fullscreen(window: &Window) -> bool {
+    window
+        .toplevel()
+        .is_some_and(crate::control::is_fullscreen)
+        || window
+            .x11_surface()
+            .is_some_and(|surface| surface.is_fullscreen())
 }
 
 fn render_window(

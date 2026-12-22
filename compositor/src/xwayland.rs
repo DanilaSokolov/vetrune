@@ -1,4 +1,5 @@
 //! Rootless X11 clients get a private display, never the parent X server.
+pub(crate) mod native;
 use smithay::reexports::calloop::channel;
 use std::{
     env,
@@ -106,7 +107,7 @@ fn authority(number: u16) -> io::Result<OwnedPath> {
     Ok(owned)
 }
 
-fn sockets() -> io::Result<(u16, OwnedPath, [UnixListener; 2])> {
+fn socket_dir() -> io::Result<&'static Path> {
     let dir = Path::new("/tmp/.X11-unix");
     let meta = fs::symlink_metadata(dir)?;
     // A shared socket directory must not let other users replace our endpoints.
@@ -116,7 +117,12 @@ fn sockets() -> io::Result<(u16, OwnedPath, [UnixListener; 2])> {
     {
         return Err(io::Error::other("unsafe /tmp/.X11-unix"));
     }
-    for n in 1..=63 {
+    Ok(dir)
+}
+
+fn sockets(number: Option<u16>) -> io::Result<(u16, OwnedPath, [UnixListener; 2])> {
+    let dir = socket_dir()?;
+    for n in number.unwrap_or(1)..=number.unwrap_or(63) {
         let path = dir.join(format!("X{n}"));
         if Path::new(&format!("/tmp/.X{n}-lock")).try_exists()? {
             continue;
@@ -138,9 +144,10 @@ fn sockets() -> io::Result<(u16, OwnedPath, [UnixListener; 2])> {
 }
 
 impl Bridge {
-    pub(crate) fn start(
+    fn start(
         state: &crate::Smallvil,
         sender: channel::Sender<Event>,
+        reuse: Option<(u16, OwnedPath)>,
     ) -> io::Result<Option<Self>> {
         if matches!(
             env::var("VETRUNE_XWAYLAND").as_deref(),
@@ -162,8 +169,11 @@ impl Bridge {
                 _ => return Err(io::Error::other(format!("missing or incompatible {bin}"))),
             }
         }
-        let (number, socket, listeners) = sockets()?;
-        let authority = authority(number)?;
+        let (number, socket, listeners) = sockets(reuse.as_ref().map(|(n, _)| *n))?;
+        let authority = match reuse {
+            Some((_, file)) => file,
+            None => authority(number)?,
+        };
         let display = format!(":{number}");
         let mut bridge = Self {
             display,

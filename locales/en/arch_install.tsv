@@ -123,18 +123,13 @@ Transfer active Wi-Fi profile to the installation	Transfer active Wi-Fi profile 
 Invalid Wi-Fi password.	Invalid Wi-Fi password.
 Invalid Wi-Fi network name.	Invalid Wi-Fi network name.
 Graphics drivers	Graphics drivers
-Choose how Vetrune prepares Mesa Vulkan drivers for this computer.	Choose how Vetrune prepares Mesa Vulkan drivers for this computer.
 Detected graphics hardware	Detected graphics hardware
 No supported PCI graphics controller was detected.	No supported PCI graphics controller was detected.
-Automatic mode selects the Mesa Vulkan ICDs for every detected GPU.	Automatic mode selects the Mesa Vulkan ICDs for every detected GPU.
 Manual mode	Manual mode
-Choose Mesa Vulkan ICDs to install:	Choose Mesa Vulkan ICDs to install:
 Intel Vulkan ICD (vulkan-intel)	Intel Vulkan ICD (vulkan-intel)
 AMD Vulkan ICD (vulkan-radeon)	AMD Vulkan ICD (vulkan-radeon)
-NVIDIA open driver (vulkan-nouveau)	NVIDIA open driver (vulkan-nouveau)
 Intel graphics	Intel graphics
 AMD graphics	AMD graphics
-NVIDIA graphics (nouveau)	NVIDIA graphics (nouveau)
 VirtualBox display adapter	VirtualBox display adapter
 QEMU display adapter	QEMU display adapter
 Other display adapter	Other display adapter
@@ -142,7 +137,6 @@ PCI device	PCI device
 Software Vulkan fallback	Software Vulkan fallback
 Mesa software rasterizer (vulkan-swrast) is a base package and remains enabled.	Mesa software rasterizer (vulkan-swrast) is a base package and remains enabled.
 The base packages linux-firmware, mesa and vulkan-swrast are always installed.	The base packages linux-firmware, mesa and vulkan-swrast are always installed.
-No proprietary NVIDIA driver is offered. Nouveau uses the in-kernel driver.	No proprietary NVIDIA driver is offered. Nouveau uses the in-kernel driver.
 Preview: hardware detection is simulated.	Preview: hardware detection is simulated.
 Hybrid graphics detected: all supported adapters will be kept available.	Hybrid graphics detected: all supported adapters will be kept available.
 No supported GPU was detected. Automatic mode keeps all three Mesa Vulkan ICDs available.	No supported GPU was detected. Automatic mode keeps all three Mesa Vulkan ICDs available.
@@ -151,3 +145,16 @@ No extra graphics package selected; the base Mesa software path remains availabl
 Install Debian with Vetrune	Install Debian with Vetrune
 Installing Debian	Installing Debian
 UEFI with Secure Boot disabled is required. Internet is optional.	UEFI with Secure Boot disabled is required. Internet is optional.
+Laptop hardware	Laptop hardware
+No driver bound in Live	No driver bound in Live
+Optional firmware, audio and video packages	Optional firmware, audio and video packages
+Missing from local catalog	Missing from local catalog
+Performance on AC, Power Saver on battery	Performance on AC, Power Saver on battery
+When disabled, AC uses Balanced. System profile support depends on the hardware.	When disabled, AC uses Balanced. System profile support depends on the hardware.
+NVIDIA graphics	NVIDIA graphics
+Choose Vulkan drivers for this computer.	Choose Vulkan drivers for this computer.
+Automatic mode selects drivers for all detected GPUs.	Automatic mode selects drivers for all detected GPUs.
+Use NVIDIA open kernel modules	Use NVIDIA open kernel modules
+Includes proprietary NVIDIA user-space libraries. Uncheck to use Nouveau.	Includes proprietary NVIDIA user-space libraries. Uncheck to use Nouveau.
+No verified NVIDIA module for this GPU and kernel in the catalog. Using Nouveau.	No verified NVIDIA module for this GPU and kernel in the catalog. Using Nouveau.
+Choose Vulkan drivers to install	Choose Vulkan drivers to install

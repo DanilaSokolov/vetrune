@@ -29,6 +29,7 @@ mod keyboard;
 mod keyboard_settings;
 #[path = "../shared/landscape.rs"]
 mod landscape;
+mod laptop;
 mod launcher;
 mod levels;
 mod login;
@@ -73,7 +74,7 @@ struct Shell {
     checked_welcome: bool,
     cfg: settings::Config,
     sent_buttons: Option<vetrune_ui::window::ButtonColors>,
-    status: menubar::StatusArea,
+    status: std::sync::Arc<std::sync::Mutex<menubar::StatusArea>>,
     desktop: desk::Desktop,
     brand: Option<distro::Brand>,
     layout: String,
@@ -154,7 +155,7 @@ impl eframe::App for Shell {
                 }
             }
         }
-        self.status.notifications.update(ctx);
+        self.status.lock().unwrap().notifications.update(ctx);
         let feed = self.feed.take(ctx);
         let windows_changed = feed.is_some();
         if let Some((layout, clients)) = feed {
@@ -175,7 +176,7 @@ impl eframe::App for Shell {
             i18n::refresh();
 
             if let Ok(profile) = keyboard::Keyboard::load() {
-                self.status.keyboard = profile;
+                self.status.lock().unwrap().keyboard = profile;
             }
             self.trash_count = fileops::trash_count();
             let next = settings::Config::load();
@@ -224,7 +225,7 @@ impl eframe::App for Shell {
                 &mut self.cfg,
                 &self.layout,
                 brand,
-                &mut self.status,
+                &self.status,
             );
             if variant != self.cfg.wallpaper {
                 self.wallpaper = None;
@@ -249,6 +250,9 @@ impl eframe::App for Shell {
                 );
             }
         });
+        // The detached panel owns only its own menus.  Everything rendered by
+        // the root context (Dock, desktop dialogs and notification banners)
+        // continues to use the existing root overlay protocol.
         let popup = ctx.memory(|m| {
             m.areas()
                 .visible_layer_ids()
@@ -265,8 +269,12 @@ impl eframe::App for Shell {
                 windows::OverlayKind::Menu
             };
             Some((rect, kind))
+        } else if menubar::panel_center_open(&self.status) {
+            None
         } else {
             self.status
+                .lock()
+                .unwrap()
                 .notifications
                 .banner(ctx)
                 .map(|r| (r, windows::OverlayKind::Banner))
@@ -376,11 +384,32 @@ fn main() -> eframe::Result {
             .unwrap_or_default();
         if let Err(error) = power::select_profile(mode) {
             eprintln!(
-                "Vetrune Power: {error}\nUsage: desktop --power-profile automatic|power-saver|balanced|performance"
+                "Vetrune Power: {error}\nUsage: desktop --power-profile automatic|auto-boost|power-saver|balanced|performance"
             );
             std::process::exit(1)
         }
         println!("Saved Vetrune power preference: {mode}");
+        return Ok(());
+    }
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--hardware-json") {
+        let args: Vec<_> = std::env::args_os().skip(2).collect();
+        let root = match args.as_slice() {
+            [] => std::path::Path::new("/sys"),
+            [flag, path] if flag == "--sysfs" && std::path::Path::new(path).is_dir() => {
+                std::path::Path::new(path)
+            }
+            _ => {
+                eprintln!("Usage: desktop --hardware-json [--sysfs DIRECTORY]");
+                std::process::exit(2)
+            }
+        };
+        let mut report = laptop::Hardware::scan(root).report();
+        report["arch_graphics_candidates"] = arch_install::graphics_candidates(root);
+        if let Err(err) = serde_json::to_writer_pretty(std::io::stdout().lock(), &report) {
+            eprintln!("Vetrune: {err}");
+            std::process::exit(1);
+        }
+        println!();
         return Ok(());
     }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--power-json")) {
@@ -574,8 +603,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             crate::theme::init(&cc.egui_ctx);
-            let mut shell = Shell::default();
-            shell.status.tray = tray::Tray::new(cc.egui_ctx.clone());
+            let shell = Shell::default();
+            shell.status.lock().unwrap().tray = tray::Tray::new(cc.egui_ctx.clone());
             Ok(Box::new(shell))
         }),
     )

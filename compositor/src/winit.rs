@@ -188,13 +188,16 @@ pub fn init_winit(
             state.force_redraw |= state.capture.pending();
             if logical_size == physical_size {
                 logical_target = None;
-                if scene.is_none() {
+                // On startup and after a viewer disconnect the EGL context
+                // may be surfaceless. There is no retained damage to reuse yet.
+                let age = if scene.is_none() {
                     scene = Some(crate::scene::Scene::new(backend.renderer(), logical_size)?);
-                }
+                    0
+                } else {
+                    backend.bind()?;
+                    backend.buffer_age().unwrap_or_default()
+                };
                 let scene = scene.as_mut().unwrap();
-                // Query only after binding the swapchain (the scene uses an FBO).
-                backend.bind()?;
-                let age = backend.buffer_age().unwrap_or_default();
                 let changed = {
                     let (renderer, mut framebuffer) = backend.bind()?;
                     let damage =

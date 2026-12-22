@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "vetrune-compositor"
-version = "0.6.0"
+version = "0.7.0"
 license = "MIT"
 edition = "2021"
 
@@ -24,6 +24,7 @@ features = [
     "backend_winit",
     "wayland_frontend",
     "desktop",
+    "xwayland",
 ]
 
 [features]

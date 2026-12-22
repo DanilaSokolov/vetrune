@@ -493,7 +493,7 @@ fn configure(
         ],
         None,
     )?;
-    for (file, value) in [
+    let mut first_login = vec![
         ("tour", "pending:0\n"),
         (
             "language",
@@ -503,7 +503,11 @@ fn configure(
                 "en\n"
             },
         ),
-    ] {
+    ];
+    if req.get("auto_boost").and_then(Value::as_bool) == Some(true) {
+        first_login.push(("power-profile", "{\"mode\":\"auto-boost\",\"revision\":0}\n"));
+    }
+    for (file, value) in first_login {
         let path = format!("{prefs}/{file}");
         execute(
             log,
