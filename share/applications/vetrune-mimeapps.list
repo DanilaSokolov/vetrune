@@ -1,0 +1,23 @@
+[Default Applications]
+text/plain=vetrune-editor.desktop;
+text/markdown=vetrune-editor.desktop;
+text/csv=vetrune-editor.desktop;
+text/rust=vetrune-editor.desktop;
+text/x-rust=vetrune-editor.desktop;
+text/x-python=vetrune-editor.desktop;
+text/x-csrc=vetrune-editor.desktop;
+text/x-chdr=vetrune-editor.desktop;
+text/x-c++src=vetrune-editor.desktop;
+text/x-c++hdr=vetrune-editor.desktop;
+text/x-go=vetrune-editor.desktop;
+text/x-java=vetrune-editor.desktop;
+text/x-shellscript=vetrune-editor.desktop;
+application/x-shellscript=vetrune-editor.desktop;
+application/json=vetrune-editor.desktop;
+application/toml=vetrune-editor.desktop;
+application/yaml=vetrune-editor.desktop;
+text/yaml=vetrune-editor.desktop;
+text/css=vetrune-editor.desktop;
+text/javascript=vetrune-editor.desktop;
+application/javascript=vetrune-editor.desktop;
+text/x-log=vetrune-editor.desktop;

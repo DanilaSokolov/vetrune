@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Mail
+Name[ru]=Почта
+Comment=Email client
+Comment[ru]=Почтовый клиент
+TryExec=vetrune-mail
+Exec=vetrune-mail
+Icon=mail
+StartupWMClass=vetrune-mail
+Terminal=false
+Categories=Office;Email;
+NoDisplay=true

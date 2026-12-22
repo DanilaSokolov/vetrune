@@ -1,0 +1,59 @@
+Processes	Processes
+Processor	Processor
+Disk activity	Disk activity
+Network	Network
+Read	Read
+Write	Write
+Received	Received
+Sent	Sent
+CPU capacity	CPU capacity
+Last 60 seconds	Last 60 seconds
+Container	Container
+Linux system	Linux system
+Process name	Process name
+PID	PID
+User	User
+State	State
+CPU %	CPU %
+Search by name, user or PID	Search by name, user or PID
+Running	Running
+Sleeping	Sleeping
+Stopped	Stopped
+Disk sleep	Disk sleep
+Zombie	Zombie
+Idle	Idle
+No matching processes	No matching processes
+100% CPU equals one core	100% CPU equals one core
+Sampling system activity…	Sampling system activity…
+System data unavailable	System data unavailable
+B	B
+KiB	KiB
+MiB	MiB
+GiB	GiB
+TiB	TiB
+/s	/s
+CPU graph	CPU graph
+Overall utilization	Overall utilization
+Logical processors	Logical processors
+Linux VM CPUs	Linux VM CPUs
+Show all resources	Show all resources
+Expand CPU graph	Expand CPU graph
+Could not save graph mode	Could not save graph mode
+CPU data unavailable	CPU data unavailable
+Force quit	Force quit
+End process	End process
+Process exited	Process exited
+Process is still present	Process is still present
+Still running. You can force quit.	Still running. You can force quit.
+This process is protected or belongs to another user.	This process is protected or belongs to another user.
+Select a process first.	Select a process first.
+Force quit this process?	Force quit this process?
+End this process?	End this process?
+The process exited or changed. Select it again.	The process exited or changed. Select it again.
+The process will be killed immediately. Unsaved changes may be lost.	The process will be killed immediately. Unsaved changes may be lost.
+The process will receive a request to exit. Save your work first.	The process will receive a request to exit. Save your work first.
+Kill signal sent	Kill signal sent
+Exit requested	Exit requested
+Permission denied	Permission denied
+Process control is unavailable on this kernel.	Process control is unavailable on this kernel.
+Could not send the signal	Could not send the signal

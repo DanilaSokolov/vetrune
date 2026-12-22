@@ -1,0 +1,44 @@
+Calendar	Календарь
+January	Январь
+February	Февраль
+March	Март
+April	Апрель
+May	Май
+June	Июнь
+July	Июль
+August	Август
+September	Сентябрь
+October	Октябрь
+November	Ноябрь
+December	Декабрь
+Mon	Пн
+Tue	Вт
+Wed	Ср
+Thu	Чт
+Fri	Пт
+Sat	Сб
+Sun	Вс
+Today	Сегодня
+New event	Новое событие
+Edit event	Изменить событие
+Date	Дата
+Title	Название
+Description	Описание
+From	С
+To	До
+All day	Весь день
+No events	Нет событий
+Save	Сохранить
+Cancel	Отмена
+Close	Закрыть
+Delete	Удалить
+Delete event?	Удалить событие?
+This event will be permanently deleted.	Событие будет удалено без возможности восстановления.
+Saved	Сохранено
+Save failed	Не удалось сохранить
+Calendar error	Ошибка календаря
+Enter a title	Введите название
+Invalid date	Некорректная дата
+Use HH:MM for time	Используйте формат ЧЧ:ММ
+End time must be after start time	Время окончания должно быть позже начала
+Date (YYYY-MM-DD)	Дата (ГГГГ-ММ-ДД)

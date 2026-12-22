@@ -1,0 +1,301 @@
+//! Frame stream v1. Little-endian integers, premultiplied RGBA8 in top-to-bottom order.
+//! Every message carries the entire stacking order. The pixel rectangle is relative to
+//! the previous *sent* revision, so producer-side coalescing cannot lose patches.
+#![allow(dead_code)]
+use std::{
+    io::{self, Read, Write},
+    sync::Arc,
+};
+/// Resting positions in logical points, matching the shell's pinned icons,
+/// then the divider, Downloads and Trash. Both animation paths use this order.
+pub fn dock_offset(kind: u8) -> f32 {
+    let index = match kind {
+        2 => 0,  // Files
+        4 => 1,  // Applications
+        8 => 2,  // Editor
+        5 => 3,  // Terminal
+        9 => 4,  // Calendar
+        10 => 5, // Notes
+        11 => 6, // Mail
+        7 => 7,  // Store
+        3 => 8,  // Settings
+        6 => 10, // Trash
+        _ => return 0.,
+    };
+    (index as f32 - 5.0) * 68. + if index >= 9 { 7. } else { -7. }
+}
+
+const MAGIC: u32 = u32::from_le_bytes(*b"THL1");
+// The first layer's kind occupies only the low byte. Old THL1 readers
+// truncate it to u8, so frame hints don't change the stream layout.
+const ECO_GLASS: u32 = 1 << 8;
+// Budget enough room for a 5K desktop and multiple overlapping 5K windows.
+const MAX_BYTES: usize = 384 * 1024 * 1024;
+// Compositor-owned IDs, outside the Wayland object ID space.
+pub const LOCK_BACKDROP: u64 = u64::MAX - 1;
+pub const LOCK_CARD: u64 = u64::MAX - 2;
+
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub overlay: Option<[i32; 4]>,
+    pub flat_overlay: bool,
+    pub eco_glass: bool,
+    pub layers: Vec<Layer>,
+}
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Layer {
+    pub id: u64,
+    pub revision: u64,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub kind: u8,
+    /// Top strip of the transparent Dock surface to composite above clients.
+    /// Encoded in the high 16 bits of kind so old viewers keep drawing normally.
+    pub tooltip_rows: u16,
+    pub hidden: bool,
+    pub pixels: Arc<Vec<u8>>,
+}
+fn require(ok: bool) -> io::Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid Vetrune layer stream",
+        ))
+    }
+}
+fn size(w: u32, h: u32) -> io::Result<usize> {
+    require((1..=8192).contains(&w) && (1..=8192).contains(&h))?;
+    Ok(w as usize * h as usize * 4)
+}
+fn previous<'a>(frame: &'a Frame, layer: &Layer) -> Option<&'a Layer> {
+    frame
+        .layers
+        .iter()
+        .find(|l| l.id == layer.id && l.width == layer.width && l.height == layer.height)
+}
+
+fn patch(layer: &Layer, old: Option<&Layer>) -> [u32; 4] {
+    let Some(old) = old else {
+        return [0, 0, layer.width, layer.height];
+    };
+    if old.revision == layer.revision {
+        return [0; 4];
+    }
+    let (w, h) = (layer.width as usize, layer.height as usize);
+    let (mut x0, mut x1, mut y0, mut y1) = (w, 0, h, 0);
+    // Slice equality uses memcmp. Narrow the changed rows in 64-byte chunks.
+    for (y, (a, b)) in layer
+        .pixels
+        .chunks_exact(w * 4)
+        .zip(old.pixels.chunks_exact(w * 4))
+        .enumerate()
+    {
+        if a == b {
+            continue;
+        }
+        y0 = y0.min(y);
+        y1 = y + 1;
+        if x0 > 0 {
+            if let Some(i) = a[..x0 * 4]
+                .chunks(64)
+                .zip(b[..x0 * 4].chunks(64))
+                .position(|(a, b)| a != b)
+            {
+                x0 = i * 16;
+            }
+        }
+        if x1 < w {
+            if let Some(i) = a[x1 * 4..]
+                .rchunks(64)
+                .zip(b[x1 * 4..].rchunks(64))
+                .position(|(a, b)| a != b)
+            {
+                x1 = w - i * 16;
+            }
+        }
+    }
+    if y1 == 0 {
+        [0; 4]
+    } else {
+        [x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32]
+    }
+}
+impl Frame {
+    pub fn same_scene(&self, other: &Self) -> bool {
+        self.width == other.width
+            && self.height == other.height
+            && self.overlay == other.overlay
+            && self.flat_overlay == other.flat_overlay
+            && self.eco_glass == other.eco_glass
+            && self.layers.len() == other.layers.len()
+            && self.layers.iter().zip(&other.layers).all(|(a, b)| {
+                (
+                    a.id,
+                    a.revision,
+                    a.x,
+                    a.y,
+                    a.width,
+                    a.height,
+                    a.kind,
+                    a.tooltip_rows,
+                    a.hidden,
+                ) == (
+                    b.id,
+                    b.revision,
+                    b.x,
+                    b.y,
+                    b.width,
+                    b.height,
+                    b.kind,
+                    b.tooltip_rows,
+                    b.hidden,
+                )
+            })
+    }
+    pub fn write(&self, old: &Frame, out: &mut impl Write) -> io::Result<()> {
+        size(self.width, self.height)?;
+        require(self.layers.len() <= 256)?;
+        // A negative height marks a shadowless notification. This preserves
+        // the THL1 frame size and older readers ignore the optional overlay.
+        let mut overlay = self.overlay.unwrap_or_default();
+        if self.flat_overlay && overlay[3] > 0 {
+            overlay[3] = -overlay[3];
+        }
+        let overlay = overlay.map(|v| v as u32);
+        let mut remaining = MAX_BYTES;
+        for n in [MAGIC, self.width, self.height, self.layers.len() as u32]
+            .into_iter()
+            .chain(overlay)
+        {
+            out.write_all(&n.to_le_bytes())?;
+        }
+        for (index, l) in self.layers.iter().enumerate() {
+            let hint = if index == 0 && self.eco_glass {
+                ECO_GLASS
+            } else {
+                0
+            };
+            let len = size(l.width, l.height)?;
+            require(len <= remaining && len == l.pixels.len())?;
+            remaining -= len;
+            let rect = patch(l, previous(old, l));
+            out.write_all(&l.id.to_le_bytes())?;
+            out.write_all(&l.revision.to_le_bytes())?;
+            for n in [
+                l.x as u32,
+                l.y as u32,
+                l.width,
+                l.height,
+                l.kind as u32 | hint | (u32::from(l.tooltip_rows) << 16),
+                l.hidden as u32,
+            ]
+            .into_iter()
+            .chain(rect)
+            {
+                out.write_all(&n.to_le_bytes())?;
+            }
+            let [x, y, w, h] = rect.map(|n| n as usize);
+            for row in y..y + h {
+                let start = (row * l.width as usize + x) * 4;
+                out.write_all(&l.pixels[start..start + w * 4])?;
+            }
+        }
+        out.flush()
+    }
+    pub fn read(old: &Frame, input: &mut impl Read) -> io::Result<Self> {
+        fn read32(r: &mut impl Read) -> io::Result<u32> {
+            let mut bytes = [0; 4];
+            r.read_exact(&mut bytes)?;
+            Ok(u32::from_le_bytes(bytes))
+        }
+        fn read64(r: &mut impl Read) -> io::Result<u64> {
+            let mut bytes = [0; 8];
+            r.read_exact(&mut bytes)?;
+            Ok(u64::from_le_bytes(bytes))
+        }
+        require(read32(input)? == MAGIC)?;
+        let (width, height, count) = (read32(input)?, read32(input)?, read32(input)?);
+        size(width, height)?;
+        require(count <= 256)?;
+        let mut overlay = [0i32; 4];
+        for n in &mut overlay {
+            *n = read32(input)? as i32;
+        }
+        let flat_overlay = overlay[3] < 0;
+        require(overlay[3] != i32::MIN)?;
+        overlay[3] = overlay[3].abs();
+        let overlay = (overlay[2] > 0 && overlay[3] > 0).then_some(overlay);
+        let mut layers: Vec<Layer> = vec![];
+        let mut remaining = MAX_BYTES;
+        let mut eco_glass = false;
+        for index in 0..count {
+            let tooltip_rows;
+            let mut l = Layer {
+                id: read64(input)?,
+                revision: read64(input)?,
+                x: read32(input)? as i32,
+                y: read32(input)? as i32,
+                width: read32(input)?,
+                height: read32(input)?,
+                kind: {
+                    let raw = read32(input)?;
+                    if index == 0 {
+                        eco_glass = raw & ECO_GLASS != 0;
+                    }
+                    tooltip_rows = (raw >> 16) as u16;
+                    raw as u8
+                },
+                tooltip_rows,
+                hidden: read32(input)? != 0,
+                ..Default::default()
+            };
+            let len = size(l.width, l.height)?;
+            require(len <= remaining && !layers.iter().any(|other| other.id == l.id))?;
+            remaining -= len;
+            let (x, y, w, h) = (
+                read32(input)?,
+                read32(input)?,
+                read32(input)?,
+                read32(input)?,
+            );
+            require(
+                x <= l.width
+                    && w <= l.width - x
+                    && y <= l.height
+                    && h <= l.height - y
+                    && (w == 0) == (h == 0),
+            )?;
+            if w == l.width && h == l.height {
+                let mut buf = vec![0; len];
+                input.read_exact(&mut buf)?;
+                l.pixels = Arc::new(buf);
+            } else {
+                let base = previous(old, &l).ok_or(io::ErrorKind::InvalidData)?;
+                l.pixels = base.pixels.clone();
+                if h > 0 {
+                    require(base.revision != l.revision)?;
+                    let pixels = Arc::make_mut(&mut l.pixels);
+                    for row in y..y + h {
+                        let start = ((row * l.width + x) * 4) as usize;
+                        input.read_exact(&mut pixels[start..start + (w * 4) as usize])?;
+                    }
+                }
+            }
+            layers.push(l);
+        }
+        Ok(Self {
+            width,
+            height,
+            overlay,
+            flat_overlay,
+            eco_glass,
+            layers,
+        })
+    }
+}

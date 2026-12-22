@@ -1,0 +1,153 @@
+Arch installer	Arch installer
+Install Arch Linux	Install Arch Linux
+Vetrune Desktop will be installed on a dedicated disk.	Vetrune Desktop will be installed on a dedicated disk.
+Preview mode: no disk can be changed.	Preview mode: no disk can be changed.
+Target disk	Target disk
+No suitable disk	No suitable disk
+No empty disk of at least 32 GiB was found.	No empty disk of at least 32 GiB was found.
+Username	Username
+Computer name	Computer name
+Locale	Locale
+Time zone	Time zone
+Password	Password
+Repeat erase phrase	Repeat erase phrase
+I understand that all data on the selected disk will be erased.	I understand that all data on the selected disk will be erased.
+Refresh disks	Refresh disks
+Install	Install
+Installation complete. Restart the computer and remove the Live USB.	Installation complete. Restart the computer and remove the Live USB.
+preflight	Preparing installation
+partition	Partitioning disk
+format	Formatting disk
+packages	Installing packages
+configure	Configuring system
+bootloader	Installing bootloader
+cleanup	Finishing installation
+Account and regional settings	Account and regional settings
+Choose installation disk	Choose installation disk
+Confirm installation	Confirm installation
+Create your user account	Create your user account
+Repeat password	Repeat password
+Use at least 12 characters. The password is required to create the first user.	Use at least 12 characters. The password is required to create the first user.
+Only a disk reported as empty by the live environment can be selected.	Only a disk reported as empty by the live environment can be selected.
+Final confirmation	Final confirmation
+Disk	Disk
+Everything on this disk will be erased.	Everything on this disk will be erased.
+Type the phrase exactly to enable installation.	Type the phrase exactly to enable installation.
+Continue	Continue
+Back	Back
+Installer exited with an error.	Installer exited with an error.
+Account	Account
+Confirmation	Confirmation
+Preview	Preview
+Scanning disks	Scanning disks
+An internet connection and UEFI with Secure Boot disabled are required.	An internet connection and UEFI with Secure Boot disabled are required.
+Only empty internal disks of at least 32 GiB are listed.	Only empty internal disks of at least 32 GiB are listed.
+GPT layout with a 1 GiB EFI partition and an unencrypted ext4 system partition.	GPT layout with a 1 GiB EFI partition and an unencrypted ext4 system partition.
+Installing Arch Linux	Installing Arch Linux
+Keep the computer powered on until installation is complete.	Keep the computer powered on until installation is complete.
+Use 12–128 characters without colons for your password.	Use 12–128 characters without colons for your password.
+Passwords do not match.	Passwords do not match.
+Result	Result
+Installation language	Installation language
+The system and home partitions will not be encrypted.	The system and home partitions will not be encrypted.
+The next screen simulates installation. No commands will run.	The next screen simulates installation. No commands will run.
+The progress shown here is simulated.	The progress shown here is simulated.
+Installation incomplete	Installation incomplete
+Show failure example	Show failure example
+Show success example	Show success example
+Check the target disk before trying again. A partial installation may remain.	Check the target disk before trying again. A partial installation may remain.
+Start over	Start over
+Preview installation	Preview installation
+Erase disk and install	Erase disk and install
+Review	Review
+Use lowercase Latin letters for both names. Begin each name with a letter.	Use lowercase Latin letters for both names. Begin each name with a letter.
+Set root to 0 to use remaining space. Other zero values disable the partition.	Set root to 0 to use remaining space. Other zero values disable the partition.
+Preview disk	Preview disk
+Invalid time zone.	Invalid time zone.
+Invalid user name.	Invalid user name.
+Choose a non-system user name.	Choose a non-system user name.
+Cannot sync Arch mirrors. Check your network and system clock.	Cannot sync Arch mirrors. Check your network and system clock.
+Disk changed or is no longer empty. Rescan and check the selected disk.	Disk changed or is no longer empty. Rescan and check the selected disk.
+Target installation failed. See /run/vetrune-install.log on the Live system.	Target installation failed. See /run/vetrune-install.log on the Live system.
+Another installation is running.	Another installation is running.
+Secure Boot must be disabled.	Secure Boot must be disabled.
+Boot in 64-bit UEFI mode.	Boot in 64-bit UEFI mode.
+Choose a Linux kernel	Choose a Linux kernel
+Choose one kernel for the installed system. You can change it later.	Choose one kernel for the installed system. You can change it later.
+Standard Arch kernel for everyday use.	Standard Arch kernel for everyday use.
+Long-term support with fewer major updates.	Long-term support with fewer major updates.
+Tuned for an interactive desktop.	Tuned for an interactive desktop.
+Additional security restrictions may affect compatibility.	Additional security restrictions may affect compatibility.
+Real-time scheduling for latency-sensitive work.	Real-time scheduling for latency-sensitive work.
+Real-time scheduling on a long-term support kernel.	Real-time scheduling on a long-term support kernel.
+Versions shown are from the ISO. Installation uses the current repository versions.	Versions shown are from the ISO. Installation uses the current repository versions.
+Extra packages	Extra packages
+Additional software	Additional software
+Vetrune and system components are included. Additional packages are optional.	Vetrune and system components are included. Additional packages are optional.
+Repository list unavailable. You can continue with the base system.	Repository list unavailable. You can continue with the base system.
+Search by package name or description	Search by package name or description
+Popular	Popular
+All	All
+Selected	Selected
+64 packages selected. Remove one to add another.	64 packages selected. Remove one to add another.
+No packages to show.	No packages to show.
+Connect to the internet	Connect to the internet
+Drivers	Drivers
+Hardware and drivers	Hardware and drivers
+Save Wi-Fi connection	Save Wi-Fi connection
+Cannot transfer this Wi-Fi connection. Reconnect or turn off saving.	Cannot transfer this Wi-Fi connection. Reconnect or turn off saving.
+Invalid driver selection.	Invalid driver selection.
+Choose exactly one supported kernel.	Choose exactly one supported kernel.
+At most 64 additional packages may be selected.	At most 64 additional packages may be selected.
+Requested packages have unresolved dependencies or package conflicts.	Requested packages have unresolved dependencies or package conflicts.
+Additional packages must come only from core or extra.	Additional packages must come only from core or extra.
+Pacman returned incomplete package metadata.	Pacman returned incomplete package metadata.
+An additional package would install a different kernel.	An additional package would install a different kernel.
+A requested package is missing from the Arch repositories.	A requested package is missing from the Arch repositories.
+Invalid additional package name.	Invalid additional package name.
+Additional package names must be unique.	Additional package names must be unique.
+Only the selected active network will reconnect after installation.	Only the selected active network will reconnect after installation.
+A wired connection also works. Internet is required to install Arch Linux.	A wired connection also works. Internet is required to install Arch Linux.
+Wi-Fi	Wi-Fi
+Preview mode: no network changes are made.	Preview mode: no network changes are made.
+Active network	Active network
+Ethernet connection detected; Wi-Fi setup can be skipped.	Ethernet connection detected; Wi-Fi setup can be skipped.
+No active Wi-Fi connection.	No active Wi-Fi connection.
+Rescan	Rescan
+Example networks	Example networks
+No networks found. Try rescanning.	No networks found. Try rescanning.
+This network does not require a password.	This network does not require a password.
+Hide password	Hide password
+Show password	Show password
+Transfer active Wi-Fi profile to the installation	Transfer active Wi-Fi profile to the installation
+Invalid Wi-Fi password.	Invalid Wi-Fi password.
+Invalid Wi-Fi network name.	Invalid Wi-Fi network name.
+Graphics drivers	Graphics drivers
+Choose how Vetrune prepares Mesa Vulkan drivers for this computer.	Choose how Vetrune prepares Mesa Vulkan drivers for this computer.
+Detected graphics hardware	Detected graphics hardware
+No supported PCI graphics controller was detected.	No supported PCI graphics controller was detected.
+Automatic mode selects the Mesa Vulkan ICDs for every detected GPU.	Automatic mode selects the Mesa Vulkan ICDs for every detected GPU.
+Manual mode	Manual mode
+Choose Mesa Vulkan ICDs to install:	Choose Mesa Vulkan ICDs to install:
+Intel Vulkan ICD (vulkan-intel)	Intel Vulkan ICD (vulkan-intel)
+AMD Vulkan ICD (vulkan-radeon)	AMD Vulkan ICD (vulkan-radeon)
+NVIDIA open driver (vulkan-nouveau)	NVIDIA open driver (vulkan-nouveau)
+Intel graphics	Intel graphics
+AMD graphics	AMD graphics
+NVIDIA graphics (nouveau)	NVIDIA graphics (nouveau)
+VirtualBox display adapter	VirtualBox display adapter
+QEMU display adapter	QEMU display adapter
+Other display adapter	Other display adapter
+PCI device	PCI device
+Software Vulkan fallback	Software Vulkan fallback
+Mesa software rasterizer (vulkan-swrast) is a base package and remains enabled.	Mesa software rasterizer (vulkan-swrast) is a base package and remains enabled.
+The base packages linux-firmware, mesa and vulkan-swrast are always installed.	The base packages linux-firmware, mesa and vulkan-swrast are always installed.
+No proprietary NVIDIA driver is offered. Nouveau uses the in-kernel driver.	No proprietary NVIDIA driver is offered. Nouveau uses the in-kernel driver.
+Preview: hardware detection is simulated.	Preview: hardware detection is simulated.
+Hybrid graphics detected: all supported adapters will be kept available.	Hybrid graphics detected: all supported adapters will be kept available.
+No supported GPU was detected. Automatic mode keeps all three Mesa Vulkan ICDs available.	No supported GPU was detected. Automatic mode keeps all three Mesa Vulkan ICDs available.
+No extra graphics package selected; the base Mesa software path remains available.	No extra graphics package selected; the base Mesa software path remains available.
+
+Install Debian with Vetrune	Install Debian with Vetrune
+Installing Debian	Installing Debian
+UEFI with Secure Boot disabled is required. Internet is optional.	UEFI with Secure Boot disabled is required. Internet is optional.

@@ -1,0 +1,35 @@
+name: Debian 13
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and inspect the Debian 13 package
+        run: |
+          mkdir -p "$RUNNER_TEMP/packages"
+          docker run --rm --platform linux/amd64 \
+            -v "$GITHUB_WORKSPACE:/source:ro" -v "$RUNNER_TEMP/packages:/out" \
+            rust:slim-trixie bash /source/linux/packages/ci.sh debian
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vetrune-debian-x86_64
+          path: ${{ runner.temp }}/packages/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

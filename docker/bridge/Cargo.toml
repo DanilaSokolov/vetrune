@@ -1,0 +1,11 @@
+[package]
+name = "vetrune-vnc"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "time"] }
+tower-http = { version = "0.6", features = ["fs"] }

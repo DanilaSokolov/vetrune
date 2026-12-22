@@ -1,0 +1,536 @@
+use smithay::{
+    delegate_xdg_shell,
+    desktop::{
+        find_popup_root_surface, get_popup_toplevel_coords, PopupKind, PopupManager, Space, Window,
+    },
+    input::{
+        pointer::{Focus, GrabStartData as PointerGrabStartData},
+        Seat,
+    },
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::{
+            protocol::{wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
+            Resource,
+        },
+    },
+    utils::{Rectangle, Serial},
+    wayland::{
+        compositor::with_states,
+        shell::xdg::{
+            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            XdgToplevelSurfaceData,
+        },
+    },
+};
+
+use crate::{
+    grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
+    Smallvil,
+};
+
+impl XdgShellHandler for Smallvil {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell_state
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        let window = Window::new_wayland_window(surface);
+        if self.shell.is_none() {
+            self.shell = Some(window.toplevel().unwrap().wl_surface().clone());
+            self.space.map_element(window, (0, 0), false);
+        } else if self.dock_surface.is_none()
+            && self.shell.as_ref().is_some_and(|root| {
+                root.id()
+                    .same_client_as(&window.toplevel().unwrap().wl_surface().id())
+            })
+        {
+            // The shell's deferred viewport shares its Wayland connection.
+            // Never grant a client this role based only on its public app ID.
+            self.dock_surface = Some(window.toplevel().unwrap().wl_surface().clone());
+            self.space.map_element(window, (0, 0), false);
+        } else {
+            let screen = self.pointer_screen();
+            let area = self.available_on(screen);
+            // Advertise the area between the menu bar and the Dock before
+            // the first configure. Clients can fit their saved window sizes.
+            window
+                .toplevel()
+                .unwrap()
+                .with_pending_state(|s| s.bounds = Some(area.size));
+            let n = self
+                .space
+                .elements()
+                .filter(|w| !self.is_shell_window(w))
+                .count() as i32
+                % 6;
+            self.space.map_element(
+                window.clone(),
+                if n == 1 {
+                    (screen.loc.x + 630, screen.loc.y + 195)
+                } else {
+                    (screen.loc.x + 40 + n * 55, screen.loc.y + 60 + n * 30)
+                },
+                true,
+            );
+            self.focus_window(&window);
+        }
+    }
+
+    fn title_changed(&mut self, _surface: ToplevelSurface) {
+        self.pending_frame = true;
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        let app = with_states(surface.wl_surface(), |s| {
+            s.data_map
+                .get::<XdgToplevelSurfaceData>()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .app_id
+                .clone()
+                .unwrap_or_default()
+        });
+        let win = self
+            .space
+            .elements()
+            .find(|w| w.toplevel() == Some(&surface))
+            .cloned();
+        if let Some(w) = win {
+            let screen = self
+                .space
+                .element_location(&w)
+                .map(|p| self.screen_for(Rectangle::new(p, (1, 1).into())))
+                .unwrap_or_else(|| self.primary_rect());
+            let area = self.available_on(screen);
+            if self.fullscreen_restore.contains_key(&w) {
+                return;
+            }
+            if app == "vetrune-greeter" {
+                surface.with_pending_state(|state| state.bounds = None);
+                self.space.map_element(w, (0, 0), true);
+            } else if app == "vetrune-tour" {
+                let fullscreen = surface
+                    .with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen));
+                self.place_tour(&w, fullscreen);
+            } else if matches!(
+                app.as_str(),
+                "vetrune-install" | "vetrune-calendar" | "vetrune-notes" | "vetrune-mail"
+            ) {
+                let (w0, h0) = match app.as_str() {
+                    "vetrune-calendar" => (920, 640),
+                    "vetrune-notes" => (900, 620),
+                    "vetrune-mail" => (960, 630),
+                    _ => (952, 632),
+                };
+                let (width, height) = (area.size.w, area.size.h);
+                self.space.map_element(
+                    w,
+                    (
+                        area.loc.x + (width - self.points(w0)).max(0) / 2,
+                        area.loc.y + (height - self.points(h0)).max(0) / 2,
+                    ),
+                    true,
+                );
+            } else if app == "vetrune-apps" {
+                let (width, height) = (area.size.w, area.size.h);
+                self.space.map_element(
+                    w,
+                    (
+                        area.loc.x + (width - self.points(760)).max(0) / 2,
+                        area.loc.y + (height - self.points(540)).max(0) / 2,
+                    ),
+                    true,
+                );
+            } else if matches!(app.as_str(), "vetrune-store" | "vetrune-editor") {
+                // These windows are wider than the space to the right of the
+                // default second-window position. Keep the actions visible.
+                let n = (self
+                    .space
+                    .elements()
+                    .filter(|w| !self.is_shell_window(w))
+                    .count() as i32
+                    - 1)
+                .rem_euclid(5);
+                let origin = if app == "vetrune-store" {
+                    (255, 122)
+                } else {
+                    (212, 86)
+                };
+                self.space.map_element(
+                    w,
+                    (
+                        screen.loc.x + origin.0 + 22 * n,
+                        screen.loc.y + origin.1 + 12 * n,
+                    ),
+                    true,
+                );
+            } else if app == "vetrune-files"
+                && self
+                    .space
+                    .element_location(&w)
+                    .is_some_and(|p| p.x - screen.loc.x > 400)
+            {
+                self.space
+                    .map_element(w, (screen.loc.x + 130, screen.loc.y + 110), true);
+            }
+        }
+    }
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
+        if !self.set_tour_mode(&surface, true) {
+            let window = self
+                .space
+                .elements()
+                .find(|w| w.toplevel() == Some(&surface))
+                .cloned();
+            if let Some(w) = window.filter(|w| !self.is_shell_window(w)) {
+                let old = self.space.element_geometry(&w).unwrap_or_default();
+                let screen = output
+                    .as_ref()
+                    .and_then(smithay::output::Output::from_resource)
+                    .and_then(|o| self.space.output_geometry(&o))
+                    .unwrap_or_else(|| {
+                        if old.size.is_empty() {
+                            self.pointer_screen()
+                        } else {
+                            self.screen_for(old)
+                        }
+                    });
+                self.fullscreen_restore.entry(w.clone()).or_insert(old);
+                surface.with_pending_state(|st| {
+                    st.states.set(xdg_toplevel::State::Fullscreen);
+                    st.size = Some(screen.size);
+                    st.bounds = Some(screen.size);
+                });
+                self.space.map_element(w, screen.loc, true);
+            }
+        }
+        surface.send_configure();
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        if !self.set_tour_mode(&surface, false) {
+            let window = self
+                .space
+                .elements()
+                .find(|w| w.toplevel() == Some(&surface))
+                .cloned();
+            if let Some(w) = window {
+                if let Some(old) = self.fullscreen_restore.remove(&w) {
+                    let area =
+                        self.available_on(self.screen_for(Rectangle::new(old.loc, (1, 1).into())));
+                    surface.with_pending_state(|st| {
+                        st.states.unset(xdg_toplevel::State::Fullscreen);
+                        st.bounds = Some(area.size);
+                        st.size = (!old.size.is_empty()).then_some(old.size);
+                    });
+                    self.space.map_element(w, old.loc, true);
+                }
+            }
+        }
+        surface.send_configure();
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        let win = self
+            .space
+            .elements()
+            .find(|w| w.toplevel() == Some(&surface))
+            .cloned();
+        if let Some(w) = win {
+            self.minimize_window(&w);
+        }
+    }
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        let win = self
+            .space
+            .elements()
+            .find(|w| w.toplevel() == Some(&surface))
+            .cloned();
+        if let Some(w) = win {
+            self.maximize_window(&w);
+        }
+    }
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        let win = self
+            .space
+            .elements()
+            .find(|w| w.toplevel() == Some(&surface))
+            .cloned();
+        if let Some(w) = win {
+            if self.maximized.contains_key(&w) {
+                self.restore_window(&w);
+            } else {
+                self.space.map_element(w, (115, 75), true);
+                surface.with_pending_state(|st| {
+                    st.states.unset(xdg_toplevel::State::Maximized);
+                    st.size = None;
+                });
+                surface.send_configure();
+            }
+        }
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if self.dock_surface.as_ref() == Some(surface.wl_surface()) {
+            self.dock_surface = None;
+            self.dock_tooltip_rows = 0;
+            self.dock_bounds = None;
+        }
+        let was_active = self.active_window().is_some_and(|window| {
+            window
+                .toplevel()
+                .is_some_and(|top| top.wl_surface() == surface.wl_surface())
+        });
+        let window = self
+            .space
+            .elements()
+            .find(|window| window.toplevel() == Some(&surface))
+            .cloned();
+        if let Some(window) = window.as_ref() {
+            self.saved.remove(window);
+            self.hidden.remove(window);
+            self.hidden_order.retain(|item| item != window);
+            self.desktop_hidden = !self.hidden.is_empty();
+            self.minimized.remove(window);
+            self.maximized.remove(window);
+            self.fullscreen_restore.remove(window);
+            self.alt_tab_cycle.clear();
+        }
+        if was_active {
+            self.focus_next_visible(window.as_ref());
+        }
+    }
+    fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        self.unconstrain_popup(&surface);
+        let _ = self.popups.track_popup(PopupKind::Xdg(surface));
+    }
+
+    fn reposition_request(
+        &mut self,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
+    ) {
+        surface.with_pending_state(|state| {
+            let geometry = positioner.get_geometry();
+            state.geometry = geometry;
+            state.positioner = positioner;
+        });
+        self.unconstrain_popup(&surface);
+        surface.send_repositioned(token);
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        let seat = Seat::from_resource(&seat).unwrap();
+
+        let wl_surface = surface.wl_surface();
+
+        if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
+            let pointer = seat.get_pointer().unwrap();
+
+            let window = self
+                .space
+                .elements()
+                .find(|w| w.toplevel().unwrap().wl_surface() == wl_surface)
+                .unwrap()
+                .clone();
+            let initial_window_location = self.space.element_location(&window).unwrap();
+
+            let grab = MoveSurfaceGrab {
+                start_data,
+                window,
+                initial_window_location,
+            };
+
+            pointer.set_grab(self, grab, serial, Focus::Clear);
+        }
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        seat: wl_seat::WlSeat,
+        serial: Serial,
+        edges: xdg_toplevel::ResizeEdge,
+    ) {
+        let seat = Seat::from_resource(&seat).unwrap();
+
+        let wl_surface = surface.wl_surface();
+
+        if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
+            let pointer = seat.get_pointer().unwrap();
+
+            let window = self
+                .space
+                .elements()
+                .find(|w| w.toplevel().unwrap().wl_surface() == wl_surface)
+                .unwrap()
+                .clone();
+            let initial_window_location = self.space.element_location(&window).unwrap();
+            let initial_window_size = window.geometry().size;
+
+            surface.with_pending_state(|state| {
+                state.states.set(xdg_toplevel::State::Resizing);
+            });
+
+            surface.send_pending_configure();
+
+            let grab = ResizeSurfaceGrab::start(
+                start_data,
+                window,
+                edges.into(),
+                Rectangle::new(initial_window_location, initial_window_size),
+            );
+
+            pointer.set_grab(self, grab, serial, Focus::Clear);
+        }
+    }
+
+    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
+        // TODO popup grabs
+    }
+}
+
+// Xdg Shell
+delegate_xdg_shell!(Smallvil);
+
+fn check_grab(
+    seat: &Seat<Smallvil>,
+    surface: &WlSurface,
+    serial: Serial,
+) -> Option<PointerGrabStartData<Smallvil>> {
+    let pointer = seat.get_pointer()?;
+
+    // Check that this surface has a click grab.
+    if !pointer.has_grab(serial) {
+        return None;
+    }
+
+    let start_data = pointer.grab_start_data()?;
+
+    let (focus, _) = start_data.focus.as_ref()?;
+    // If the focus was for a different surface, ignore the request.
+    if !focus.id().same_client_as(&surface.id()) {
+        return None;
+    }
+
+    Some(start_data)
+}
+
+/// Should be called on `WlSurface::commit`
+pub fn handle_commit(popups: &mut PopupManager, space: &Space<Window>, surface: &WlSurface) {
+    // Handle toplevel commits.
+    if let Some(window) = space
+        .elements()
+        .find(|w| w.toplevel().unwrap().wl_surface() == surface)
+        .cloned()
+    {
+        let initial_configure_sent = with_states(surface, |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .unwrap()
+                .lock()
+                .unwrap()
+                .initial_configure_sent
+        });
+
+        if !initial_configure_sent {
+            window.toplevel().unwrap().send_configure();
+        }
+    }
+
+    // Handle popup commits.
+    popups.commit(surface);
+    if let Some(popup) = popups.find_popup(surface) {
+        match popup {
+            PopupKind::Xdg(ref xdg) => {
+                if !xdg.is_initial_configure_sent() {
+                    // NOTE: This should never fail as the initial configure is always
+                    // allowed.
+                    xdg.send_configure().expect("initial configure failed");
+                }
+            }
+            PopupKind::InputMethod(ref _input_method) => {}
+        }
+    }
+}
+
+impl Smallvil {
+    fn set_tour_mode(&mut self, surface: &ToplevelSurface, fullscreen: bool) -> bool {
+        let tour = with_states(surface.wl_surface(), |s| {
+            s.data_map
+                .get::<XdgToplevelSurfaceData>()
+                .is_some_and(|data| data.lock().unwrap().app_id.as_deref() == Some("vetrune-tour"))
+        });
+        if !tour {
+            return false;
+        }
+        let window = self
+            .space
+            .elements()
+            .find(|w| w.toplevel() == Some(surface))
+            .cloned();
+        let Some(window) = window else { return false };
+        self.place_tour(&window, fullscreen);
+        true
+    }
+
+    fn place_tour(&mut self, window: &Window, fullscreen: bool) {
+        let (bounds, size, location) = if fullscreen {
+            let size = self.output_size();
+            (size, size, (0, 0))
+        } else {
+            let (width, height) = self.work_area();
+            let size = (self.points(740).min(width), self.points(540).min(height));
+            (
+                (width, height),
+                size,
+                (
+                    (width - size.0) / 2,
+                    self.points(32) + (height - size.1) / 2,
+                ),
+            )
+        };
+        window.toplevel().unwrap().with_pending_state(|state| {
+            state.bounds = Some(bounds.into());
+            state.size = Some(size.into());
+            if fullscreen {
+                state.states.set(xdg_toplevel::State::Fullscreen);
+            } else {
+                state.states.unset(xdg_toplevel::State::Fullscreen);
+            }
+        });
+        self.space.map_element(window.clone(), location, true);
+    }
+
+    fn unconstrain_popup(&self, popup: &PopupSurface) {
+        let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
+            return;
+        };
+        let Some(window) = self
+            .space
+            .elements()
+            .find(|w| w.toplevel().unwrap().wl_surface() == &root)
+        else {
+            return;
+        };
+
+        let Some(window_geo) = self.space.element_geometry(window) else {
+            return;
+        };
+        let output_geo = self.screen_for(window_geo);
+
+        // The target geometry for the positioner should be relative to its parent's geometry, so
+        // we will compute that here.
+        let mut target = output_geo;
+        target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
+        target.loc -= window_geo.loc;
+
+        popup.with_pending_state(|state| {
+            state.geometry = state.positioner.get_unconstrained_geometry(target);
+        });
+    }
+}

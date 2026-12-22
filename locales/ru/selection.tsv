@@ -1,0 +1,35 @@
+Kernel	Ядро
+The current kernel remains installed as a fallback unless you choose another one.	Текущее ядро останется резервным, если выбрать другое.
+Keep current kernel	Оставить текущее ядро
+No kernel package is added.	Пакет ядра добавлен не будет.
+Debian standard kernel	Стандартное ядро Debian
+linux-image-amd64 · recommended for everyday use	linux-image-amd64 · рекомендуется для повседневной работы
+Debian real-time kernel	Ядро Debian реального времени
+linux-image-rt-amd64 · for latency-sensitive workloads	linux-image-rt-amd64 · для задач с малой задержкой
+Fedora standard kernel	Стандартное ядро Fedora
+kernel · recommended for everyday use	kernel · рекомендуется для повседневной работы
+Fedora debug kernel	Отладочное ядро Fedora
+kernel-debug · diagnostics only, not for daily use	kernel-debug · только для диагностики, не для повседневной работы
+The base kernel is kept as a reserve so the system can still boot if the selected kernel has a problem.	Базовое ядро сохраняется как резерв, чтобы система могла загрузиться при проблемах с выбранным ядром.
+Graphics drivers	Графические драйверы
+Automatic mode uses PCI hardware detection. Manual mode lets you correct the selection.	Автоматический режим определяет оборудование через PCI. В ручном режиме выбор можно скорректировать.
+Automatic	Автоматически
+Manual	Вручную
+No graphics controller was detected. Automatic mode adds no GPU package, so offline installation remains possible.	Графический контроллер не найден. В автоматическом режиме пакеты GPU не добавляются, поэтому возможна офлайн-установка.
+Detected PCI graphics hardware:	Обнаруженное графическое оборудование PCI:
+Selected driver packages	Выбранные пакеты драйверов
+None	Нет
+Correct the automatically detected packages:	Скорректируйте автоматически выбранные пакеты:
+The installer uses Mesa and firmware packages from the distribution repositories.	Установщик использует Mesa и пакеты прошивок из репозиториев дистрибутива.
+Additional packages	Дополнительные пакеты
+Choose optional packages from the current Debian or Fedora repository.	Выберите дополнительные пакеты из текущего репозитория Debian или Fedora.
+Search packages	Поиск пакетов
+Loading repository packages…	Загрузка пакетов из репозитория…
+Repository index unavailable; showing safe recommended packages.	Индекс репозитория недоступен; показаны безопасные рекомендуемые пакеты.
+No matching packages	Подходящие пакеты не найдены
+Limit reached	Достигнут лимит
+Selected optional packages	Выбрано дополнительных пакетов
+Selection summary	Сводка выбора
+Packages to install	Пакеты для установки
+The debug kernel is intended for diagnostics, not everyday use.	Отладочное ядро предназначено для диагностики, а не для повседневного использования.
+No kernel or GPU package was selected; this plan remains offline-friendly.	Пакеты ядра и GPU не выбраны; этот план подходит для офлайн-установки.

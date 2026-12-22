@@ -1,0 +1,37 @@
+A file path is required	Укажите путь к файлу
+A file with this name already exists.	Файл с таким именем уже существует.
+Cannot open file	Не удалось открыть файл
+Cannot read existing file	Не удалось прочитать существующий файл
+Cannot resolve file path	Не удалось определить путь к файлу
+Could not save file	Не удалось сохранить файл
+Confirm Replacement	Подтверждение замены
+Discard Changes	Отменить изменения
+Do you want to save them before continuing?	Сохранить изменения перед продолжением?
+File name	Имя файла
+Find	Найти
+Line	Строка
+Column	Столбец
+Modified	Изменён
+Open File	Открыть файл
+Path	Путь
+Redo	Повторить
+Replace it?	Заменить его?
+Replace	Заменить
+Save As	Сохранить как
+Save File As	Сохранить файл как
+Saved	Сохранено
+The file is not valid UTF-8	Файл не является корректным UTF-8
+This file changed on disk.	Этот файл изменился на диске.
+Undo	Отменить
+Unsaved Changes	Несохранённые изменения
+Untitled	Безымянный
+Up	Вверх
+Your changes have not been saved.	Изменения не сохранены.
+New	Создать
+Syntax	Синтаксис
+Plain Text	Обычный текст
+Auto detect	Автоопределение
+Cannot open as UTF-8 text	Не удалось открыть файл как текст UTF-8
+File exceeds 4 MiB	Размер файла превышает 4 МиБ
+Go to line	Перейти к строке
+Jump to line	Перейти

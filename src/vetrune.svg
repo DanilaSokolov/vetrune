@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Vetrune">
+ <defs>
+  <linearGradient id="wake" x1="40" y1="55" x2="144" y2="222" gradientUnits="userSpaceOnUse">
+   <stop stop-color="#53f4cc"/><stop offset=".45" stop-color="#0bbbdf"/><stop offset="1" stop-color="#1055c2"/>
+  </linearGradient>
+  <linearGradient id="wing" x1="208" y1="28" x2="136" y2="230" gradientUnits="userSpaceOnUse">
+   <stop stop-color="#48e6ff"/><stop offset=".45" stop-color="#3289ff"/><stop offset="1" stop-color="#6842ec"/>
+  </linearGradient>
+  <linearGradient id="tip" x1="154" y1="185" x2="246" y2="75" gradientUnits="userSpaceOnUse">
+   <stop stop-color="#8364ff"/><stop offset="1" stop-color="#464eea"/>
+  </linearGradient>
+ </defs>
+ <path fill="url(#wake)" d="M11 52 Q8 46 16 46 H47 Q76 46 91 74 L143 174 L119 229 Q103 226 95 211 Z"/>
+ <path fill="url(#wing)" d="M95 211 L153 76 C167 44 192 31 226 25 Q234 23 231 30 L153 209 Q144 231 124 231 Q103 231 95 211Z"/>
+ <path fill="url(#tip)" d="M173 191 L209 107 Q219 84 247 78 L215 151 Q204 177 173 191Z"/>
+</svg>

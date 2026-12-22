@@ -1,0 +1,436 @@
+//! Linux seat, Wayland output and in-process Vulkan composition on a physical VT.
+mod buffers;
+mod bypass;
+mod cursor;
+pub(crate) mod import;
+mod kms;
+mod outputs;
+pub(crate) use outputs::Screens;
+#[path = "../../../shared/landscape.rs"]
+mod landscape;
+mod vulkan;
+use crate::{export::Exporter, native_input, wire, CalloopData, Draw, Smallvil};
+pub(crate) use buffers::ClientBuffers;
+use smithay::{
+    backend::{
+        egl::{native::EGLSurfacelessDisplay, EGLContext, EGLDevice, EGLDisplay},
+        renderer::{gles::GlesRenderer, ImportDma},
+        session::{libseat::LibSeatSession, Event, Session},
+        udev::{all_gpus, primary_gpu, UdevBackend, UdevEvent},
+    },
+    output::{Mode, Output, PhysicalProperties, Subpixel},
+    reexports::{calloop::EventLoop, rustix::fs::OFlags},
+    utils::Transform,
+    wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
+};
+use std::{
+    cell::RefCell,
+    env,
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+struct SeatFile {
+    fd: Option<OwnedFd>,
+    session: LibSeatSession,
+    /// DRM events are read from one fd shared by all monitor scanouts.  A
+    /// page-flip callback for another CRTC must remain queued for its owner.
+    events: Rc<RefCell<Vec<drm::control::Event>>>,
+}
+impl Drop for SeatFile {
+    fn drop(&mut self) {
+        if let Some(fd) = self.fd.take() {
+            if let Err(e) = self.session.close(fd) {
+                eprintln!("Closing DRM card: {e}");
+            }
+        }
+    }
+}
+#[derive(Clone)]
+struct Card(Rc<SeatFile>);
+impl AsFd for Card {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.fd.as_ref().unwrap().as_fd()
+    }
+}
+impl drm::Device for Card {}
+impl drm::control::Device for Card {}
+
+fn cards(session: &LibSeatSession) -> Result<Vec<PathBuf>> {
+    let mut nodes = all_gpus(session.seat())?;
+    nodes.sort();
+    if let Some(path) = env::var_os("VETRUNE_DRM_DEVICE").filter(|s| !s.is_empty()) {
+        let path = PathBuf::from(path);
+        if !nodes.contains(&path) {
+            return Err(format!(
+                "{} is not a primary DRM device on {}",
+                path.display(),
+                session.seat()
+            )
+            .into());
+        }
+        return Ok(vec![path]);
+    }
+    if let Ok(Some(primary)) = primary_gpu(session.seat()) {
+        nodes.sort_by_key(|p| *p != primary);
+    }
+    Ok(nodes)
+}
+
+fn open(
+    session: &mut LibSeatSession,
+    path: &Path,
+) -> Result<(Card, Vec<kms::Output>, vulkan::Gpu)> {
+    let fd = session.open(path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NONBLOCK)?;
+    let card = Card(Rc::new(SeatFile {
+        fd: Some(fd),
+        session: session.clone(),
+        events: Rc::new(RefCell::new(Vec::new())),
+    }));
+    let outputs = kms::select_all(&card, true)?;
+    if outputs.is_empty() {
+        return Err("no connected monitor".into());
+    }
+    let gpu = vulkan::Gpu::new(&card)?;
+    Ok((card, outputs, gpu))
+}
+
+/// Create the secondary background once, outside the render loop.
+fn background(mode: &kms::Output) -> Option<wire::Layer> {
+    if mode.position == (0, 0) {
+        return None;
+    }
+    let (w, h) = mode.mode.size();
+    let (width, height) = (u32::from(w), u32::from(h));
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for j in 0..height {
+        for i in 0..width {
+            let [r, g, b] = landscape::color(i as f32 / width as f32, j as f32 / height as f32, 0);
+            pixels.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    Some(wire::Layer {
+        id: u64::MAX,
+        revision: 1,
+        width,
+        height,
+        kind: 1,
+        pixels: std::sync::Arc::new(pixels),
+        ..Default::default()
+    })
+}
+fn viewport(
+    frame: &wire::Frame,
+    output: &kms::Output,
+    background: Option<&wire::Layer>,
+) -> wire::Frame {
+    let (ox, oy) = output.position;
+    let (width, height) = output.mode.size();
+    let mut local = frame.clone();
+    local.width = u32::from(width);
+    local.height = u32::from(height);
+    for layer in &mut local.layers {
+        layer.x = layer.x.saturating_sub(ox);
+        layer.y = layer.y.saturating_sub(oy);
+    }
+    if let Some([x, y, w, h]) = local.overlay {
+        local.overlay = Some([x.saturating_sub(ox), y.saturating_sub(oy), w, h]);
+    }
+    if let Some(background) = background {
+        // Only the primary has a live shell. Never mirror its menus or
+        // notifications as an unclickable desktop on the other monitors.
+        local.layers.retain(|l| l.kind != 1);
+        local.overlay = None;
+        local.layers.insert(0, background.clone());
+    }
+    local
+}
+
+// Smithay imports the existing Wayland client buffers into our layer cache.
+// No window system or host relay is involved in this offscreen EGL context.
+fn importer(path: &Path) -> Result<GlesRenderer> {
+    let device = EGLDevice::enumerate()?.find(|d| d.drm_device_path().is_ok_and(|p| p == path));
+    // SAFETY: EGLDisplay retains the selected native display, and the new
+    // context is owned exclusively by the compositor's calloop thread.
+    let display = unsafe {
+        match device {
+            Some(d) => EGLDisplay::new(d),
+            None => EGLDisplay::new(EGLSurfacelessDisplay),
+        }?
+    };
+    let context = EGLContext::new(&display)?;
+    Ok(unsafe { GlesRenderer::new(context) }?)
+}
+
+fn finish_frame(state: &mut Smallvil, waylands: &[Output]) {
+    let time = state.start_time.elapsed();
+    for window in state.space.elements() {
+        if !state.is_visible_window(window) && !state.is_shell_window(window) {
+            continue;
+        }
+        let screen = state
+            .space
+            .element_geometry(window)
+            .map(|g| state.screen_for(g));
+        let out = waylands
+            .iter()
+            .find(|o| state.space.output_geometry(o) == screen)
+            .unwrap_or(&waylands[0]);
+        window.send_frame(out, time, Some(Duration::ZERO), |_, _| Some(out.clone()));
+    }
+    state.force_redraw = false;
+    state.popups.cleanup();
+}
+
+// Drop cursor planes before releasing scanouts or the DRM seat.
+#[derive(Default)]
+struct SeatOutput {
+    cursors: cursor::Cursors,
+    target: Option<Vec<vulkan::Presentation>>,
+}
+
+pub(super) fn init(
+    event_loop: &mut EventLoop<CalloopData>,
+    data: &mut CalloopData,
+) -> Result<Draw> {
+    if env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some() {
+        return Err("Direct output needs an active Linux VT outside a graphical session".into());
+    }
+    let (mut session, notifier) = LibSeatSession::new().map_err(|e| {
+        format!(
+            "Cannot acquire local seat via libseat: {e}. Check logind or seatd and the active VT."
+        )
+    })?;
+    let handle = event_loop.handle();
+    let output = Rc::new(RefCell::new(SeatOutput::default()));
+    let output_events = Rc::downgrade(&output);
+    let input = Rc::new(RefCell::new(None::<smithay::reexports::input::Libinput>));
+    let input_events = input.clone();
+    handle.insert_source(notifier, move |event, _, data| {
+        let mut input = input_events.borrow_mut();
+        match event {
+            Event::PauseSession => {
+                data.state.screens.suspended = true;
+                if let Some(input) = input.as_mut() {
+                    input.suspend();
+                }
+                if let Some(out) = output_events.upgrade() {
+                    *out.borrow_mut() = SeatOutput::default();
+                }
+                native_input::release_keys(&mut data.state);
+                data.state.pending_frame = false;
+            }
+            Event::ActivateSession => {
+                data.state.screens.suspended = false;
+                data.state.screens.rescan(Duration::ZERO);
+                if let Some(input) = input.as_mut() {
+                    if input.resume().is_err() {
+                        eprintln!("Cannot resume libinput");
+                        data.state.stopped = true;
+                    }
+                }
+                data.state.force_redraw = true;
+                data.state.pending_frame = true;
+            }
+        }
+    })?;
+    if !session.is_active() {
+        event_loop.dispatch(Duration::from_secs(3), data)?;
+        if !session.is_active() {
+            return Err("The current VT does not own an active seat".into());
+        }
+    }
+    let monitor = UdevBackend::new(session.seat())?;
+    let mut chosen = None;
+    for path in cards(&session)? {
+        match open(&mut session, &path) {
+            Ok(devices) => {
+                chosen = Some((path, devices));
+                break;
+            }
+            Err(e) => eprintln!("Skipping {}: {e}", path.display()),
+        }
+    }
+    let (path, (card, modes, gpu)) = chosen
+        .ok_or("No connected KMS output with matching hardware Vulkan adapter on this seat")?;
+    let device = smithay::reexports::rustix::fs::fstat(card.as_fd())?.st_rdev;
+    handle.insert_source(monitor, move |event, _, data| {
+        let id = match event {
+            UdevEvent::Changed { device_id }
+            | UdevEvent::Added { device_id, .. }
+            | UdevEvent::Removed { device_id } => device_id,
+        };
+        if id == device {
+            data.state.screens.rescan(Duration::from_millis(120));
+        }
+    })?;
+    let gl = Rc::new(RefCell::new(importer(&path)?));
+    let formats = gl.borrow().dmabuf_formats();
+    if formats.iter().next().is_some() {
+        let mut protocols = DmabufState::new();
+        let device = smithay::reexports::rustix::fs::fstat(card.as_fd())?.st_rdev;
+        let feedback = DmabufFeedbackBuilder::new(device, formats).build()?;
+        protocols.create_global_with_default_feedback::<Smallvil>(&data.display_handle, &feedback);
+        data.state.native_buffers = Some(ClientBuffers {
+            protocols,
+            gl: gl.clone(),
+        });
+    }
+    let mut displays = outputs::Outputs::default();
+    let mut layers = Exporter::default();
+    layers.device = gpu.linear.then(|| gpu.device.clone());
+    *input.borrow_mut() = Some(native_input::init(&handle, session.clone())?);
+    displays.start(
+        &mut data.state,
+        &card,
+        &gpu,
+        &mut output.borrow_mut().target,
+        modes,
+    )?;
+    let mut previous = None;
+    let mut animating = false;
+    let zero_copy = env::var("VETRUNE_ZERO_COPY").as_deref() != Ok("0");
+    let mut scanning = false;
+    Ok(Box::new(move |state| {
+        if !session.is_active() {
+            return Ok(false);
+        }
+        let SeatOutput { cursors, target } = &mut *output.borrow_mut();
+        if let Err(err) = displays.update(state, &card, &gpu, target) {
+            cursors.clear();
+            displays.failed(state, target, err);
+            return Ok(false);
+        }
+        if state.force_redraw {
+            cursors.clear();
+            previous = None;
+            animating = false;
+            scanning = false;
+        }
+        if target.is_none() || displays.modes.is_empty() {
+            return Ok(false);
+        }
+        let modes = &displays.modes;
+        let waylands = &displays.waylands;
+        let wallpapers = &displays.wallpapers;
+        let bounds = state.desktop_rect().size;
+        let size = (bounds.w, bounds.h).into();
+        state.space.refresh();
+        // A locked frame never imports a Wayland layer, reuses a desktop
+        // background, or presents an application's DMA-BUF directly.
+        let eco_glass = state.eco_glass();
+        if let Some(lock) = &mut state.lock {
+            cursors.clear();
+            previous = None;
+            scanning = false;
+            animating = false;
+            let mut retry = false;
+            for (mode, presentation) in modes.iter().zip(target.as_mut().unwrap()) {
+                let (w, h) = mode.mode.size();
+                let local = lock.frame(w.into(), h.into(), eco_glass);
+                match presentation.draw(&gpu, &local, None) {
+                    Ok((more, presented)) => {
+                        retry |= more || !presented;
+                        state.presented += u64::from(presented);
+                    }
+                    Err(e) => {
+                        cursors.clear();
+                        displays.failed(state, target, e);
+                        return Ok(false);
+                    }
+                }
+            }
+            state.force_redraw = false;
+            return Ok(retry);
+        }
+        if state.cursor_hidden {
+            cursors.update(&card, modes, None);
+        }
+        if zero_copy
+            && modes.len() == 1
+            && match target.as_mut().unwrap()[0].try_scanout(state, &mut gl.borrow_mut()) {
+                Ok(direct) => direct,
+                Err(e) => {
+                    cursors.clear();
+                    displays.failed(state, target, e);
+                    return Ok(false);
+                }
+            }
+        {
+            if !scanning {
+                eprintln!("Vetrune zero-copy: fullscreen DMA-BUF -> KMS PRIME");
+            }
+            scanning = true;
+            previous = None;
+            animating = false;
+            state.presented += 1;
+            finish_frame(state, waylands);
+            return Ok(false);
+        }
+        scanning = false;
+        let frame = layers.capture(state, &mut gl.borrow_mut(), size)?;
+        let cursor = state
+            .seat
+            .get_pointer()
+            .map(|p| p.current_location())
+            .filter(|_| !state.cursor_hidden);
+        let position = cursor.map(|p| (p.x.floor() as i32, p.y.floor() as i32));
+        // The first KMS commit establishes the CRTC routing. Only probe the
+        // cursor plane once that commit has completed. Hardware motion is not
+        // part of the software scene, so it needs no Vulkan present.
+        let first = previous.is_none();
+        let cursor = if first || position.is_none() || cursors.update(&card, modes, position) {
+            None
+        } else {
+            cursor
+        };
+        let changed = previous
+            .as_ref()
+            .is_none_or(|(old, pos)| !frame.same_scene(old) || *pos != cursor);
+        let mut ready = !frame.layers.is_empty();
+        if ready && (animating || changed || state.force_redraw) {
+            let frames = target.as_mut().unwrap();
+            animating = false;
+            for ((mode, wallpaper), presentation) in
+                modes.iter().zip(wallpapers).zip(frames.iter_mut())
+            {
+                let local = viewport(&frame, mode, wallpaper.as_ref());
+                let local_cursor = cursor.and_then(|p| {
+                    let (x, y) = mode.position;
+                    let (w, h) = mode.mode.size();
+                    (p.x >= x as f64
+                        && p.y >= y as f64
+                        && p.x < (x + i32::from(w)) as f64
+                        && p.y < (y + i32::from(h)) as f64)
+                        .then_some([p.x as f32 - x as f32, p.y as f32 - y as f32])
+                });
+                presentation.prepare(&gpu, &local, &layers);
+                let (more, presented) = match presentation.draw(&gpu, &local, local_cursor) {
+                    Ok(result) => result,
+                    Err(e) => {
+                        cursors.clear();
+                        displays.failed(state, target, e);
+                        return Ok(false);
+                    }
+                };
+                ready &= presented;
+                animating |= more || !presented;
+                if presented {
+                    state.presented += 1;
+                }
+            }
+        }
+        if first && ready && position.is_some() {
+            // Schedule one software redraw if the device has no usable plane.
+            animating |= !cursors.update(&card, modes, position);
+        }
+        if !first || ready {
+            previous = Some((frame, cursor));
+        }
+        finish_frame(state, waylands);
+        Ok(animating)
+    }))
+}

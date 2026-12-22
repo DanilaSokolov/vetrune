@@ -1,0 +1,586 @@
+use crate::i18n::{self, tr};
+use crate::{glyph, windows};
+use chrono::{Datelike, Local};
+use eframe::egui::*;
+use std::process::Command;
+
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const INK: Color32 = Color32::from_rgb(255, 255, 255);
+const DARK_INK: Color32 = Color32::from_rgb(29, 37, 51);
+
+#[derive(Default)]
+pub struct StatusArea {
+    pub notifications: crate::notifications::Center,
+    controls: crate::controls::Controls,
+    power: crate::power::Indicator,
+}
+
+/// Draw Vetrune's transparent 32px menu bar inside the parent desktop UI.
+pub fn show(
+    ui: &mut Ui,
+    clients: &[crate::windows::WindowInfo],
+    cfg: &mut crate::settings::Config,
+    layout: &str,
+    brand: &crate::distro::Brand,
+    status: &mut StatusArea,
+) {
+    let StatusArea {
+        controls,
+        notifications,
+        power,
+    } = status;
+    let screen = ui.max_rect();
+    let bar = Rect::from_min_size(screen.min, vec2(screen.width(), 32.0));
+    let (battery, profiles) = power.current(ui.ctx());
+    let wide = bar.width() >= 1100.;
+    let extra = if battery.is_none() {
+        0.
+    } else if wide {
+        76.
+    } else {
+        36.
+    };
+    let right_width = (488.0_f32 + extra).min(bar.width() * 0.58);
+    let left_rect = Rect::from_min_size(
+        bar.min,
+        vec2((bar.width() - right_width).max(0.0), bar.height()),
+    );
+    let right_rect = Rect::from_min_size(
+        pos2((bar.right() - right_width).max(bar.left()), bar.top()),
+        vec2(right_width, bar.height()),
+    );
+
+    ui.scope_builder(UiBuilder::new().max_rect(bar), |bar_ui| {
+        bar_ui.painter().rect_filled(bar, 0, crate::theme::inspect(|t| t.menu));
+        bar_ui.scope_builder(UiBuilder::new().max_rect(left_rect), |left| {
+            left.set_clip_rect(left.clip_rect().intersect(left_rect));
+            left.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 9.0;
+                ui.spacing_mut().button_padding.x = 6.;
+                let (logo_rect, logo) = ui.allocate_exact_size(vec2(40.0, 31.0), Sense::click());
+                let size = brand.icon.size_vec2();
+                let r = Rect::from_center_size(logo_rect.center(), size * (21. / size.max_elem()));
+                if brand.name.starts_with("Debian") {
+                    ui.painter().circle_filled(logo_rect.center(), 12.5, Color32::from_white_alpha(240));
+                }
+                ui.painter().image(brand.icon.id(), r, Rect::from_min_max(Pos2::ZERO, pos2(1.,1.)), Color32::WHITE);
+                let logo = logo.on_hover_text(&brand.name);
+                Popup::menu(&logo).frame(popup_frame()).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|menu| {
+                    prepare_popup(menu);
+                    menu.set_min_width(212.);
+                    menu.horizontal(|ui| {
+                        ui.add(Image::new(&brand.icon).max_size(Vec2::splat(38.)).maintain_aspect_ratio(true));
+                        ui.vertical(|ui| {
+                            ui.strong(&brand.name);
+                            ui.small(tr("Vetrune Desktop"));
+                        });
+                    });
+                    menu.separator();
+                    if menu.button(tr("System Settings…")).clicked() {
+                        launch("vetrune-settings");
+                        menu.close();
+                    }
+                    if menu.button(tr("App Store")).clicked() {
+                        launch("vetrune-store");
+                        menu.close();
+                    }
+                    if menu.button(tr("Applications & Search…")).clicked() {
+                        open_search(clients);
+                        menu.close();
+                    }
+                    if windows::wayland() && menu.button(tr("Show / Restore Desktop")).clicked() {
+                        windows::toggle_desktop();
+                        menu.close();
+                    }
+                    menu.separator();
+                    if windows::can_lock() && menu.button(tr("Lock screen    Super+L")).clicked() {
+                        menu.close();
+                        windows::lock();
+                    }
+                    menu.collapsing(tr("End session…"), |ui| {
+                        ui.set_max_width(222.);
+                        ui.label(tr("Save your work first. This closes every window and stops this Linux session."));
+                        if ui.button(RichText::new(tr("End Linux session")).color(Color32::DARK_RED)).clicked() {
+                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                            ui.close();
+                        }
+                    });
+                });
+                ui.add_space(2.0);
+
+                let current = clients.iter().find(|w| w.active).or_else(|| clients.iter().find(|w| !w.minimized));
+                let active = current.map(application_name).unwrap_or_else(|| "Vetrune".to_owned());
+                menu_button(ui, &active, true, |menu| {
+                    if let Some(client) = current {
+                        if menu.button(tr("Activate window")).clicked() {
+                            windows::activate(&client.id);
+                            menu.close();
+                        }
+                        if menu.button(tr("Close window")).clicked() {
+                            windows::close(&client.id);
+                            menu.close();
+                        }
+                        menu.separator();
+                        menu.label(
+                            RichText::new(short_title(client.display_title()))
+                                .small()
+                                .color(Color32::from_gray(115)),
+                        );
+                    } else {
+                        menu.label(
+                            RichText::new(tr("No active application")).color(Color32::from_gray(115)),
+                        );
+                    }
+                });
+
+                menu_button(ui, tr("File"), false, |menu| {
+                    if menu.button(tr("New Files window")).clicked() {
+                        launch("vetrune-files");
+                        menu.close();
+                    }
+                    if menu.button(tr("New text document")).clicked() {
+                        launch("vetrune-editor");
+                        menu.close();
+                    }
+                    if menu.button(tr("New terminal")).clicked() {
+                        launch("vetrune-terminal");
+                        menu.close();
+                    }
+                    menu.separator();
+                    if menu.button(tr("Vetrune Settings")).clicked() {
+                        launch("vetrune-settings");
+                        menu.close();
+                    }
+                });
+
+                menu_button(ui, tr("Edit"), false, |menu| {
+                    if let Some(client) = current {
+                        if menu.button(tr("Copy application name")).clicked() {
+                            menu.ctx().copy_text(application_name(client));
+                            menu.close();
+                        }
+                        if menu.button(tr("Copy window title")).clicked() {
+                            menu.ctx().copy_text(client.title.clone());
+                            menu.close();
+                        }
+                    } else {
+                        menu.label(
+                            RichText::new(tr("No active application")).color(Color32::from_gray(115)),
+                        );
+                    }
+                });
+
+                menu_button(ui, tr("View"), false, |menu| {
+                    if menu
+                        .checkbox(&mut cfg.magnify, tr("Dock magnification"))
+                        .changed()
+                    {
+                        cfg.save();
+                    }
+                    if menu.button(tr("Appearance settings")).clicked() {
+                        launch("vetrune-settings");
+                        menu.close();
+                    }
+                });
+
+                menu_button(ui, tr("Window"), false, |menu| {
+                    if let Some(w) = current {
+                        if windows::wayland() && menu.button(tr("Minimize")).clicked() {
+                            windows::minimize(&w.id);
+                            menu.close();
+                        }
+                        if menu.button(tr("Zoom / Restore")).clicked() {
+                            windows::zoom(&w.id);
+                            menu.close();
+                        }
+                    }
+                    if windows::wayland() && menu.button(tr("Show / Restore Desktop")).clicked() {
+                        windows::toggle_desktop();
+                        menu.close();
+                    }
+                    menu.separator();
+                    if clients.is_empty() {
+                        menu.label(RichText::new(tr("No open windows")).color(Color32::from_gray(115)));
+                    }
+                    for client in clients {
+                        menu.horizontal(|row| {
+                            if row
+                                .button(RichText::new(client.caption()).color(DARK_INK))
+                                .clicked()
+                            {
+                                windows::activate(&client.id);
+                                row.close();
+                            }
+                            if row
+                                .button(RichText::new("×").color(Color32::from_rgb(190, 65, 65)))
+                                .clicked()
+                            {
+                                windows::close(&client.id);
+                                row.close();
+                            }
+                        });
+                    }
+                });
+
+                menu_button(ui, tr("Help"), false, |menu| {
+                    if menu.button(tr("Desktop Tour")).clicked() {
+                        if let Some(w) = clients.iter().find(|w|crate::class_matches(&w.class,"vetrune-tour")) {
+                            crate::windows::activate(&w.id);
+                        } else if let Err(e)=crate::tour::launch(false){eprintln!("{e}");}
+                        menu.close();
+                    }
+                    if menu.button(tr("Open Vetrune Settings")).clicked() {
+                        launch("vetrune-settings");
+                        menu.close();
+                    }
+                    menu.separator();
+                    if windows::wayland() {
+                        menu.label(RichText::new(tr("Keyboard Shortcuts")).strong());
+                        Grid::new("shortcuts").spacing(vec2(24., 7.)).show(menu, |ui| {
+                            for (name, key) in [
+                                (tr("Search"), "Super + Space"), (tr("Files"), "Super + E"),
+                                (tr("Terminal"), "Ctrl + Alt + T"), (tr("English / Russian"), "Ctrl + Space"),
+                                (tr("Next window"), "Alt + Tab"), (tr("Previous window"), "Alt + Shift + Tab"),
+                                (tr("Minimize"), "Super + M"), (tr("Zoom / Restore"), "Super + ↑"),
+                                (tr("Show / Restore Desktop"), "Super + D"), (tr("Close window"), "Alt + F4"),
+                            ] {
+                                ui.label(name);
+                                ui.strong(key);
+                                ui.end_row();
+                            }
+                        });
+                    }
+                });
+            });
+        });
+
+        bar_ui.scope_builder(UiBuilder::new().max_rect(right_rect), |right| {
+            right.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                clock_widget(ui, cfg.clock24, cfg.seconds, clients);
+                notifications.bell(ui, popup_frame());
+                if let Some(supply) = battery {
+                    crate::power::indicator_button(ui, supply, profiles, wide, popup_frame(), prepare_popup);
+                }
+                if !layout.is_empty() {
+                    layout_badge(ui, layout);
+                }
+                search_button(ui, clients);
+                control_button(ui, cfg, profiles);
+                for kind in crate::controls::ALL.into_iter().rev() {
+                    let (r,h)=ui.allocate_exact_size(vec2(25.,28.),Sense::click());
+                    if h.hovered(){ui.painter().rect_filled(r,7,Color32::from_white_alpha(38));}
+                    glyph::draw(ui.painter(),r.center(),19.,kind.icon(),INK);
+                    h.clone().on_hover_text(tr(kind.title()));
+                    let visible=Popup::menu(&h).frame(popup_frame()).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|menu|{
+                        prepare_popup(menu);
+                        menu.set_width(310.);
+                        menu.strong(tr(kind.title()));
+                        menu.separator();
+                        controls.show(menu,kind,true);
+                    }).is_some();
+                    if !visible {controls.hide(kind);}
+                }
+            });
+        });
+    });
+
+    let period = if cfg.seconds { 1000 } else { 60_000 };
+    let elapsed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let until_tick = period - elapsed.as_millis() % period;
+    ui.ctx()
+        .request_repaint_after(Duration::from_millis(until_tick as u64 + 1));
+}
+
+fn menu_button(ui: &mut Ui, label: &str, strong: bool, content: impl FnOnce(&mut Ui)) {
+    let text = if strong {
+        RichText::new(label).strong().size(15.0).color(INK)
+    } else {
+        RichText::new(label).size(14.5).color(INK)
+    };
+    let btn = ui.add(Button::new(text).frame(false).min_size(vec2(10., 28.)));
+    let response = InnerResponse::new((), btn.clone());
+    Popup::menu(&btn).frame(popup_frame()).show(|menu| {
+        prepare_popup(menu);
+        menu.set_min_width(188.);
+        content(menu);
+    });
+    let hover = ui
+        .ctx()
+        .animate_bool(response.response.id, response.response.hovered());
+    if hover > 0.01 {
+        ui.painter().rect_filled(
+            response.response.rect.expand(1.0),
+            6.0,
+            Color32::from_white_alpha((28.0 * hover) as u8),
+        );
+    }
+}
+
+fn popup_frame() -> Frame {
+    Frame::NONE
+        .fill(Color32::from_rgba_unmultiplied(249, 250, 254, 238))
+        .stroke(Stroke::new(1.0_f32, Color32::from_white_alpha(194)))
+        .corner_radius(18.0)
+        .inner_margin(11.0)
+        .shadow(Shadow {
+            offset: [0, 7],
+            blur: 25,
+            spread: 1,
+            color: Color32::from_black_alpha(46),
+        })
+}
+
+fn prepare_popup(ui: &mut Ui) {
+    let visuals = ui.visuals_mut();
+    *visuals = Visuals::light();
+    visuals.override_text_color = Some(DARK_INK);
+    visuals.widgets.inactive.weak_bg_fill = Color32::from_black_alpha(10);
+    visuals.widgets.hovered.weak_bg_fill = crate::theme::selection();
+    visuals.widgets.hovered.bg_stroke = Stroke::NONE;
+    visuals.widgets.active.bg_stroke = Stroke::NONE;
+    for w in [
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.active,
+        &mut visuals.widgets.hovered,
+    ] {
+        w.corner_radius = CornerRadius::same(9);
+    }
+    ui.spacing_mut().item_spacing.y = 6.0;
+    ui.spacing_mut().button_padding = vec2(8.0, 5.0);
+}
+
+fn search_button(ui: &mut Ui, clients: &[windows::WindowInfo]) {
+    let (rect, response) = ui.allocate_exact_size(vec2(34.0, 28.0), Sense::click());
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    if hover > 0.01 {
+        ui.painter()
+            .rect_filled(rect, 6.0, Color32::from_white_alpha((32.0 * hover) as u8));
+    }
+    glyph::draw(
+        ui.painter(),
+        rect.center(),
+        17.0 + hover * 1.2,
+        "search",
+        INK,
+    );
+    if response
+        .on_hover_text(tr("Search apps, windows and files"))
+        .clicked()
+    {
+        open_search(clients);
+    }
+}
+
+fn open_search(clients: &[windows::WindowInfo]) {
+    if let Some(w) = clients
+        .iter()
+        .find(|w| crate::class_matches(&w.class, "vetrune-apps"))
+    {
+        windows::activate(&w.id);
+    } else {
+        if let Ok(mut child) = Command::new("vetrune-apps").arg("--search").spawn() {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+}
+
+fn control_button(
+    ui: &mut Ui,
+    cfg: &mut crate::settings::Config,
+    profiles: &mut crate::power::ProfilePanel,
+) {
+    let (rect, response) = ui.allocate_exact_size(vec2(34.0, 28.0), Sense::click());
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    if hover > 0.01 {
+        ui.painter()
+            .rect_filled(rect, 6.0, Color32::from_white_alpha((32.0 * hover) as u8));
+    }
+    draw_control_icon(ui.painter(), rect.center(), hover);
+    response.clone().on_hover_text(tr("Control Center"));
+
+    Popup::menu(&response).frame(popup_frame()).show(|menu| {
+        prepare_popup(menu);
+        menu.set_min_width(260.0);
+        menu.label(RichText::new(tr("Control Center")).strong().color(DARK_INK));
+        menu.add_space(3.0);
+        i18n::picker(menu);
+        if cfg!(target_os = "linux") {
+            menu.menu_button(tr("power.title"), |ui| {
+                prepare_popup(ui);
+                ui.set_width(265.);
+                profiles.menu(ui);
+            });
+        }
+        menu.separator();
+        if menu
+            .checkbox(&mut cfg.classic, tr("Classic appearance"))
+            .changed()
+        {
+            cfg.save();
+        }
+        if menu
+            .checkbox(&mut cfg.magnify, tr("Dock magnification"))
+            .changed()
+        {
+            cfg.save();
+        }
+        if menu
+            .checkbox(&mut cfg.clock24, tr("24-hour clock"))
+            .changed()
+        {
+            cfg.save();
+        }
+        if menu
+            .checkbox(&mut cfg.seconds, tr("Show seconds"))
+            .changed()
+        {
+            cfg.save();
+        }
+        menu.separator();
+        menu.label(
+            RichText::new(tr("Wallpaper"))
+                .small()
+                .color(Color32::from_gray(115)),
+        );
+        cfg.wallpaper = cfg.wallpaper.min(4);
+        for (index, label) in [
+            (0, tr("Coast")),
+            (1, tr("Dusk")),
+            (2, tr("Lagoon")),
+            (3, tr("Night")),
+        ] {
+            if menu.radio_value(&mut cfg.wallpaper, index, label).changed() {
+                cfg.save();
+            }
+        }
+        menu.separator();
+        if menu.button(tr("Open Vetrune Settings")).clicked() {
+            launch("vetrune-settings");
+            menu.close();
+        }
+    });
+}
+
+fn draw_control_icon(painter: &Painter, center: Pos2, hover: f32) {
+    let stroke = Stroke::new(1.45 + hover * 0.2, INK);
+    for (y, x) in [(-4.0, -3.0), (4.0, 3.0)] {
+        let c = center + vec2(0.0, y);
+        painter.rect_stroke(
+            Rect::from_center_size(c, vec2(18.0, 6.0)),
+            3.0,
+            stroke,
+            StrokeKind::Inside,
+        );
+        painter.circle_filled(c + vec2(x, 0.0), 1.7 + hover * 0.3, INK);
+    }
+}
+
+fn clock_widget(ui: &mut Ui, clock24: bool, seconds: bool, clients: &[windows::WindowInfo]) {
+    let text = clock_text(clock24, seconds);
+    let width = ui
+        .painter()
+        .layout_no_wrap(text.clone(), FontId::proportional(13.5), INK)
+        .size()
+        .x
+        + 26.;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
+    let response = response.on_hover_text(tr("Open calendar"));
+    if response.clicked() {
+        if let Some(win) = clients
+            .iter()
+            .find(|w| crate::class_matches(&w.class, "vetrune-calendar"))
+        {
+            windows::activate(&win.id);
+        } else {
+            launch("vetrune-calendar");
+        }
+    }
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    if hover > 0.01 {
+        ui.painter()
+            .rect_filled(rect, 6.0, Color32::from_white_alpha((22.0 * hover) as u8));
+    }
+    ui.painter().text(
+        rect.left_center() + vec2(5.0, 0.0),
+        Align2::LEFT_CENTER,
+        text,
+        FontId::proportional(13.5),
+        INK,
+    );
+}
+
+fn layout_badge(ui: &mut Ui, layout: &str) {
+    let (rect, response) = ui.allocate_exact_size(vec2(31.0, 28.0), Sense::click());
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    if hover > 0.01 {
+        ui.painter()
+            .rect_filled(rect, 6.0, Color32::from_white_alpha((22.0 * hover) as u8));
+    }
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        layout,
+        FontId::proportional(11.0),
+        INK,
+    );
+    if response.on_hover_text(tr("keyboard.hint")).clicked() {
+        windows::toggle_layout();
+    }
+}
+
+fn clock_text(clock24: bool, seconds: bool) -> String {
+    let now = Local::now();
+    let day = now.day();
+    let time = now.format(match (clock24, seconds) {
+        (true, true) => "%H:%M:%S",
+        (true, false) => "%H:%M",
+        (false, true) => "%I:%M:%S %p",
+        (false, false) => "%I:%M %p",
+    });
+    let week_key = format!("clock.weekday.{}", now.weekday().num_days_from_sunday());
+    let month_key = format!("clock.month.{}", now.month());
+    let weekday = tr(&week_key);
+    let month_name = tr(&month_key);
+    format!("{weekday} {day} {month_name}   {time}")
+}
+
+fn launch(command: &str) {
+    if let Ok(mut child) = Command::new(command).spawn() {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+pub(crate) fn application_name(client: &crate::windows::WindowInfo) -> String {
+    let class = client.class.rsplit('.').next().unwrap_or_default().trim();
+    match class {
+        "vetrune-tour" => return tr("Desktop Tour").into(),
+        "vetrune-install" => return tr("Arch installer").into(),
+        "firefox-esr" | "firefox" | "Firefox" => return "Firefox".into(),
+        "vetrune-store" => return tr("App Store").into(),
+        "vetrune-monitor" => return tr("System Monitor").into(),
+        "vetrune-apps" => return tr("Applications").into(),
+        "vetrune-terminal" => return tr("Terminal").into(),
+        "vetrune-files" => return tr("Files").into(),
+        "vetrune-settings" => return tr("System Settings").into(),
+        "vetrune-editor" => return tr("Text Editor").into(),
+        "vetrune-calendar" => return tr("Calendar").into(),
+        "vetrune-notes" => return tr("Notes").into(),
+        "vetrune-mail" => return tr("Mail").into(),
+        _ => {}
+    }
+    if !class.is_empty() {
+        return class.to_owned();
+    }
+    short_title(client.display_title())
+}
+
+fn short_title(title: &str) -> String {
+    let mut result: String = title.chars().take(30).collect();
+    if title.chars().count() > 30 {
+        result.push('…');
+    }
+    result
+}

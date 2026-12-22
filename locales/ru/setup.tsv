@@ -1,0 +1,47 @@
+Install Vetrune Desktop	Установка Vetrune Desktop
+System check	Проверка системы
+Components	Компоненты
+Review setup	Подтверждение
+Choose a language	Выберите язык
+Add Vetrune to your current Linux system.	Добавьте Vetrune в установленную систему Linux.
+Check system	Проверить систему
+Checking the system and package…	Проверяем систему и пакет…
+System	Система
+Package version	Версия пакета
+Package size	Размер пакета
+Package manager	Менеджер пакетов
+Package verified	Пакет проверен
+Wayland session, compositor and built-in applications	Сеанс Wayland, композитор и встроенные приложения
+Fingerprint support	Поддержка отпечатка пальца
+Install fprintd and the PAM module. Enrol your fingerprint later in Settings.	Установить fprintd и модуль PAM. Добавить отпечаток можно позже в Настройках.
+Some dependencies may need an internet connection.	Для загрузки зависимостей может потребоваться интернет.
+The installer adds a session to your login screen. Your partitions, bootloader and default session stay unchanged.	На экране входа появится новый сеанс. Разделы диска, загрузчик и сеанс по умолчанию останутся без изменений.
+Confirm the installation in the system authentication dialog.	Подтвердите установку в системном окне авторизации.
+Allow installation of the selected components	Разрешаю установку выбранных компонентов
+Installing Vetrune	Установка Vetrune
+Please keep this window open until installation finishes.	Оставьте окно открытым до завершения установки.
+Vetrune is installed	Установка Vetrune завершена
+Save your work and sign out. Choose Vetrune Desktop from the session menu on the login screen.	Сохраните работу и выйдите из сеанса. На экране входа выберите Vetrune Desktop в меню сеансов.
+Setup could not finish	Установку не удалось завершить
+Run this installer as a regular user.	Запустите установщик от обычного пользователя без sudo.
+Unexpected end of installer process	Работа установщика неожиданно прервана
+Retry check	Проверить снова
+Setup log	Журнал установки
+Continue	Продолжить
+Back	Назад
+Close	Закрыть
+Start from the Debian or Fedora Live USB as a regular user.	Загрузитесь с Live USB Debian или Fedora и запустите мастер от обычного пользователя.
+The Live medium is unavailable.	Загрузочный носитель недоступен.
+Install Linux with Vetrune	Установка Linux вместе с Vetrune
+Choose the language, storage and user settings in the installer.	Далее выберите язык и разметку диска. Настройка пользователя зависит от дистрибутива.
+Back up your files. Review the disk and partition changes before confirming installation.	Сохраните резервные копии файлов. Перед подтверждением установки проверьте диск и изменения разделов.
+Open installer	Открыть установщик
+Stay in the Live session	Остаться в Live-среде
+Connect to the internet to download optional packages.	Для загрузки дополнительных пакетов подключитесь к интернету.
+Add the selected packages to the installed system	Добавить выбранные пакеты в установленную систему
+Disk and account	Диск и учётная запись
+Continue with the distribution installer	Продолжить в установщике дистрибутива
+The distribution installer will show progress and the final result.	Ход установки и итоговый результат появятся в окне установщика дистрибутива.
+The installer has closed. Check its final message before restarting.	Окно установщика закрыто. Перед перезагрузкой проверьте итоговое сообщение установщика.
+Invalid package selection	Некорректный список пакетов
+The installer must run in the Live user session.	Запустите мастер в сеансе пользователя Live.

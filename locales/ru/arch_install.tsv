@@ -1,0 +1,153 @@
+Arch installer	Установщик Arch Linux
+Install Arch Linux	Установить Arch Linux
+Vetrune Desktop will be installed on a dedicated disk.	Vetrune Desktop будет установлен на отдельный диск.
+Preview mode: no disk can be changed.	Режим просмотра: диски не изменяются.
+Target disk	Целевой диск
+No suitable disk	Подходящий диск не найден
+No empty disk of at least 32 GiB was found.	Не найден пустой диск объёмом не менее 32 ГиБ.
+Username	Имя пользователя
+Computer name	Имя компьютера
+Locale	Локаль
+Time zone	Часовой пояс
+Password	Пароль
+Repeat erase phrase	Повторите фразу стирания
+I understand that all data on the selected disk will be erased.	Я понимаю, что все данные на выбранном диске будут удалены.
+Refresh disks	Обновить список дисков
+Install	Установить
+Installation complete. Restart the computer and remove the Live USB.	Установка завершена. Перезагрузите компьютер и извлеките Live USB.
+preflight	Подготовка установки
+partition	Разметка диска
+format	Форматирование диска
+packages	Установка пакетов
+configure	Настройка системы
+bootloader	Установка загрузчика
+cleanup	Завершение установки
+Account and regional settings	Учётная запись и региональные настройки
+Choose installation disk	Выбор диска для установки
+Confirm installation	Подтверждение установки
+Create your user account	Создайте учётную запись
+Repeat password	Повторите пароль
+Use at least 12 characters. The password is required to create the first user.	Используйте не менее 12 символов. Пароль нужен для создания первого пользователя.
+Only a disk reported as empty by the live environment can be selected.	Можно выбрать только диск, который Live-система считает пустым.
+Final confirmation	Финальное подтверждение
+Disk	Диск
+Everything on this disk will be erased.	Все данные на этом диске будут удалены.
+Type the phrase exactly to enable installation.	Введите фразу точно, чтобы включить установку.
+Continue	Продолжить
+Back	Назад
+Installer exited with an error.	Установщик завершился с ошибкой.
+Account	Учётная запись
+Confirmation	Подтверждение
+Preview	Просмотр
+Scanning disks	Поиск дисков
+An internet connection and UEFI with Secure Boot disabled are required.	Нужны интернет и загрузка UEFI с отключённым Secure Boot.
+Only empty internal disks of at least 32 GiB are listed.	В списке только пустые внутренние диски от 32 ГиБ.
+GPT layout with a 1 GiB EFI partition and an unencrypted ext4 system partition.	Разметка GPT, загрузочный раздел EFI на 1 ГиБ и системный раздел ext4 без шифрования.
+Installing Arch Linux	Установка Arch Linux
+Keep the computer powered on until installation is complete.	Оставьте компьютер включённым до завершения установки.
+Use 12–128 characters without colons for your password.	В пароле должно быть от 12 до 128 символов без двоеточия.
+Passwords do not match.	Пароли не совпадают.
+Result	Результат
+Installation language	Язык установки
+The system and home partitions will not be encrypted.	Системный и домашний разделы будут без шифрования.
+The next screen simulates installation. No commands will run.	Дальше вы увидите демонстрацию установки. Команды выполняться не будут.
+The progress shown here is simulated.	Демонстрация этапов установки. Диски остаются без изменений.
+Installation incomplete	Установка не завершена
+Show failure example	Показать пример ошибки
+Show success example	Показать успешное завершение
+Check the target disk before trying again. A partial installation may remain.	Проверьте диск перед повторной попыткой. На нём могли остаться частично установленные файлы.
+Start over	Начать заново
+Preview installation	Показать установку
+Erase disk and install	Стереть диск и установить
+Review	Проверить
+Use lowercase Latin letters for both names. Begin each name with a letter.	Используйте строчные латинские буквы. Оба имени должны начинаться с буквы.
+Set root to 0 to use remaining space. Other zero values disable the partition.	Для корня 0 означает всё оставшееся место. Для /home и swap значение 0 отключает раздел.
+Preview disk	Демонстрационный диск
+Invalid time zone.	Неизвестный часовой пояс.
+Invalid user name.	Недопустимое имя пользователя.
+Choose a non-system user name.	Выберите имя, которое не используется системой.
+Cannot sync Arch mirrors. Check your network and system clock.	Не удалось обновить индексы Arch. Проверьте подключение к сети и время.
+Disk changed or is no longer empty. Rescan and check the selected disk.	Диск изменился. Обновите список и проверьте выбранное устройство.
+Target installation failed. See /run/vetrune-install.log on the Live system.	Ошибка установки. Подробности в файле /run/vetrune-install.log в Live-системе.
+Another installation is running.	Уже запущена другая установка.
+Secure Boot must be disabled.	Отключите Secure Boot для установки.
+Boot in 64-bit UEFI mode.	Загрузитесь в 64-разрядном режиме UEFI.
+Choose a Linux kernel	Выбор ядра Linux
+Choose one kernel for the installed system. You can change it later.	Выберите ядро для установленной системы. Позже его можно изменить.
+Standard Arch kernel for everyday use.	Стандартное ядро Arch Linux для повседневной работы.
+Long-term support with fewer major updates.	Длительная поддержка и более редкая смена основных версий.
+Tuned for an interactive desktop.	Оптимизировано для отзывчивости рабочего стола.
+Additional security restrictions may affect compatibility.	Усиленная защита. Возможны ограничения совместимости.
+Real-time scheduling for latency-sensitive work.	Режим реального времени для задач, чувствительных к задержкам.
+Real-time scheduling on a long-term support kernel.	Режим реального времени на ядре с длительной поддержкой.
+Versions shown are from the ISO. Installation uses the current repository versions.	Показаны версии из образа. При установке будут загружены актуальные версии.
+Extra packages	Пакеты
+Additional software	Дополнительные программы
+Vetrune and system components are included. Additional packages are optional.	Vetrune и базовые компоненты уже включены. Дополнительные пакеты можно пропустить.
+Repository list unavailable. You can continue with the base system.	Каталог недоступен. Можно продолжить с базовым набором.
+Search by package name or description	Поиск по названию или описанию пакета
+Popular	Популярные
+All	Все
+Selected	Выбрано
+64 packages selected. Remove one to add another.	Выбрано 64 пакета. Чтобы добавить ещё один, снимите одну отметку.
+No packages to show.	Нет пакетов для отображения.
+Connect to the internet	Подключение к интернету
+Drivers	Драйверы
+Hardware and drivers	Оборудование и драйверы
+Save Wi-Fi connection	Сохранить подключение Wi-Fi
+Cannot transfer this Wi-Fi connection. Reconnect or turn off saving.	Не удалось перенести профиль Wi-Fi. Подключитесь заново или отключите сохранение.
+Invalid driver selection.	Недопустимый выбор драйверов.
+Choose exactly one supported kernel.	Выберите одно поддерживаемое ядро.
+At most 64 additional packages may be selected.	Можно выбрать не более 64 дополнительных пакетов.
+Requested packages have unresolved dependencies or package conflicts.	Не удалось подобрать совместимые пакеты. Проверьте список дополнительных пакетов.
+Additional packages must come only from core or extra.	Дополнительные пакеты должны быть из core или extra.
+Pacman returned incomplete package metadata.	Не удалось найти данные обо всех выбранных пакетах.
+An additional package would install a different kernel.	Один из пакетов требует другое ядро. Измените выбор пакетов или ядра.
+A requested package is missing from the Arch repositories.	Выбранный пакет отсутствует в репозиториях Arch Linux.
+Invalid additional package name.	Недопустимое имя пакета.
+Additional package names must be unique.	Нельзя выбрать один пакет несколько раз.
+Only the selected active network will reconnect after installation.	После установки система будет автоматически подключаться к выбранной сети.
+A wired connection also works. Internet is required to install Arch Linux.	Также подойдёт проводная сеть. Для установки Arch Linux нужен интернет.
+Wi-Fi	Wi-Fi
+Preview mode: no network changes are made.	В режиме предпросмотра сетевые настройки не меняются.
+Active network	Активная сеть
+Ethernet connection detected; Wi-Fi setup can be skipped.	Подключён Ethernet. Настройку Wi-Fi можно пропустить.
+No active Wi-Fi connection.	Нет активного Wi-Fi-подключения.
+Rescan	Повторно сканировать
+Example networks	Примеры сетей
+No networks found. Try rescanning.	Сети не найдены. Попробуйте повторить сканирование.
+This network does not require a password.	Эта сеть не требует пароля.
+Hide password	Скрыть пароль
+Show password	Показать пароль
+Transfer active Wi-Fi profile to the installation	Перенести активный профиль Wi-Fi в установленную систему
+Invalid Wi-Fi password.	Недопустимый пароль Wi-Fi.
+Invalid Wi-Fi network name.	Недопустимое имя сети Wi-Fi.
+Graphics drivers	Графические драйверы
+Choose how Vetrune prepares Mesa Vulkan drivers for this computer.	Выберите способ подготовки драйверов Mesa Vulkan для этого компьютера.
+Detected graphics hardware	Обнаруженное графическое оборудование
+No supported PCI graphics controller was detected.	Поддерживаемый графический PCI-контроллер не обнаружен.
+Automatic mode selects the Mesa Vulkan ICDs for every detected GPU.	Автоматический режим выбирает Mesa Vulkan ICD для каждого обнаруженного графического процессора.
+Manual mode	Ручной режим
+Choose Mesa Vulkan ICDs to install:	Выберите Mesa Vulkan ICD для установки:
+Intel Vulkan ICD (vulkan-intel)	Intel Vulkan ICD (vulkan-intel)
+AMD Vulkan ICD (vulkan-radeon)	AMD Vulkan ICD (vulkan-radeon)
+NVIDIA open driver (vulkan-nouveau)	Открытый драйвер NVIDIA (vulkan-nouveau)
+Intel graphics	Графика Intel
+AMD graphics	Графика AMD
+NVIDIA graphics (nouveau)	Графика NVIDIA (nouveau)
+VirtualBox display adapter	Графический адаптер VirtualBox
+QEMU display adapter	Графический адаптер QEMU
+Other display adapter	Другой графический адаптер
+PCI device	Устройство PCI
+Software Vulkan fallback	Программный резерв Vulkan
+Mesa software rasterizer (vulkan-swrast) is a base package and remains enabled.	Программный растеризатор Mesa (vulkan-swrast) входит в базовые пакеты и остаётся включённым.
+The base packages linux-firmware, mesa and vulkan-swrast are always installed.	Базовые пакеты linux-firmware, mesa и vulkan-swrast устанавливаются всегда.
+No proprietary NVIDIA driver is offered. Nouveau uses the in-kernel driver.	Проприетарный драйвер NVIDIA не предлагается. Nouveau использует драйвер ядра.
+Preview: hardware detection is simulated.	Предпросмотр: обнаружение оборудования смоделировано.
+Hybrid graphics detected: all supported adapters will be kept available.	Обнаружена гибридная графика: все поддерживаемые адаптеры останутся доступными.
+No supported GPU was detected. Automatic mode keeps all three Mesa Vulkan ICDs available.	Поддерживаемый GPU не обнаружен. Автоматический режим оставляет доступными все три Mesa Vulkan ICD.
+No extra graphics package selected; the base Mesa software path remains available.	Для рендеринга будет использоваться процессор.
+
+Install Debian with Vetrune	Установить Debian с Vetrune
+Installing Debian	Установка Debian
+UEFI with Secure Boot disabled is required. Internet is optional.	Нужен режим UEFI с отключённым Secure Boot. Интернет нужен только для дополнительных пакетов.

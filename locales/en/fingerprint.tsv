@@ -1,0 +1,68 @@
+Fingerprint	Fingerprint
+Fingerprint reader	Fingerprint reader
+Swipe sensor	Swipe sensor
+Enrolled fingers	Enrolled fingers
+Add a fingerprint	Add a fingerprint
+Add fingerprint	Add fingerprint
+Place the same finger on the sensor several times	Place the same finger on the sensor several times
+Test fingerprint	Test fingerprint
+Any enrolled finger	Any enrolled finger
+Verify	Verify
+Remove	Remove
+Remove fingerprint	Remove fingerprint
+Cancel	Cancel
+No fingerprint reader found	No fingerprint reader found
+Left thumb	Left thumb
+Left index finger	Left index finger
+Left middle finger	Left middle finger
+Left ring finger	Left ring finger
+Left little finger	Left little finger
+Right thumb	Right thumb
+Right index finger	Right index finger
+Right middle finger	Right middle finger
+Right ring finger	Right ring finger
+Right little finger	Right little finger
+fingerprint_linux_only	Fingerprint sign-in is available on Linux only.
+fp_unavailable	Fingerprint service unavailable. Install fprintd and check the system bus.
+fp_disconnected	Connect a supported fingerprint reader and try again.
+fp_failed	The reader could not complete the operation. Try again.
+fp_busy	Another application is using the reader. Try again later.
+fp_denied	Access denied. Check the polkit agent and your permissions.
+fp_version	Update fprintd to manage fingerprints individually.
+fp_empty	No matching fingerprints are registered. Refresh the list.
+fp_duplicate	This finger is already enrolled. Choose a different finger.
+fp_full	Reader storage is full. Remove an unused fingerprint first.
+fp_mismatch	Fingerprint not recognized. Try again.
+fp_cancelled	Cancelled
+fp_timeout	Scan timed out. Try again.
+fp_touch	Place your finger on the reader
+fp_swipe	Swipe your finger across the reader
+fp_swipe_again	Swipe the same finger again
+fp_again	Lift your finger and touch the reader again
+fp_longer	Swipe across the full length of the reader
+fp_slower	Move your finger more slowly
+fp_center	Center your finger on the reader
+fp_retry	Adjust your finger and try again
+verified	Fingerprint recognized
+enrolled	Fingerprint added
+deleted	Fingerprint removed
+fp_login	Fingerprint sign-in
+fp_enable	Enable for this computer
+fp_disable	Disable for this computer
+fp_info	Applies to all users of this computer with enrolled fingerprints. At sign-in, wait up to 8 seconds to use a password.
+fp_external	The system administrator manages fingerprint sign-in through PAM.
+fp_auth	Waiting for administrator approval…
+fp_unsupported	Cannot change this PAM configuration. Contact your administrator.
+fp_auth_failed	The sign-in setting was not changed. Check administrator authorization.
+fp_on	Enabled in greetd
+fp_off	Disabled in greetd
+fp_polkit	Administrative authentication
+fp_polkit_warning	Enables fingerprint authentication for all polkit prompts on this computer. Only approve actions you initiated.
+fp_polkit_info	Wait up to 8 seconds to enter a password instead. Your sudo settings stay unchanged.
+fp_polkit_external	The system administrator manages polkit authentication through PAM.
+fp_polkit_enable	Enable for polkit
+fp_polkit_disable	Disable for polkit
+fp_polkit_on	Enabled for polkit
+fp_polkit_off	Disabled for polkit
+fp_refresh	Refresh reader
+fp_subtitle	Manage the fingerprints saved for your Linux account.

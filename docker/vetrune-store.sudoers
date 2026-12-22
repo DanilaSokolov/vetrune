@@ -1,0 +1,4 @@
+# Only the exact APT transaction used by the store, with one Debian package.
+# The account is locked until the Docker host owner sets a password.
+Defaults:demo passwd_tries=1
+demo ALL=(root) PASSWD: /usr/bin/apt-get ^-y --no-remove --no-install-recommends -o APT\:\:Status-Fd=1 install -- [a-z0-9][a-z0-9.+-]*[a-z0-9.+]$

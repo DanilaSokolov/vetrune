@@ -1,0 +1,5 @@
+/* Keep the toolkit's standard controls, menus and accessibility states. */
+@import url("resource:///org/gtk/libgtk/theme/Default/Default-light.css");
+@import url("../caption.css");
+windowcontrols button image { color: transparent; }
+windowcontrols button:hover image { color: #20242a; }

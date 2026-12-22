@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+Name[ru]=Календарь
+TryExec=vetrune-calendar
+Exec=vetrune-calendar
+Icon=x-office-calendar
+StartupWMClass=vetrune-calendar
+Terminal=false
+Categories=Office;Calendar;
+NoDisplay=true

@@ -1,0 +1,201 @@
+//! Cursor planes for the legacy KMS path. The compositor invalidates these
+//! buffers on every modeset, hotplug, seat change and lock.
+use super::{kms::Output, Card};
+use drm::{
+    buffer::{Buffer, DrmFourcc},
+    control::{crtc, dumbbuffer::DumbBuffer, Device as ControlDevice},
+    Device, DriverCapability,
+};
+use std::io;
+
+pub(super) const POINTER: [&str; 22] = [
+    "#",
+    "##",
+    "#.#",
+    "#..#",
+    "#...#",
+    "#....#",
+    "#.....#",
+    "#......#",
+    "#.......#",
+    "#........#",
+    "#.........#",
+    "#..........#",
+    "#...........#",
+    "#............#",
+    "#......########",
+    "#...#...#",
+    "#..# #...#",
+    "#.#  #...#",
+    "##    #...#",
+    "#     #...#",
+    "       ###",
+    "",
+];
+
+struct CursorSurface {
+    card: Card,
+    crtc: crtc::Handle,
+    buffer: DumbBuffer,
+    position: Option<(i32, i32)>,
+}
+
+// The rest of this backend uses legacy set_crtc/page_flip. Use the matching
+// cursor ioctls, without taking over the primary plane from Vulkan WSI.
+#[allow(deprecated)]
+impl CursorSurface {
+    fn new(card: &Card, output: &Output) -> io::Result<Self> {
+        // WSI can pick a different route than the one selected by KMS.
+        // Never install a pointer on another display's CRTC.
+        let encoder = card
+            .get_connector(output.connector, false)?
+            .current_encoder()
+            .ok_or_else(|| io::Error::other("no active encoder"))?;
+        if card.get_encoder(encoder)?.crtc() != Some(output.crtc) {
+            return Err(io::Error::other("display route changed"));
+        }
+        // Some drivers accept only the precise padded cursor dimensions.
+        let dimension = |cap| {
+            card.get_driver_capability(cap)
+                .ok()
+                .filter(|n| (1..=1024).contains(n))
+                .unwrap_or(64) as u32
+        };
+        let size = (
+            dimension(DriverCapability::CursorWidth),
+            dimension(DriverCapability::CursorHeight),
+        );
+        let mut surface = Self {
+            card: card.clone(),
+            crtc: output.crtc,
+            buffer: card.create_dumb_buffer(size, DrmFourcc::Argb8888, 32)?,
+            position: None,
+        };
+        let (w, h) = output.mode.size();
+        let scale = crate::display::scale(w.into(), h.into());
+        let width = (16.0 * scale).round().max(1.) as usize;
+        let height = (22.0 * scale).round().max(1.) as usize;
+        let pitch = surface.buffer.pitch() as usize;
+        if width > size.0 as usize || height > size.1 as usize || pitch < 4 * width {
+            return Err(io::Error::other("cursor too large for plane"));
+        }
+        {
+            let mut mapping = card.map_dumb_buffer(&mut surface.buffer)?;
+            if mapping.len() < pitch * height {
+                return Err(io::Error::other("short cursor mapping"));
+            }
+            mapping.fill(0);
+            for y in 0..height {
+                let line = POINTER[y * POINTER.len() / height].as_bytes();
+                for x in 0..width {
+                    let color: u32 = match line.get(x * 16 / width) {
+                        Some(b'#') => 0xffff_ffff,
+                        Some(b'.') => 0xff12_151c,
+                        _ => continue,
+                    };
+                    let offset = y * pitch + 4 * x;
+                    mapping[offset..offset + 4].copy_from_slice(&color.to_le_bytes());
+                }
+            }
+        }
+        Ok(surface)
+    }
+
+    fn place(&mut self, next: Option<(i32, i32)>) -> io::Result<()> {
+        if self.position == next {
+            return Ok(());
+        }
+        if let Some(position) = next {
+            if self.position.is_none() {
+                self.card
+                    .set_cursor2(self.crtc, Some(&self.buffer), (0, 0))?;
+                // A failed move must still hide the newly enabled plane on drop.
+                self.position = next;
+            }
+            self.card.move_cursor(self.crtc, position)?;
+        } else {
+            self.card
+                .set_cursor2(self.crtc, None::<&DumbBuffer>, (0, 0))?;
+        }
+        self.position = next;
+        Ok(())
+    }
+}
+
+impl Drop for CursorSurface {
+    fn drop(&mut self) {
+        let _ = self.place(None);
+        let _ = self.card.destroy_dumb_buffer(self.buffer);
+    }
+}
+
+pub(super) struct Cursors {
+    enabled: bool,
+    failed: bool,
+    surfaces: Vec<CursorSurface>,
+}
+
+impl Default for Cursors {
+    fn default() -> Self {
+        Self {
+            enabled: std::env::var("VETRUNE_HW_CURSOR").as_deref() != Ok("0"),
+            failed: false,
+            surfaces: Vec::new(),
+        }
+    }
+}
+
+impl Cursors {
+    pub(super) fn clear(&mut self) {
+        self.surfaces.clear();
+        self.failed = false;
+    }
+
+    /// False requests a software cursor until the next output reconfiguration.
+    pub(super) fn update(
+        &mut self,
+        card: &Card,
+        modes: &[Output],
+        pos: Option<(i32, i32)>,
+    ) -> bool {
+        if !self.enabled || self.failed {
+            return pos.is_none();
+        }
+        let active = pos.and_then(|(x, y)| {
+            modes.iter().find_map(|output| {
+                let (w, h) = output.mode.size();
+                let (dx, dy) = (x - output.position.0, y - output.position.1);
+                ((0..i32::from(w)).contains(&dx) && (0..i32::from(h)).contains(&dy))
+                    .then_some((output, (dx, dy)))
+            })
+        });
+        match self.place(card, active) {
+            Ok(()) => true,
+            Err(e) => {
+                eprintln!("Vetrune DRM: using software cursor ({e})");
+                self.surfaces.clear();
+                self.failed = true;
+                false
+            }
+        }
+    }
+
+    fn place(&mut self, card: &Card, active: Option<(&Output, (i32, i32))>) -> io::Result<()> {
+        for surface in &mut self.surfaces {
+            if active.is_none_or(|(output, _)| output.crtc != surface.crtc) {
+                surface.place(None)?;
+            }
+        }
+        let Some((output, position)) = active else {
+            return Ok(());
+        };
+        if let Some(surface) = self.surfaces.iter_mut().find(|s| s.crtc == output.crtc) {
+            return surface.place(Some(position));
+        }
+        let mut surface = CursorSurface::new(card, output)?;
+        surface.place(Some(position))?;
+        eprintln!("Vetrune DRM: hardware cursor on {}", output.name);
+        self.surfaces.push(surface);
+        Ok(())
+    }
+}

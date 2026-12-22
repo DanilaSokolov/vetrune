@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "accent": "#8241C5",
+  "surface": "#F9F6FF",
+  "sidebar": "#EDDDFF",
+  "sidebar_opacity": 55,
+  "dock": "#733AB3",
+  "dock_opacity": 21,
+  "menu": "#271347",
+  "menu_opacity": 36,
+  "terminal_bg": "#1D132B",
+  "terminal_fg": "#F4EAFF",
+  "wallpaper": 3,
+  "classic": false,
+  "magnify": true,
+  "mac_icons": true,
+  "local_fonts": true
+}

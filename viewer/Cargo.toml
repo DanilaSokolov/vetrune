@@ -1,0 +1,15 @@
+[package]
+name = "vetrune-viewer"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+
+[dependencies]
+wgpu = { version = "=25.0.2", default-features = false, features = ["wgsl", "metal", "vulkan"] }
+winit = { version = "0.30", default-features = false, features = ["x11", "wayland", "wayland-dlopen", "rwh_06"] }
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = 2
+debug = false

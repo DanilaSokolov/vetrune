@@ -1,0 +1,301 @@
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsString,
+    sync::Arc,
+};
+
+use smithay::{
+    desktop::{PopupManager, Space, Window, WindowSurfaceType},
+    input::{Seat, SeatState},
+    reexports::{
+        calloop::{generic::Generic, EventLoop, Interest, Mode, PostAction},
+        wayland_server::{
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::wl_surface::WlSurface,
+            Display, DisplayHandle,
+        },
+    },
+    utils::{Logical, Point, Rectangle},
+    wayland::{
+        compositor::{CompositorClientState, CompositorState},
+        output::OutputManagerState,
+        selection::data_device::DataDeviceState,
+        shell::xdg::XdgShellState,
+        shm::ShmState,
+        socket::ListeningSocketSource,
+    },
+};
+
+use crate::CalloopData;
+
+pub struct Smallvil {
+    pub(crate) lock: Option<crate::lock::Lock>,
+    pub start_time: std::time::Instant,
+    pub socket_name: OsString,
+    pub display_handle: DisplayHandle,
+
+    pub space: Space<Window>,
+    pub viewer: Option<crate::bridge::Sink>,
+    pub pending_frame: bool,
+    pub cursor_hidden: bool,
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    pub(crate) screens: crate::native::Screens,
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    pub(crate) native_buffers: Option<crate::native::ClientBuffers>,
+    pub stopped: bool,
+    pub presented: u64,
+    pub force_redraw: bool,
+    pub(crate) power_hz: u32,
+
+    // Smithay State
+    pub compositor_state: CompositorState,
+    pub chrome: crate::decoration::Interaction,
+    _decorations: smithay::wayland::shell::xdg::decoration::XdgDecorationState,
+    pub xdg_shell_state: XdgShellState,
+    pub shm_state: ShmState,
+    pub output_manager_state: OutputManagerState,
+    pub dock_tooltip_rows: u16,
+    pub dock_bounds: Option<smithay::utils::Rectangle<i32, Logical>>,
+    pub passive_overlay: bool,
+    pub flat_overlay: bool,
+    pub overlay: Option<smithay::utils::Rectangle<i32, smithay::utils::Physical>>,
+    pub saved: std::collections::HashMap<Window, Point<i32, Logical>>,
+    /// Windows hidden by the desktop toggle, with their original locations.
+    pub hidden: HashMap<Window, Point<i32, Logical>>,
+    /// Bottom-to-top order of windows hidden by the desktop toggle.
+    pub hidden_order: Vec<Window>,
+    /// Windows currently minimized to the off-screen parking location.
+    pub minimized: HashSet<Window>,
+    /// Previous geometry for windows maximized by the compositor.
+    pub maximized: HashMap<Window, Rectangle<i32, Logical>>,
+    /// Previous geometry of a client using xdg fullscreen (independent of maximize).
+    pub fullscreen_restore: HashMap<Window, Rectangle<i32, Logical>>,
+    /// Stable candidate list while Alt is held for Alt+Tab cycling.
+    pub alt_tab_cycle: Vec<Window>,
+    pub alt_tab_index: usize,
+    pub desktop_hidden: bool,
+    /// Physical keycodes whose compositor shortcut press was consumed.
+    pub swallowed: HashSet<u32>,
+    pub shell: Option<WlSurface>,
+    pub dock_surface: Option<WlSurface>,
+    pub seat_state: SeatState<Smallvil>,
+    pub data_device_state: DataDeviceState,
+    pub popups: PopupManager,
+
+    pub seat: Seat<Self>,
+}
+
+impl Smallvil {
+    pub(crate) fn eco_glass(&self) -> bool {
+        self.power_hz == 60
+    }
+
+    pub(crate) fn client(&self, program: &str) -> std::process::Command {
+        let mut command = std::process::Command::new(program);
+        let (w, h) = self.output_size();
+        command
+            .env_remove("DISPLAY")
+            .env("WAYLAND_DISPLAY", &self.socket_name)
+            .env("VETRUNE_RESOLUTION", format!("{w}x{h}"))
+            .env("GDK_BACKEND", "wayland");
+        command
+    }
+    pub fn new(
+        event_loop: &mut EventLoop<CalloopData>,
+        display: Display<Self>,
+        seat_name: &str,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let start_time = std::time::Instant::now();
+
+        let dh = display.handle();
+
+        let compositor_state = CompositorState::new::<Self>(&dh);
+        let xdg_shell_state = XdgShellState::new::<Self>(&dh);
+        let decorations =
+            smithay::wayland::shell::xdg::decoration::XdgDecorationState::new::<Self>(&dh);
+        let shm_state = ShmState::new::<Self>(&dh, vec![]);
+        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
+        let mut seat_state = SeatState::new();
+        let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let popups = PopupManager::default();
+
+        // A seat is a group of keyboards, pointer and touch devices.
+        // A seat typically has a pointer and maintains a keyboard focus and a pointer focus.
+        let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, seat_name);
+
+        // Notify clients that we have a keyboard, for the sake of the example we assume that keyboard is always present.
+        // You may want to track keyboard hot-plug in real compositor.
+        seat.add_keyboard(
+            smithay::input::keyboard::XkbConfig {
+                layout: "us,ru",
+                ..Default::default()
+            },
+            200,
+            25,
+        )
+        .map_err(|e|format!("Cannot initialize the US/RU keyboard map: {e:?}. Install xkb-data or xkeyboard-config."))?;
+
+        // Notify clients that we have a pointer (mouse)
+        // Here we assume that there is always pointer plugged in
+        seat.add_pointer();
+
+        // A space represents a two-dimensional plane. Windows and Outputs can be mapped onto it.
+        //
+        // Windows get a position and stacking order through mapping.
+        // Outputs become views of a part of the Space and can be rendered via Space::render_output.
+        let space = Space::default();
+
+        let socket_name = Self::init_wayland_listener(display, event_loop);
+
+        let mut state = Self {
+            lock: None,
+            dock_tooltip_rows: 0,
+            dock_bounds: None,
+            passive_overlay: false,
+            flat_overlay: false,
+            overlay: None,
+            saved: Default::default(),
+            hidden: Default::default(),
+            hidden_order: Vec::new(),
+            minimized: Default::default(),
+            maximized: Default::default(),
+            fullscreen_restore: Default::default(),
+            alt_tab_cycle: Vec::new(),
+            alt_tab_index: 0,
+            desktop_hidden: false,
+            swallowed: HashSet::new(),
+            shell: None,
+            dock_surface: None,
+            start_time,
+            display_handle: dh,
+
+            space,
+            viewer: None,
+            pending_frame: true,
+            cursor_hidden: false,
+            #[cfg(all(target_os = "linux", feature = "drm"))]
+            screens: Default::default(),
+            #[cfg(all(target_os = "linux", feature = "drm"))]
+            native_buffers: None,
+            stopped: false,
+            presented: 0,
+            force_redraw: true,
+            power_hz: crate::MAX_HZ as u32,
+            socket_name,
+
+            compositor_state,
+            chrome: Default::default(),
+            _decorations: decorations,
+            xdg_shell_state,
+            shm_state,
+            output_manager_state,
+            seat_state,
+            data_device_state,
+            popups,
+            seat,
+        };
+        // Apply the persisted group before main.rs starts the Vetrune shell, so
+        // its first keymap and the first ordinary client see the same layout.
+        state.restore_layout();
+        Ok(state)
+    }
+
+    fn init_wayland_listener(
+        display: Display<Smallvil>,
+        event_loop: &mut EventLoop<CalloopData>,
+    ) -> OsString {
+        // Creates a new listening socket, automatically choosing the next available `wayland` socket name.
+        let listening_socket = ListeningSocketSource::new_auto().unwrap();
+
+        // Get the name of the listening socket.
+        // Clients will connect to this socket.
+        let socket_name = listening_socket.socket_name().to_os_string();
+
+        let loop_handle = event_loop.handle();
+
+        loop_handle
+            .insert_source(listening_socket, move |client_stream, _, state| {
+                // Inside the callback, you should insert the client into the display.
+                //
+                // You may also associate some data with the client when inserting the client.
+                state
+                    .display_handle
+                    .insert_client(client_stream, Arc::new(ClientState::default()))
+                    .unwrap();
+            })
+            .expect("Failed to init the wayland event source.");
+
+        // You also need to add the display itself to the event loop, so that client events will be processed by wayland-server.
+        loop_handle
+            .insert_source(
+                Generic::new(display, Interest::READ, Mode::Level),
+                |_, display, state| {
+                    // Safety: we don't drop the display
+                    unsafe {
+                        display
+                            .get_mut()
+                            .dispatch_clients(&mut state.state)
+                            .unwrap();
+                    }
+                    Ok(PostAction::Continue)
+                },
+            )
+            .unwrap();
+
+        socket_name
+    }
+
+    // A notification banner must not intercept input outside its bounds.
+    pub fn overlay_at(&self, pos: Point<f64, Logical>) -> bool {
+        self.overlay.is_some_and(|rect| {
+            !self.passive_overlay
+                || (pos.x >= rect.loc.x as f64
+                    && pos.x < (rect.loc.x + rect.size.w) as f64
+                    && pos.y >= rect.loc.y as f64
+                    && pos.y < (rect.loc.y + rect.size.h) as f64)
+        })
+    }
+
+    pub(crate) fn dock_hit(&self, pos: Point<f64, Logical>) -> bool {
+        self.dock_bounds.is_some_and(|r| {
+            let x = pos.x as i32 - r.loc.x;
+            let y = pos.y as i32 - r.loc.y;
+            let dx = self.points(48);
+            x >= -dx && x < r.size.w + dx && y >= -self.points(36)
+        })
+    }
+
+    pub fn surface_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if self.overlay_at(pos) {
+            return self.shell.clone().map(|s| (s, (0., 0.).into()));
+        }
+        if self.caption_hit(pos).is_some() {
+            return None;
+        }
+        self.space
+            .element_under(pos)
+            .and_then(|(window, location)| {
+                // A transparent margin accommodates the icon wave and tooltips.
+                // Forward pointer events outside the actual shelf to the desktop.
+                if self.is_dock_window(window) && !self.dock_hit(pos) {
+                    return self.shell.clone().map(|s| (s, (0., 0.).into()));
+                }
+                window
+                    .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                    .map(|(s, p)| (s, (p + location).to_f64()))
+            })
+    }
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}

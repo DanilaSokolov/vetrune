@@ -1,0 +1,21 @@
+services:
+  wayland:
+    build:
+      context: .
+      dockerfile: Dockerfile.wayland
+    ports: ["127.0.0.1:${VETRUNE_PORT:-6082}:6080"]
+    shm_size: 512mb
+    init: true
+    volumes: ["./themes:/usr/share/vetrune/themes:ro", "wayland-home:/home/demo"]
+    environment:
+      - MAC_FONTS=1
+      - VETRUNE_LANGUAGE
+      - VETRUNE_RESOLUTION
+      - VETRUNE_HOST_MODEL
+      - VETRUNE_HOST_CHIP
+      - VETRUNE_HOST_MEMORY
+      - VETRUNE_HOST_CORES
+    tmpfs: ["/usr/local/share/fonts/custom:size=128m,mode=0700,uid=1000,gid=1000"]
+volumes:
+  wayland-home:
+    name: ${VETRUNE_HOME_VOLUME:-${COMPOSE_PROJECT_NAME}_wayland-home}

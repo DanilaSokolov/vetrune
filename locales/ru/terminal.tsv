@@ -1,0 +1,29 @@
+terminal.title	Настройки Терминала
+terminal.session	Сеанс
+terminal.style	Оформление
+terminal.config	Файл конфигурации
+terminal.edit	Открыть в редакторе
+terminal.reset	По умолчанию
+terminal.shell	Командная оболочка
+terminal.history	Строк истории
+terminal.next	Оболочка и размер истории изменятся в новых окнах.
+terminal.follow	При вводе прокручивать до конца
+terminal.scheme	Цветовая схема
+terminal.theme	Как в DE
+terminal.dark	Тёмная
+terminal.light	Светлая
+terminal.custom	Своя
+terminal.background	Фон
+terminal.colors	Цвета
+terminal.text	Текст
+terminal.size	Размер шрифта
+terminal.line	Высота строки
+terminal.padding	Отступы
+terminal.cursor	Курсор
+terminal.bar	Черта
+terminal.block	Блок
+terminal.underline	Линия
+terminal.blink	Мигание
+terminal.unavailable	Выбранная оболочка недоступна. Выберите установленную оболочку.
+terminal.invalid	Не удалось прочитать terminal.json. Исправьте файл в редакторе, чтобы снова сохранять настройки.
+terminal.conflict	Настройки изменились в другом окне. Нажмите «Отмена» и откройте настройки снова.

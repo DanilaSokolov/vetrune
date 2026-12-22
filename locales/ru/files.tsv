@@ -1,0 +1,81 @@
+Back	Назад
+Cancel	Отмена
+Cannot open this file	Не удалось открыть этот файл
+Close	Закрыть
+Columns	Колонки
+Copy	Копировать
+Copy Path	Копировать путь
+Cut	Вырезать
+Default view	Вид по умолчанию
+Desktop	Рабочий стол
+Document	Документ
+Documents	Документы
+Downloads	Загрузки
+Empty Trash	Очистить корзину
+Empty Trash?	Очистить корзину?
+Empty Trash…	Очистить корзину…
+Files	Файлы
+Files Settings	Настройки «Файлов»
+Files Settings…	Настройки «Файлов»…
+FOLDER	ПАПКА
+Folder	Папка
+Forward	Вперёд
+Gallery	Галерея
+Home	Домой
+Icons	Значки
+Items unavailable	Количество элементов недоступно
+Kind	Тип
+List	Список
+Locations	Расположение
+Linux	Linux
+Movies	Фильмы
+Move to Trash	Переместить в корзину
+Music	Музыка
+Name	Имя
+New Folder	Создать папку
+New File	Создать файл
+Create	Создать
+A file or folder with this name already exists.	Файл или папка с таким именем уже существует.
+Enter a single name without /	Укажите имя без символа «/», отличное от «.» и «..».
+New folder	Новая папка
+New Tab	Новая вкладка
+No matches	Ничего не найдено
+No preview available	Предпросмотр недоступен
+Nothing selected	Ничего не выбрано
+Open	Открыть
+Open Desktop in Files	Открыть рабочий стол в «Файлах»
+Open in New Tab	Открыть в новой вкладке
+Paste	Вставить
+Permanently delete	Удалить навсегда
+Pictures	Изображения
+PREVIEW	ПРЕДПРОСМОТР
+Press Escape to close	Нажмите Escape, чтобы закрыть
+Put Back	Вернуть
+Quick Look	Быстрый просмотр
+Refresh	Обновить
+Rename	Переименовать
+Save	Сохранить
+Search	Поиск
+Search this folder	Искать в этой папке
+Settings	Настройки
+Show hidden files	Показывать скрытые файлы
+Show sidebar	Показывать боковую панель
+Sidebar	Боковая панель
+Size	Размер
+Terminal Here	Терминал здесь
+This folder is empty	Эта папка пуста
+This item is not a supported text or image file.	Этот объект не поддерживает предпросмотр текста или изображения.
+Trash is empty	Корзина пуста
+Unable to read this item	Не удалось прочитать этот объект
+Showing the first 256 KiB	Показаны первые 256 КиБ
+… preview truncated …	… предпросмотр сокращён …
+items	элементов
+This cannot be undone.	Это действие нельзя отменить.
+more	ещё
+Favorites	Избранное
+Nothing selected	Ничего не выбрано
+More	Ещё
+items.one	элемент
+items.few	элемента
+items.many	элементов
+items.more	Ещё {count}…

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+Name[ru]=Заметки
+TryExec=vetrune-notes
+Exec=vetrune-notes
+Icon=accessories-text-editor
+StartupWMClass=vetrune-notes
+Terminal=false
+Categories=Utility;TextEditor;
+NoDisplay=true

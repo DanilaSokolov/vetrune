@@ -1,0 +1,93 @@
+Language	Язык
+Vetrune Desktop	Рабочий стол Vetrune
+System Settings…	Системные настройки…
+Applications & Search…	Приложения и поиск…
+Show / Restore Desktop	Показать стол / вернуть окна
+End session…	Завершить сеанс…
+Save your work first. This closes every window and stops this Linux session.	Сохраните изменения. Все окна закроются, сеанс Linux завершится.
+End Linux session	Завершить сеанс Linux
+Activate window	Перейти к окну
+Close window	Закрыть окно
+No active application	Нет активного приложения
+File	Файл
+New Files window	Новое окно «Файлов»
+New text document	Новый текстовый документ
+New terminal	Новый терминал
+Vetrune Settings	Настройки Vetrune
+Edit	Правка
+Copy application name	Скопировать имя приложения
+Copy window title	Скопировать заголовок окна
+View	Вид
+Dock magnification	Увеличение значков Dock
+Appearance settings	Настройки оформления
+Window	Окно
+Minimize	Свернуть
+Zoom / Restore	Развернуть / восстановить
+No open windows	Нет открытых окон
+Help	Справка
+Open Vetrune Settings	Открыть настройки Vetrune
+Keyboard Shortcuts	Сочетания клавиш
+Search	Поиск
+Files	Файлы
+Terminal	Терминал
+Decrease text size	Уменьшить размер текста
+Reset text size	Вернуть исходный размер текста
+Increase text size	Увеличить размер текста
+English / Russian	Смена раскладки
+Next window	Следующее окно
+Previous window	Предыдущее окно
+Search apps, windows and files	Поиск приложений, окон и файлов
+Control Center	Пункт управления
+Classic appearance	Классическое оформление
+24-hour clock	24-часовой формат
+Show seconds	Показывать секунды
+Wallpaper	Обои
+Coast	Побережье
+Dusk	Сумерки
+Lagoon	Лагуна
+Night	Ночь
+Applications	Приложения
+System Settings	Системные настройки
+System Monitor	Системный монитор
+Performance	Производительность
+Settings	Настройки
+Text Editor	Текстовый редактор
+New window	Новое окно
+Trash	Корзина
+Search applications, windows and files	Поиск приложений, окон и файлов
+Open windows	Открытые окна
+No applications available	Нет доступных приложений
+No matches	Ничего не найдено
+File manager	Файловый менеджер
+Preferences	Настройки
+Shell	Оболочка
+Documents	Документы
+Wayland terminal	Терминал Wayland
+Installed application	Установлено
+Unable to start bash	Не удалось запустить Bash
+Unable to open	Не удалось открыть
+language.name	Русский
+keyboard.hint	Английская / Русская  ·  Ctrl + Space
+clock.weekday.0	Вс
+clock.weekday.1	Пн
+clock.weekday.2	Вт
+clock.weekday.3	Ср
+clock.weekday.4	Чт
+clock.weekday.5	Пт
+clock.weekday.6	Сб
+clock.month.1	янв
+clock.month.2	фев
+clock.month.3	мар
+clock.month.4	апр
+clock.month.5	мая
+clock.month.6	июн
+clock.month.7	июл
+clock.month.8	авг
+clock.month.9	сен
+clock.month.10	окт
+clock.month.11	ноя
+clock.month.12	дек
+Day planner	Планы и события
+Quick notes	Быстрые записи
+Open calendar	Открыть календарь
+This app is already open.	Это приложение уже открыто.

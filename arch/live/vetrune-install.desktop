@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Install Arch Linux
+Name[ru]=Установить Arch Linux
+Comment=Install Arch Linux with Vetrune Desktop
+Comment[ru]=Установить Arch Linux с рабочим столом Vetrune
+TryExec=/usr/lib/vetrune/bin/desktop
+Exec=/usr/lib/vetrune/bin/desktop --arch-install
+Icon=system-software-install
+Categories=System;Settings;
+Terminal=false
+StartupWMClass=vetrune-install

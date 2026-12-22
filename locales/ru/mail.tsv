@@ -1,0 +1,47 @@
+Mail	Почта
+Email	Электронная почта
+New mail	Новое письмо
+Sign-in failed. Check your login and app password.	Проверьте логин и пароль приложения.
+TLS connection failed. Check the server and port.	Ошибка TLS. Проверьте сервер и порт.
+This message exceeds 5 MiB.	Размер письма превышает 5 МиБ.
+Inbox changed. Refresh to continue.	Папка изменилась. Обновите список.
+Enter one valid email address.	Введите один корректный адрес почты.
+Delivery unknown. Check before resending.	Статус отправки неизвестен. Проверьте перед повторной отправкой.
+The outgoing server rejected this message.	Сервер исходящей почты отклонил письмо.
+Unexpected mail server response.	Неожиданный ответ почтового сервера.
+Connection failed. Check the server and network.	Нет соединения. Проверьте сервер и сеть.
+Accepted by the outgoing server	Письмо принято сервером отправки
+(No subject)	(Без темы)
+Could not open local mail	Не удалось открыть данные почты
+Connecting…	Подключение…
+Sending…	Отправка…
+Loading message…	Загрузка письма…
+Checking mail…	Проверка почты…
+Stored on this device	Хранится на этом устройстве
+Vetrune Mail	Почта Vetrune
+Use an app password if your provider requires one.	Если ваш почтовый сервис требует пароль приложения, используйте его для входа.
+Your password stays in memory until you disconnect or quit.	Пароль хранится в памяти до отключения ящика или выхода из приложения.
+Open local mail	Открыть локальную почту
+Connect your mailbox	Подключить почтовый ящик
+Email address	Адрес электронной почты
+Mail login	Логин
+Same as email address	Совпадает с адресом почты
+Disconnect	Отключить
+Compose	Написать
+Inbox	Входящие
+Drafts	Черновики
+Sent mail	Отправленные
+Search mail	Поиск по почте
+No recipient	Без получателя
+No messages	Нет писем
+Offline	Без подключения
+Connect to check your inbox	Подключите ящик, чтобы проверить почту
+Select a message or compose a new one	Выберите письмо или напишите новое
+New message	Новое письмо
+Send mail	Отправить
+Recipient address	Адрес получателя
+Subject	Тема
+Message text	Текст письма
+Send this message?	Отправить письмо?
+Delete draft?	Удалить черновик?
+Reply	Ответить

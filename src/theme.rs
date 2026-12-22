@@ -1,0 +1,374 @@
+//! A theme is data. Only fixed asset names are resolved inside a theme directory.
+use crate::settings::Config;
+use eframe::egui::*;
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Theme {
+    pub name: String,
+    pub accent: Color32,
+    pub surface: Option<Color32>,
+    pub sidebar: Color32,
+    pub dock: Color32,
+    pub menu: Color32,
+    pub notification_opacity: u8,
+    pub terminal_bg: Color32,
+    pub terminal_fg: Color32,
+    pub classic: bool,
+    pub magnify: bool,
+    pub wallpaper: usize,
+    pub mac_icons: bool,
+    pub local_fonts: bool,
+    pub dir: Option<PathBuf>,
+    epoch: u64,
+}
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            name: "Vetrune".into(),
+            accent: rgb(0x007aff),
+            surface: None,
+            sidebar: Color32::from_white_alpha(75),
+            dock: Color32::TRANSPARENT,
+            menu: Color32::TRANSPARENT,
+            notification_opacity: 0,
+            terminal_bg: rgb(0x0d131f),
+            terminal_fg: rgb(0xdae2f1),
+            classic: false,
+            magnify: true,
+            wallpaper: 0,
+            mac_icons: true,
+            local_fonts: true,
+            dir: None,
+            epoch: 0,
+        }
+    }
+}
+
+pub fn rgb(n: u32) -> Color32 {
+    Color32::from_rgb((n >> 16) as u8, (n >> 8) as u8, n as u8)
+}
+pub fn parse_color(s: &str) -> Option<Color32> {
+    let hex = s.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(hex, 16).ok().map(rgb)
+}
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name.trim() == name
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " -_".contains(c))
+}
+fn roots() -> Vec<PathBuf> {
+    let mut dirs = vec![
+        std::env::var_os("VETRUNE_THEME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| "/usr/share/vetrune/themes".into()),
+    ];
+    if let Some(data) = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    {
+        dirs.push(data.join("vetrune/themes"));
+    }
+    dirs
+}
+fn read_theme(dir: &Path) -> Option<Theme> {
+    let name = dir.file_name()?.to_str()?;
+    if !valid_name(name) || ["Vetrune", "Classic"].contains(&name) {
+        return None;
+    }
+    let file = dir.join("theme.json");
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() > 65536 {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+    if v["version"].as_u64() != Some(1) {
+        return None;
+    }
+    let color = |k: &str| v[k].as_str().and_then(parse_color);
+    let tint = |k: &str, n: u64| {
+        let c = color(k).unwrap_or(Color32::WHITE);
+        let percent = v[format!("{k}_opacity")].as_u64().unwrap_or(n).min(100);
+        Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), ((percent * 255 + 50) / 100) as u8)
+    };
+    let base = Theme::default();
+    Some(Theme {
+        name: name.into(),
+        dir: Some(dir.to_owned()),
+        accent: color("accent").unwrap_or(base.accent),
+        surface: color("surface"),
+        sidebar: tint("sidebar", 30),
+        dock: tint("dock", 0),
+        menu: tint("menu", 0),
+        notification_opacity: v["notification_opacity"]
+            .as_u64()
+            .map(|n| n.min(100) as u8)
+            .unwrap_or(base.notification_opacity),
+        terminal_bg: color("terminal_bg").unwrap_or(base.terminal_bg),
+        terminal_fg: color("terminal_fg").unwrap_or(base.terminal_fg),
+        classic: v["classic"].as_bool().unwrap_or(false),
+        magnify: v["magnify"].as_bool().unwrap_or(true),
+        wallpaper: v["wallpaper"].as_u64().unwrap_or(0).min(4) as usize,
+        mac_icons: v["mac_icons"].as_bool().unwrap_or(true),
+        local_fonts: v["local_fonts"].as_bool().unwrap_or(true),
+        ..base
+    })
+}
+fn classic_profile() -> Theme {
+    Theme {
+        name: "Classic".into(),
+        classic: true,
+        magnify: false,
+        mac_icons: false,
+        local_fonts: false,
+        accent: rgb(0x526685),
+        menu: Color32::from_black_alpha(92),
+        ..Theme::default()
+    }
+}
+pub fn catalog() -> Vec<Theme> {
+    let mut custom = std::collections::BTreeMap::new();
+    for root in roots() {
+        for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+            if let Some(t) = read_theme(&entry.path()) {
+                custom.insert(t.name.clone(), t);
+            }
+        }
+    }
+    let mut themes = vec![Theme::default(), classic_profile()];
+    themes.extend(custom.into_values());
+    themes
+}
+fn resolve(cfg: &Config) -> Theme {
+    let mut t = match cfg.theme.as_str() {
+        "Classic" => classic_profile(),
+        "Vetrune" => Theme::default(),
+        name if valid_name(name) => roots()
+            .iter()
+            .rev()
+            .find_map(|r| read_theme(&r.join(name)))
+            .unwrap_or_default(),
+        _ => Theme::default(),
+    };
+    if let Some(c) = cfg.accent {
+        t.accent = c;
+    }
+    t.classic = cfg.classic;
+    t.mac_icons = cfg.mac_icons.unwrap_or(t.mac_icons);
+    t.local_fonts = cfg.local_fonts.unwrap_or(t.local_fonts);
+    t.epoch = cfg.theme_epoch;
+    t
+}
+thread_local! { static ACTIVE: RefCell<(Theme,u64)> = RefCell::new((Theme::default(),0)); }
+pub fn inspect<T>(f: impl FnOnce(&Theme) -> T) -> T {
+    ACTIVE.with_borrow(|(t, _)| f(t))
+}
+pub fn accent() -> Color32 {
+    inspect(|t| t.accent)
+}
+pub fn classic() -> bool {
+    inspect(|t| t.classic)
+}
+pub fn selection() -> Color32 {
+    Color32::WHITE.lerp_to_gamma(accent(), 0.15)
+}
+pub fn mac_icons() -> bool {
+    inspect(|t| t.mac_icons)
+}
+pub fn assets() -> Option<PathBuf> {
+    inspect(|t| t.dir.clone())
+}
+pub fn revision() -> u64 {
+    ACTIVE.with_borrow(|(_, n)| *n)
+}
+
+pub fn refresh(ctx: &Context) {
+    let next = resolve(&Config::load());
+    let (changed, fonts) = ACTIVE.with_borrow_mut(|(t, n)| {
+        if *t == next && *n > 0 {
+            return (false, false);
+        }
+        let fonts = t.local_fonts != next.local_fonts || t.dir != next.dir || t.epoch != next.epoch;
+        *t = next;
+        *n = n.wrapping_add(1);
+        (true, fonts)
+    });
+    if changed {
+        if fonts {
+            crate::install_fonts(ctx);
+        }
+        ctx.style_mut(|s| {
+            s.visuals.window_corner_radius = CornerRadius::same(18);
+            s.visuals.menu_corner_radius = CornerRadius::same(14);
+            for w in [
+                &mut s.visuals.widgets.active,
+                &mut s.visuals.widgets.hovered,
+                &mut s.visuals.widgets.inactive,
+            ] {
+                w.corner_radius = CornerRadius::same(9);
+            }
+            s.visuals.selection.bg_fill = selection();
+            s.visuals.hyperlink_color = accent();
+            s.visuals.selection.stroke = Stroke::new(1_f32, accent());
+        });
+        ctx.request_repaint();
+    }
+}
+
+pub fn font(name: &str, system_file: &str) -> Option<Vec<u8>> {
+    let mut candidates = Vec::new();
+    if inspect(|t| t.local_fonts) {
+        if let Some(root) = assets() {
+            candidates.push(root.join("fonts"));
+        }
+        candidates.push(
+            std::env::var_os("VETRUNE_FONT_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| "/usr/local/share/fonts/custom".into()),
+        );
+    }
+    let system = fs::read_to_string(system_file)
+        .ok()
+        .map(|s| PathBuf::from(s.trim()));
+    candidates
+        .into_iter()
+        .map(|dir| dir.join(format!("{name}.ttf")))
+        .chain(system)
+        .find_map(|path| {
+            let meta = path.metadata().ok()?;
+            if !meta.is_file() || meta.len() > 32 * 1024 * 1024 {
+                return None;
+            }
+            let data = fs::read(path).ok()?;
+            ab_glyph::FontRef::try_from_slice(&data).ok()?;
+            Some(data)
+        })
+}
+
+/// Fixed names and decode limits keep malformed optional artwork from replacing
+/// a working built-in icon or wallpaper.
+fn artwork(dir: &Path, name: &str, max: u32) -> Option<image::DynamicImage> {
+    let path = dir.join(name);
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > 32 * 1024 * 1024 {
+        return None;
+    }
+    let mut reader = image::ImageReader::open(path).ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(max);
+    limits.max_image_height = Some(max);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().ok()
+}
+
+pub fn wallpaper() -> Option<Vec<Color32>> {
+    let root = assets()?;
+    let image =
+        artwork(&root, "wallpaper.jpg", 8192).or_else(|| artwork(&root, "wallpaper.png", 8192))?;
+    let (w, h) = crate::display::size();
+    let fitted = image
+        .resize_to_fill(w as u32, h as u32, image::imageops::FilterType::Triangle)
+        .into_rgb8();
+    Some(
+        fitted
+            .pixels()
+            .map(|p| Color32::from_rgb(p[0], p[1], p[2]))
+            .collect(),
+    )
+}
+
+pub fn draw_app(p: &Painter, rect: Rect, key: &str) -> bool {
+    if inspect(|t| t.dir.is_none()) {
+        return false;
+    }
+    let tier = crate::display::icon_tier(rect.width());
+    let id = Id::new(("theme-app", key, tier));
+    let rev = revision();
+    let cached = p
+        .ctx()
+        .data(|data| data.get_temp::<(u64, u32, Option<TextureHandle>)>(id));
+    let texture = if let Some((_, _, handle)) = cached.filter(|(n, t, _)| *n == rev && *t == tier) {
+        handle
+    } else {
+        let texture = load_icon(key, tier).map(|img| {
+            let rgba = if img.width().max(img.height()) > tier {
+                img.resize(tier, tier, image::imageops::FilterType::Lanczos3)
+            } else {
+                img
+            }
+            .into_rgba8();
+            let pixels = ColorImage::from_rgba_unmultiplied(
+                [rgba.width() as usize, rgba.height() as usize],
+                rgba.as_raw(),
+            );
+            p.ctx().load_texture(
+                format!("theme-app-{key}-{tier}"),
+                pixels,
+                TextureOptions::LINEAR,
+            )
+        });
+        p.ctx()
+            .data_mut(|data| data.insert_temp(id, (rev, tier, texture.clone())));
+        texture
+    };
+    if let Some(handle) = texture {
+        let fitted = crate::display::icon_rect(p, rect.center(), rect.width(), handle.size_vec2());
+        p.image(
+            handle.id(),
+            fitted,
+            Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+            Color32::WHITE,
+        );
+        true
+    } else {
+        false
+    }
+}
+
+fn load_icon(key: &str, tier: u32) -> Option<image::DynamicImage> {
+    if key.is_empty()
+        || key.len() > 160
+        || !key
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-+".contains(&c))
+    {
+        return None;
+    }
+    if let Some(root) = assets().filter(|root| root.is_absolute()) {
+        for suffix in ["@3x", "@2x", ""] {
+            let relative = format!("apps/{key}{suffix}.png");
+            if let Some(image) = icon_artwork(&root, &relative, tier) {
+                return Some(image);
+            }
+        }
+    }
+    None
+}
+
+fn icon_artwork(dir: &Path, name: &str, tier: u32) -> Option<image::DynamicImage> {
+    let path = dir.join(name);
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > 32 * 1024 * 1024 {
+        return None;
+    }
+    let decode_limit = tier.saturating_mul(8).clamp(1024, 2048);
+    let mut reader = image::ImageReader::open(path).ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(decode_limit);
+    limits.max_image_height = Some(decode_limit);
+    limits.max_alloc = Some(u64::from(decode_limit) * u64::from(decode_limit) * 16);
+    reader.limits(limits);
+    reader.decode().ok()
+}

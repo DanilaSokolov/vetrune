@@ -1,0 +1,47 @@
+Install Vetrune Desktop	Install Vetrune Desktop
+System check	System check
+Components	Components
+Review setup	Review setup
+Choose a language	Choose a language
+Add Vetrune to your current Linux system.	Add Vetrune to your current Linux system.
+Check system	Check system
+Checking the system and package…	Checking the system and package…
+System	System
+Package version	Package version
+Package size	Package size
+Package manager	Package manager
+Package verified	Package verified
+Wayland session, compositor and built-in applications	Wayland session, compositor and built-in applications
+Fingerprint support	Fingerprint support
+Install fprintd and the PAM module. Enrol your fingerprint later in Settings.	Install fprintd and the PAM module. Enrol your fingerprint later in Settings.
+Some dependencies may need an internet connection.	Some dependencies may need an internet connection.
+The installer adds a session to your login screen. Your partitions, bootloader and default session stay unchanged.	The installer adds a session to your login screen. Your partitions, bootloader and default session stay unchanged.
+Confirm the installation in the system authentication dialog.	Confirm the installation in the system authentication dialog.
+Allow installation of the selected components	Allow installation of the selected components
+Installing Vetrune	Installing Vetrune
+Please keep this window open until installation finishes.	Please keep this window open until installation finishes.
+Vetrune is installed	Vetrune is installed
+Save your work and sign out. Choose Vetrune Desktop from the session menu on the login screen.	Save your work and sign out. Choose Vetrune Desktop from the session menu on the login screen.
+Setup could not finish	Setup could not finish
+Run this installer as a regular user.	Run this installer as a regular user.
+Unexpected end of installer process	Unexpected end of installer process
+Retry check	Retry check
+Setup log	Setup log
+Continue	Continue
+Back	Back
+Close	Close
+Start from the Debian or Fedora Live USB as a regular user.	Start from the Debian or Fedora Live USB as a regular user.
+The Live medium is unavailable.	The Live medium is unavailable.
+Install Linux with Vetrune	Install Linux with Vetrune
+Choose the language, storage and user settings in the installer.	Choose the language, storage and user settings in the installer.
+Back up your files. Review the disk and partition changes before confirming installation.	Back up your files. Review the disk and partition changes before confirming installation.
+Open installer	Open installer
+Stay in the Live session	Stay in the Live session
+Connect to the internet to download optional packages.	Connect to the internet to download optional packages.
+Add the selected packages to the installed system	Add the selected packages to the installed system
+Disk and account	Disk and account
+Continue with the distribution installer	Continue with the distribution installer
+The distribution installer will show progress and the final result.	The distribution installer will show progress and the final result.
+The installer has closed. Check its final message before restarting.	The installer has closed. Check its final message before restarting.
+Invalid package selection	Invalid package selection
+The installer must run in the Live user session.	The installer must run in the Live user session.

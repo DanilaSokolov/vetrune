@@ -1,0 +1,5 @@
+/* Keep the toolkit's standard controls, menus and accessibility states. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");
+@import url("../caption.css");
+.titlebar button.titlebutton:not(.appmenu) image { -gtk-icon-transform: scale(0.001); }
+.titlebar button.titlebutton:not(.appmenu):hover image { -gtk-icon-transform: scale(0.68); }

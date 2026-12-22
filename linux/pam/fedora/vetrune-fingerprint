@@ -1,0 +1,4 @@
+#%PAM-1.0
+auth requisite pam_faillock.so preauth silent
+auth required pam_fprintd.so max-tries=1 timeout=8
+account include system-auth

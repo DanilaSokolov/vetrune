@@ -1,0 +1,54 @@
+/* Restrict the treatment to window chrome. Keep application tool buttons intact. */
+window.csd decoration {
+  border-radius: 18px 18px 12px 12px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+}
+headerbar.titlebar, window.csd > .titlebar, window.csd headerbar {
+  min-height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 17px 17px 0 0;
+  background: linear-gradient(to bottom, #fafcff, #e4eaf2);
+  color: #262a30;
+  box-shadow: inset 0 -1px rgba(0,0,0,0.10);
+}
+headerbar .title, .titlebar .title {font-weight: 600;}
+/* Paint the dots on the image node. Applications often reset every
+   button background in their own CSS, including the window controls. */
+.titlebar button.titlebutton:not(.appmenu), windowcontrols button {
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  min-width: 13px;
+  min-height: 13px;
+  padding: 0;
+  margin: 0 -1px;
+}
+.titlebar button.titlebutton:not(.appmenu) image, windowcontrols button image {
+  min-height: 14px;
+  min-width: 14px;
+  padding: 0;
+  margin: 0;
+  background-color: transparent;
+  background-size: 14px 14px;
+  background-repeat: no-repeat;
+  background-position: center;
+  box-shadow: none;
+}
+.titlebar button.titlebutton.close image, windowcontrols button.close image {
+  background-image: url("close.svg");
+}
+.titlebar button.titlebutton.minimize image, windowcontrols button.minimize image {
+  background-image: url("minimize.svg");
+}
+.titlebar button.titlebutton.maximize image, windowcontrols button.maximize image {
+  background-image: url("maximize.svg");
+}
+.titlebar button.titlebutton:not(.appmenu):backdrop image, windowcontrols button:backdrop image {
+  background-image: url("inactive.svg");
+}
+.titlebar button.titlebutton:hover image, windowcontrols button:hover image {
+  color: #20242a;
+}
+.titlebar button.titlebutton:active, windowcontrols button:active { opacity: 0.72; }

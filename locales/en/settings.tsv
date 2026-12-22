@@ -1,0 +1,123 @@
+Overview	Overview
+Appearance	Appearance
+Dock	Dock
+Wallpapers	Wallpapers
+General	General
+System Information	System Information
+Search settings	Search settings
+Window style	Window style
+Vetrune	Vetrune
+Classic	Classic
+24-hour time	24-hour time
+Show seconds in menu bar	Show seconds in menu bar
+Physical host	Physical host
+Model	Model
+Chip	Chip
+Memory	Memory
+CPU cores	CPU cores
+Linux session	Linux session
+Distribution	Distribution
+Kernel	Kernel
+Architecture	Architecture
+CPU	CPU
+vCPUs	vCPUs
+VM total	VM total
+VM available	VM available
+VM	VM
+cgroup limit	cgroup limit
+cgroup used	cgroup used
+Container filesystem	Container filesystem
+Disk total	Disk total
+Disk free	Disk free
+Used	Used
+Disk	Disk
+Unavailable	Unavailable
+Vetrune Desktop   •   Wayland	Vetrune Desktop   •   Wayland
+Desktop theme	Desktop theme
+Reload themes	Reload themes
+Accent color	Accent color
+Use Mac folder icons when available	Use Mac folder icons when available
+Use theme and local fonts	Use theme and local fonts
+Theme unavailable. Using Vetrune.	Theme unavailable. Using Vetrune.
+Select the theme again to restore its defaults.	Select the theme again to restore its defaults.
+Brightness	Brightness
+Volume	Volume
+Device unavailable	Device unavailable
+Checking…	Checking…
+The container has no access to this device. Use a native Linux session.	The container has no access to this device. Use a native Linux session.
+On	On
+Off	Off
+Mute	Mute
+Networks	Networks
+Devices	Devices
+Scan	Scan
+No devices found. Try scanning.	No devices found. Try scanning.
+Disconnect	Disconnect
+Connect	Connect
+Brightness control is unavailable	Brightness control is unavailable
+Brightness control command failed	Brightness control command failed
+Could not read brightness level	Could not read brightness level
+Audio control is unavailable	Audio control is unavailable
+Audio control command failed	Audio control command failed
+Could not read audio level	Could not read audio level
+Level control command timed out	Level control command timed out
+Level must be between 0 and 100 percent	Level must be between 0 and 100 percent
+Mute is available only for audio	Mute is available only for audio
+Default output	Default output
+Wi-Fi service is unavailable.	Wi-Fi service is unavailable.
+Bluetooth service is unavailable.	Bluetooth service is unavailable.
+Wi-Fi operation timed out.	Wi-Fi operation timed out.
+Bluetooth operation timed out.	Bluetooth operation timed out.
+Wi-Fi command failed.	Wi-Fi command failed.
+Bluetooth command failed.	Bluetooth command failed.
+Invalid radio target.	Invalid radio target.
+No connected Wi-Fi device.	No connected Wi-Fi device.
+No connected Bluetooth adapter.	No connected Bluetooth adapter.
+Bluetooth device is not paired.	Bluetooth device is not paired.
+Radio operations are disabled in a container.	Radio operations are disabled in a container.
+Wi-Fi password joining is unavailable.	Wi-Fi password joining is unavailable.
+Wi-Fi password	Wi-Fi password
+Join network	Join network
+Use saved password	Use saved password
+Saved network	Saved network
+Open network	Open network
+Signal	Signal
+Connected	Connected
+Discovered	Discovered
+Not paired	Not paired
+Paired	Paired
+Displays	Displays
+Desktop resolution	Desktop resolution
+Current resolution	Current resolution
+Save resolution	Save resolution
+Resolution saved	Resolution saved
+Restart the desktop session to apply the resolution. This changes the desktop canvas, not the monitor refresh rate.	Restart the desktop session to apply the resolution. This changes the desktop canvas, not the monitor refresh rate.
+VETRUNE_RESOLUTION overrides saved settings at startup.	VETRUNE_RESOLUTION overrides saved settings at startup.
+Interface scale	Interface scale
+Arrange Displays	Arrange Displays
+Drag displays to arrange them	Drag displays to arrange them
+Main	Main
+Hz	Hz
+sec	sec
+Resolution	Resolution
+Refresh rate	Refresh rate
+Active refresh rate	Current
+Primary display	Primary display
+Main display	Main display
+Set as main display	Set as main display
+Reset arrangement	Reset arrangement
+Apply	Apply
+Keep Changes	Keep Changes
+Revert	Revert
+Reverting in	Reverting in
+Could not apply display changes.	Could not apply display changes.
+Could not save display arrangement.	Could not save display arrangement.
+The display service is busy.	The display service is busy.
+Display changes reverted.	Display changes reverted.
+A display was disconnected.	A display was disconnected.
+Display state changed. Review the new arrangement.	Display state changed. Review the new arrangement.
+Detecting connected displays…	Detecting connected displays…
+display.live	The desktop resizes immediately. The host monitor keeps its resolution.
+display.applied	Resolution applied and saved.
+display.not_saved	Resolution applied but could not be saved
+display.failed	The compositor did not confirm the new resolution.

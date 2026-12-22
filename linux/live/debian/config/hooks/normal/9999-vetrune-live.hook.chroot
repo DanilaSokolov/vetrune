@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+# The native Rust installer is started by the Openbox autostart file.  Keep
+# only the Live-session setup here, because the same binary owns all target
+# changes after the user selects the disk and account.
+if command -v locale-gen >/dev/null 2>&1; then
+    printf '%s\n' 'en_US.UTF-8 UTF-8' 'ru_RU.UTF-8 UTF-8' > /etc/locale.gen
+    locale-gen
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl enable NetworkManager.service >/dev/null 2>&1 || true
+    systemctl enable lightdm.service >/dev/null 2>&1 || true
+    systemctl set-default graphical.target >/dev/null 2>&1 || true
+fi

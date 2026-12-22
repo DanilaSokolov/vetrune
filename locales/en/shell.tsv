@@ -1,0 +1,93 @@
+Language	Language
+Vetrune Desktop	Vetrune Desktop
+System Settings…	System Settings…
+Applications & Search…	Applications & Search…
+Show / Restore Desktop	Show / Restore Desktop
+End session…	End session…
+Save your work first. This closes every window and stops this Linux session.	Save your work first. This closes every window and stops this Linux session.
+End Linux session	End Linux session
+Activate window	Activate window
+Close window	Close window
+No active application	No active application
+File	File
+New Files window	New Files window
+New text document	New text document
+New terminal	New terminal
+Vetrune Settings	Vetrune Settings
+Edit	Edit
+Copy application name	Copy application name
+Copy window title	Copy window title
+View	View
+Dock magnification	Dock magnification
+Appearance settings	Appearance settings
+Window	Window
+Minimize	Minimize
+Zoom / Restore	Zoom / Restore
+No open windows	No open windows
+Help	Help
+Open Vetrune Settings	Open Vetrune Settings
+Keyboard Shortcuts	Keyboard Shortcuts
+Search	Search
+Files	Files
+Terminal	Terminal
+Decrease text size	Decrease text size
+Reset text size	Reset text size
+Increase text size	Increase text size
+English / Russian	English / Russian
+Next window	Next window
+Previous window	Previous window
+Search apps, windows and files	Search apps, windows and files
+Control Center	Control Center
+Classic appearance	Classic appearance
+24-hour clock	24-hour clock
+Show seconds	Show seconds
+Wallpaper	Wallpaper
+Coast	Coast
+Dusk	Dusk
+Lagoon	Lagoon
+Night	Night
+Applications	Applications
+System Settings	System Settings
+System Monitor	System Monitor
+Performance	Performance
+Settings	Settings
+Text Editor	Text Editor
+New window	New window
+Trash	Trash
+Search applications, windows and files	Search applications, windows and files
+Open windows	Open windows
+No applications available	No applications available
+No matches	No matches
+File manager	File manager
+Preferences	Preferences
+Shell	Shell
+Documents	Documents
+Wayland terminal	Wayland terminal
+Installed application	Installed application
+Unable to start bash	Unable to start bash
+Unable to open	Unable to open
+language.name	English
+keyboard.hint	English / Russian  ·  Ctrl + Space
+clock.weekday.0	Sun
+clock.weekday.1	Mon
+clock.weekday.2	Tue
+clock.weekday.3	Wed
+clock.weekday.4	Thu
+clock.weekday.5	Fri
+clock.weekday.6	Sat
+clock.month.1	Jan
+clock.month.2	Feb
+clock.month.3	Mar
+clock.month.4	Apr
+clock.month.5	May
+clock.month.6	Jun
+clock.month.7	Jul
+clock.month.8	Aug
+clock.month.9	Sep
+clock.month.10	Oct
+clock.month.11	Nov
+clock.month.12	Dec
+Day planner	Day planner
+Quick notes	Quick notes
+Open calendar	Open calendar
+This app is already open.	This app is already open.

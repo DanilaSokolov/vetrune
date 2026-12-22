@@ -1,0 +1,35 @@
+Kernel	Kernel
+The current kernel remains installed as a fallback unless you choose another one.	The current kernel remains installed as a fallback unless you choose another one.
+Keep current kernel	Keep current kernel
+No kernel package is added.	No kernel package is added.
+Debian standard kernel	Debian standard kernel
+linux-image-amd64 · recommended for everyday use	linux-image-amd64 · recommended for everyday use
+Debian real-time kernel	Debian real-time kernel
+linux-image-rt-amd64 · for latency-sensitive workloads	linux-image-rt-amd64 · for latency-sensitive workloads
+Fedora standard kernel	Fedora standard kernel
+kernel · recommended for everyday use	kernel · recommended for everyday use
+Fedora debug kernel	Fedora debug kernel
+kernel-debug · diagnostics only, not for daily use	kernel-debug · diagnostics only, not for daily use
+The base kernel is kept as a reserve so the system can still boot if the selected kernel has a problem.	The base kernel is kept as a reserve so the system can still boot if the selected kernel has a problem.
+Graphics drivers	Graphics drivers
+Automatic mode uses PCI hardware detection. Manual mode lets you correct the selection.	Automatic mode uses PCI hardware detection. Manual mode lets you correct the selection.
+Automatic	Automatic
+Manual	Manual
+No graphics controller was detected. Automatic mode adds no GPU package, so offline installation remains possible.	No graphics controller was detected. Automatic mode adds no GPU package, so offline installation remains possible.
+Detected PCI graphics hardware:	Detected PCI graphics hardware:
+Selected driver packages	Selected driver packages
+None	None
+Correct the automatically detected packages:	Correct the automatically detected packages:
+The installer uses Mesa and firmware packages from the distribution repositories.	The installer uses Mesa and firmware packages from the distribution repositories.
+Additional packages	Additional packages
+Choose optional packages from the current Debian or Fedora repository.	Choose optional packages from the current Debian or Fedora repository.
+Search packages	Search packages
+Loading repository packages…	Loading repository packages…
+Repository index unavailable; showing safe recommended packages.	Repository index unavailable; showing safe recommended packages.
+No matching packages	No matching packages
+Limit reached	Limit reached
+Selected optional packages	Selected optional packages
+Selection summary	Selection summary
+Packages to install	Packages to install
+The debug kernel is intended for diagnostics, not everyday use.	The debug kernel is intended for diagnostics, not everyday use.
+No kernel or GPU package was selected; this plan remains offline-friendly.	No kernel or GPU package was selected; this plan remains offline-friendly.

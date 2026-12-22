@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Vetrune Desktop
+Comment=Vetrune Linux desktop session
+Exec=/usr/lib/vetrune/session
+TryExec=/usr/lib/vetrune/session
+Type=Application
+DesktopNames=Vetrune
+Icon=vetrune

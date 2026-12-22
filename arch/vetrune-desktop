@@ -1,0 +1,8 @@
+#!/bin/sh
+# Installed launcher for the Arch package.
+set -eu
+
+VETRUNE_ROOT=/usr/lib/vetrune
+export VETRUNE_BIN_DIR="$VETRUNE_ROOT/bin"
+export VETRUNE_THEME_DIR="$VETRUNE_ROOT/themes"
+exec "$VETRUNE_ROOT/arch/vetrune-arch.sh" "$@"

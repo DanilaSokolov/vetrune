@@ -1,0 +1,34 @@
+#!/bin/sh
+# Installed in the Vetrune tree and reached through the greetd compatibility
+# symlink at /usr/local/lib/vetrune/session. Also works from a staged tree.
+set -eu
+unset GREETD_SOCK VETRUNE_SOCKET DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
+SESSION_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+if [ -x "$SESSION_DIR/bin/vetrune-compositor" ]; then
+    VETRUNE_ROOT=$SESSION_DIR
+else
+    VETRUNE_ROOT=/usr/lib/vetrune
+fi
+export VETRUNE_BIN_DIR="$VETRUNE_ROOT/bin"
+export VETRUNE_THEME_DIR="$VETRUNE_ROOT/themes"
+export XDG_CURRENT_DESKTOP=Vetrune XDG_SESSION_TYPE=wayland
+ulimit -c 0
+export VETRUNE_LOGIN_SESSION=1
+cd "$HOME"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    exec dbus-run-session -- "$VETRUNE_ROOT/session"
+fi
+if [ -d /dev/dri ]; then
+    if "$VETRUNE_ROOT/linux-native.sh" --drm; then
+        exit 0
+    elif [ "$?" = 75 ]; then
+        # A running compositor failed. Return to the display manager.
+        exit 1
+    fi
+fi
+if [ ! -e /dev/dri/renderD128 ]; then
+    export WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
+    export LP_NUM_THREADS=${LP_NUM_THREADS:-2}
+fi
+export VETRUNE_HARDWARE=0 WLR_RENDERER_ALLOW_SOFTWARE=1
+exec "$VETRUNE_ROOT/linux-native.sh" --tty

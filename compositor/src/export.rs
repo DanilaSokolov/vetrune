@@ -1,0 +1,290 @@
+//! Pixel export for the host-side wgpu compositor.
+
+use crate::{wire, Smallvil};
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            element::{AsRenderElements, Element, RenderElement},
+            gles::{GlesError, GlesRenderer, GlesTexture},
+            Bind, ExportMem, Frame, Offscreen, Renderer, Texture,
+        },
+    },
+    desktop::Window,
+    utils::{Buffer as BufferCoord, Physical, Rectangle, Size},
+    wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
+};
+use std::{
+    collections::{hash_map::DefaultHasher, HashMap, HashSet},
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
+
+type Surface =
+    smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<GlesRenderer>;
+
+struct Cached {
+    caption_pixels: Vec<u8>,
+    caption: Option<crate::decoration::Caption>,
+    commits: Vec<(
+        smithay::backend::renderer::element::Id,
+        smithay::backend::renderer::utils::CommitCounter,
+        Rectangle<i32, Physical>,
+    )>,
+    revision: u64,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    kind: u8,
+    pixels: Arc<Vec<u8>>,
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    native: Option<Arc<crate::native::import::Imported>>,
+}
+
+#[derive(Default)]
+pub struct Exporter {
+    cache: HashMap<u64, Cached>,
+    next_revision: u64,
+    dock_target: Option<GlesTexture>,
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    pub(crate) device: Option<wgpu::Device>,
+}
+
+impl Exporter {
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    pub(crate) fn imported(&self, id: u64) -> Option<&Arc<crate::native::import::Imported>> {
+        self.cache.get(&id)?.native.as_ref()
+    }
+    pub fn capture(
+        &mut self,
+        state: &Smallvil,
+        renderer: &mut GlesRenderer,
+        size: Size<i32, Physical>,
+    ) -> Result<wire::Frame, GlesError> {
+        let mut layers = Vec::with_capacity(state.space.elements().len());
+        let mut seen = HashSet::new();
+        for window in state.space.elements() {
+            let id = stable_id(window);
+            seen.insert(id);
+            let Some(location) = state.space.element_location(window) else {
+                continue;
+            };
+            let geometry = window.geometry();
+            let shell = state.is_shell_window(window);
+            let visible = shell || state.is_visible_window(window);
+            let kind = if shell { 1 } else { layer_kind(window) };
+            let entry = self.cache.entry(id).or_insert_with(|| Cached {
+                caption: None,
+                caption_pixels: Vec::new(),
+                commits: Vec::new(),
+                revision: 0,
+                x: location.x,
+                y: location.y,
+                width: geometry.size.w.max(0) as u32,
+                height: geometry.size.h.max(0) as u32,
+                kind,
+                pixels: Arc::new(Vec::new()),
+                #[cfg(all(target_os = "linux", feature = "drm"))]
+                native: None,
+            });
+            if visible && !geometry.size.is_empty() {
+                let caption = if shell { None } else { state.caption(window) };
+                let header = if caption.is_some() {
+                    crate::decoration::HEIGHT
+                } else {
+                    0
+                };
+                let height = geometry.size.h + header;
+                let offset = (-geometry.loc.x, -geometry.loc.y).into();
+                let parts: Vec<Surface> = window.render_elements(renderer, offset, 1.0.into(), 1.0);
+                if parts.is_empty() {
+                    continue;
+                }
+                let commits: Vec<_> = parts
+                    .iter()
+                    .map(|p| (p.id().clone(), p.current_commit(), p.geometry(1.0.into())))
+                    .collect();
+                if entry.commits != commits
+                    || entry.width != geometry.size.w as u32
+                    || entry.height != height as u32
+                    || entry.caption != caption
+                    || entry.revision == 0
+                {
+                    let size = Size::new(geometry.size.w.max(1), geometry.size.h.max(1));
+                    // Retain only the frequently updated strip.
+                    let mut transient = None;
+                    let target = if state.is_dock_window(window) {
+                        &mut self.dock_target
+                    } else {
+                        &mut transient
+                    };
+                    #[cfg(all(target_os = "linux", feature = "drm"))]
+                    let imported = {
+                        entry.native = self.device.as_ref().and_then(|device| {
+                            use smithay::backend::renderer::element::UnderlyingStorage;
+                            let [part] = parts.as_slice() else {
+                                return None;
+                            };
+                            if header != 0
+                                || part.alpha() != 1.0
+                                || part.transform() != smithay::utils::Transform::Normal
+                                || part.geometry(1.0.into()) != Rectangle::from_size(size)
+                                || part.src()
+                                    != Rectangle::from_size((size.w as f64, size.h as f64).into())
+                            {
+                                return None;
+                            }
+                            let UnderlyingStorage::Wayland(buffer) =
+                                part.underlying_storage(renderer)?
+                            else {
+                                return None;
+                            };
+                            crate::native::import::Imported::new(
+                                device,
+                                buffer,
+                                size.w as u32,
+                                size.h as u32,
+                            )
+                            .map(Arc::new)
+                        });
+                        if entry.native.is_some() {
+                            static FIRST: std::sync::Once = std::sync::Once::new();
+                            FIRST.call_once(|| {
+                                eprintln!("Vetrune zero-copy: linear DMA-BUF -> Vulkan storage")
+                            });
+                        }
+                        entry.native.is_some()
+                    };
+                    #[cfg(not(all(target_os = "linux", feature = "drm")))]
+                    let imported = false;
+                    let mut pixels = if imported {
+                        Vec::new()
+                    } else {
+                        render_window(renderer, &parts, size, target)?
+                    };
+                    if entry.caption != caption {
+                        entry.caption_pixels =
+                            caption.as_ref().map(|c| c.pixels()).unwrap_or_default();
+                    }
+                    if !entry.caption_pixels.is_empty() {
+                        let mut framed =
+                            Vec::with_capacity(entry.caption_pixels.len() + pixels.len());
+                        framed.extend_from_slice(&entry.caption_pixels);
+                        framed.append(&mut pixels);
+                        pixels = framed;
+                    }
+                    entry.caption = caption;
+                    self.next_revision = self.next_revision.wrapping_add(1).max(1);
+                    entry.revision = self.next_revision;
+                    entry.pixels = Arc::new(pixels);
+                    entry.commits = commits;
+                }
+                entry.x = location.x;
+                entry.y = location.y - header;
+                entry.width = geometry.size.w.max(0) as u32;
+                entry.height = height as u32;
+                entry.kind = kind;
+            }
+            if entry.revision == 0 {
+                continue;
+            }
+            layers.push(wire::Layer {
+                id,
+                revision: entry.revision,
+                x: entry.x,
+                y: entry.y,
+                width: entry.width,
+                height: entry.height,
+                kind: entry.kind,
+                tooltip_rows: if state.is_dock_window(window) {
+                    state.dock_tooltip_rows
+                } else {
+                    0
+                },
+                hidden: !visible,
+                pixels: entry.pixels.clone(),
+            });
+        }
+        self.cache.retain(|id, _| seen.contains(id));
+        let overlay = state
+            .overlay
+            .map(|r| [r.loc.x, r.loc.y, r.size.w, r.size.h]);
+        Ok(wire::Frame {
+            width: size.w.max(0) as u32,
+            height: size.h.max(0) as u32,
+            overlay,
+            flat_overlay: overlay.is_some() && state.flat_overlay,
+            eco_glass: state.eco_glass(),
+            layers,
+        })
+    }
+}
+
+fn stable_id(window: &Window) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    window.hash(&mut hasher);
+    hasher.finish()
+}
+
+pub(crate) fn layer_kind(window: &Window) -> u8 {
+    let Some(top) = window.toplevel() else {
+        return 0;
+    };
+    with_states(top.wl_surface(), |states| {
+        let Some(data) = states.data_map.get::<XdgToplevelSurfaceData>() else {
+            return 0;
+        };
+        let Ok(attrs) = data.lock() else { return 0 };
+        match attrs.app_id.as_deref().unwrap_or_default() {
+            "vetrune-files" if attrs.title.as_deref() == Some("Trash") => 6,
+            "vetrune-files" => 2,
+            "vetrune-settings" => 3,
+            "vetrune-apps" => 4,
+            "vetrune-terminal" => 5,
+            "vetrune-store" => 7,
+            "vetrune-editor" => 8,
+            "vetrune-calendar" => 9,
+            "vetrune-notes" => 10,
+            "vetrune-mail" => 11,
+            _ => 0,
+        }
+    })
+}
+
+fn render_window(
+    renderer: &mut GlesRenderer,
+    parts: &[Surface],
+    size: Size<i32, Physical>,
+    target: &mut Option<GlesTexture>,
+) -> Result<Vec<u8>, GlesError> {
+    let dimensions = Size::<i32, BufferCoord>::new(size.w, size.h);
+    if target.as_ref().map(Texture::size) != Some(dimensions) {
+        *target = Some(renderer.create_buffer(Fourcc::Abgr8888, dimensions)?);
+    }
+    let mut framebuffer = renderer.bind(target.as_mut().unwrap())?;
+    let mut frame = renderer.render(&mut framebuffer, size, smithay::utils::Transform::Normal)?;
+    frame.clear([0.0, 0.0, 0.0, 0.0].into(), &[Rectangle::from_size(size)])?;
+    for part in parts.iter().rev() {
+        let geometry = part.geometry(1.0.into());
+        let dst = Rectangle::new(geometry.loc, geometry.size);
+        if !dst.size.is_empty() {
+            part.draw(
+                &mut frame,
+                part.src(),
+                dst,
+                &[Rectangle::from_size(dst.size)],
+                &[],
+            )?;
+        }
+    }
+    let _ = frame.finish()?;
+    let mapping = renderer.copy_framebuffer(
+        &framebuffer,
+        Rectangle::<i32, BufferCoord>::from_size((size.w, size.h).into()),
+        Fourcc::Abgr8888,
+    )?;
+    // Smithay maps the top of this offscreen target to the first readback
+    // row for Transform::Normal. A second flip would invert the desktop.
+    Ok(renderer.map_texture(&mapping)?.to_vec())
+}

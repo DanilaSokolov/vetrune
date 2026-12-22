@@ -1,0 +1,748 @@
+//! Small, bounded Linux radio backend for the Settings UI.
+//!
+//! Every operation is an argv-based child process. No shell is involved and
+//! user-controlled IDs are passed as one validated argument. The GUI can call
+//! [`run`] from a worker thread; this module never performs work at import time.
+
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
+
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(8);
+const SCAN_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_OUTPUT_BYTES: usize = 512 * 1024;
+const MAX_ENTRIES: usize = 128;
+const MAX_ID_BYTES: usize = 512;
+
+const WIFI_UNAVAILABLE: &str = "Wi-Fi service is unavailable.";
+const BLUETOOTH_UNAVAILABLE: &str = "Bluetooth service is unavailable.";
+const WIFI_TIMEOUT: &str = "Wi-Fi operation timed out.";
+const BLUETOOTH_TIMEOUT: &str = "Bluetooth operation timed out.";
+const WIFI_FAILED: &str = "Wi-Fi command failed.";
+const BLUETOOTH_FAILED: &str = "Bluetooth command failed.";
+const INVALID_TARGET: &str = "Invalid radio target.";
+const NO_WIFI_DEVICE: &str = "No connected Wi-Fi device.";
+const NO_BLUETOOTH_ADAPTER: &str = "No connected Bluetooth adapter.";
+const BLUETOOTH_NOT_PAIRED: &str = "Bluetooth device is not paired.";
+const CONTAINER_DISABLED: &str = "Radio operations are disabled in a container.";
+const WIFI_PASSWORD_UNAVAILABLE: &str = "Wi-Fi password joining is unavailable.";
+
+#[derive(Clone, Debug, Default)]
+pub struct Radio {
+    pub enabled: bool,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub connected: bool,
+    pub detail: String,
+}
+
+pub enum Action {
+    Refresh,
+    Power(bool),
+    Connect(String),
+    Disconnect(String),
+    Scan,
+    /// Optional password flow. The secret is written to nmcli's stdin and is
+    /// never placed in argv, logs, or an error string.
+    Join(String, Zeroizing<String>),
+}
+
+/// Query or change one radio. Call this function from a worker thread because
+/// every child process has a finite timeout but may still take several seconds.
+pub fn run(bluetooth: bool, action: Action) -> Result<Radio, String> {
+    if in_container() {
+        return Err(CONTAINER_DISABLED.into());
+    }
+    if bluetooth {
+        run_bluetooth(action)
+    } else {
+        run_wifi(action)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum CommandError {
+    Unavailable,
+    Timeout,
+    Failed,
+    OutputTooLarge,
+}
+
+fn command_error(error: CommandError, bluetooth: bool) -> String {
+    match error {
+        CommandError::Unavailable => {
+            if bluetooth {
+                BLUETOOTH_UNAVAILABLE
+            } else {
+                WIFI_UNAVAILABLE
+            }
+        }
+        CommandError::Timeout => {
+            if bluetooth {
+                BLUETOOTH_TIMEOUT
+            } else {
+                WIFI_TIMEOUT
+            }
+        }
+        CommandError::Failed | CommandError::OutputTooLarge => {
+            if bluetooth {
+                BLUETOOTH_FAILED
+            } else {
+                WIFI_FAILED
+            }
+        }
+    }
+    .to_owned()
+}
+
+struct CommandOutput {
+    stdout: Vec<u8>,
+}
+
+fn execute(
+    program: &str,
+    args: &[String],
+    stdin: Option<&[u8]>,
+    timeout: Duration,
+) -> Result<CommandOutput, CommandError> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .env("LC_ALL", "C")
+        .env("LANG", "C")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if stdin.is_some() {
+        command.stdin(Stdio::piped());
+    } else {
+        command.stdin(Stdio::null());
+    }
+
+    let mut child = command.spawn().map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            CommandError::Unavailable
+        } else {
+            CommandError::Failed
+        }
+    })?;
+    if let Some(input) = stdin {
+        if let Some(mut pipe) = child.stdin.take() {
+            if pipe.write_all(input).is_err() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(CommandError::Failed);
+            }
+        }
+    }
+
+    let stdout = child.stdout.take().ok_or(CommandError::Failed)?;
+    let reader = thread::spawn(move || read_limited(stdout));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(CommandError::Timeout);
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(CommandError::Failed);
+            }
+        }
+    };
+    let stdout = reader
+        .join()
+        .map_err(|_| CommandError::Failed)?
+        .map_err(|_| CommandError::OutputTooLarge)?;
+    if !status.success() {
+        return Err(CommandError::Failed);
+    }
+    Ok(CommandOutput { stdout })
+}
+
+fn read_limited(mut reader: impl Read) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let count = reader.read(&mut chunk)?;
+        if count == 0 {
+            return Ok(bytes);
+        }
+        if bytes.len().saturating_add(count) > MAX_OUTPUT_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "output too large",
+            ));
+        }
+        bytes.extend_from_slice(&chunk[..count]);
+    }
+}
+
+fn output_text(output: CommandOutput) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn args(values: &[&str]) -> Vec<String> {
+    values.iter().map(|value| (*value).to_owned()).collect()
+}
+
+fn refresh_result(bluetooth: bool, result: Result<Radio, CommandError>) -> Result<Radio, String> {
+    match result {
+        Ok(radio) => Ok(radio),
+        Err(CommandError::Unavailable | CommandError::Failed) => {
+            Err(command_error(CommandError::Unavailable, bluetooth))
+        }
+        Err(error) => Err(command_error(error, bluetooth)),
+    }
+}
+
+fn run_wifi(action: Action) -> Result<Radio, String> {
+    match action {
+        Action::Refresh => refresh_result(false, wifi_snapshot()),
+        Action::Power(on) => {
+            let mut command = args(&["radio", "wifi"]);
+            command.push(if on { "on" } else { "off" }.to_owned());
+            execute("nmcli", &command, None, COMMAND_TIMEOUT)
+                .map_err(|error| command_error(error, false))?;
+            wifi_snapshot().map_err(|error| command_error(error, false))
+        }
+        Action::Connect(id) => {
+            let command = if let Some(uuid) = id.strip_prefix("profile:") {
+                if uuid.len() != 36 || !uuid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+                    return Err(INVALID_TARGET.into());
+                }
+                args(&["connection", "up", "uuid", uuid])
+            } else {
+                args(&["device", "wifi", "connect", &target_from_id(&id)?])
+            };
+            execute("nmcli", &command, None, COMMAND_TIMEOUT)
+                .map_err(|error| command_error(error, false))?;
+            wifi_snapshot().map_err(|error| command_error(error, false))
+        }
+        Action::Disconnect(id) => {
+            wifi_disconnect(&id)?;
+            wifi_snapshot().map_err(|error| command_error(error, false))
+        }
+        Action::Scan => {
+            execute(
+                "nmcli",
+                &args(&["device", "wifi", "rescan"]),
+                None,
+                COMMAND_TIMEOUT,
+            )
+            .map_err(|error| command_error(error, false))?;
+            wifi_snapshot().map_err(|error| command_error(error, false))
+        }
+        Action::Join(id, password) => {
+            if password.is_empty() || password.len() > 256 || password.chars().any(char::is_control)
+            {
+                return Err(WIFI_PASSWORD_UNAVAILABLE.to_owned());
+            }
+            let target = target_from_id(&id)?;
+            let mut input = Zeroizing::new(Vec::with_capacity(password.len() + 1));
+            input.extend_from_slice(password.as_bytes());
+            input.push(b'\n');
+            execute(
+                "nmcli",
+                &args(&["--ask", "device", "wifi", "connect", &target]),
+                Some(input.as_slice()),
+                COMMAND_TIMEOUT,
+            )
+            .map_err(|error| command_error(error, false))?;
+            wifi_snapshot().map_err(|error| command_error(error, false))
+        }
+    }
+}
+
+fn wifi_snapshot() -> Result<Radio, CommandError> {
+    let radio = output_text(execute(
+        "nmcli",
+        &args(&["-t", "--escape", "yes", "-f", "WIFI", "radio"]),
+        None,
+        COMMAND_TIMEOUT,
+    )?);
+    let enabled = radio
+        .lines()
+        .map(str::trim)
+        .find_map(|line| match line {
+            "enabled" => Some(true),
+            "disabled" => Some(false),
+            _ => None,
+        })
+        .ok_or(CommandError::Failed)?;
+    if !enabled {
+        return Ok(Radio {
+            enabled: false,
+            entries: saved_wifi_profiles().unwrap_or_default(),
+        });
+    }
+
+    let mut entries = Vec::new();
+    if let Ok(output) = execute(
+        "nmcli",
+        &args(&[
+            "-t",
+            "--escape",
+            "yes",
+            "-f",
+            "IN-USE,SSID,SIGNAL,SECURITY,BSSID",
+            "device",
+            "wifi",
+            "list",
+            "--rescan",
+            "no",
+        ]),
+        None,
+        COMMAND_TIMEOUT,
+    ) {
+        parse_wifi_networks(&output_text(output), &mut entries);
+    }
+    if let Ok(saved) = saved_wifi_profiles() {
+        for entry in saved {
+            if let Some(visible) = entries.iter_mut().find(|e| e.name == entry.name) {
+                if !visible.connected {
+                    visible.id = entry.id;
+                    visible.detail = "Saved network".into();
+                }
+            } else {
+                merge_entry(&mut entries, entry);
+            }
+        }
+    }
+    entries.truncate(MAX_ENTRIES);
+    Ok(Radio { enabled, entries })
+}
+
+fn saved_wifi_profiles() -> Result<Vec<Entry>, CommandError> {
+    let output = output_text(execute(
+        "nmcli",
+        &args(&[
+            "-t",
+            "--escape",
+            "yes",
+            "-f",
+            "NAME,TYPE,UUID",
+            "connection",
+            "show",
+        ]),
+        None,
+        COMMAND_TIMEOUT,
+    )?);
+    let mut entries = Vec::new();
+    for fields in output.lines().map(parse_nmcli_fields) {
+        if fields.len() < 3
+            || !matches!(fields[1].as_str(), "802-11-wireless" | "wifi")
+            || fields[0].is_empty()
+        {
+            continue;
+        }
+        merge_entry(
+            &mut entries,
+            Entry {
+                id: format!("profile:{}", fields[2]),
+                name: fields[0].clone(),
+                connected: false,
+                detail: "Saved network".to_owned(),
+            },
+        );
+    }
+    Ok(entries)
+}
+
+fn parse_wifi_networks(text: &str, entries: &mut Vec<Entry>) {
+    for fields in text.lines().map(parse_nmcli_fields) {
+        if fields.len() < 5 {
+            continue;
+        }
+        let in_use = fields[0].trim() == "*";
+        let ssid = fields[1].trim();
+        let bssid = fields[4].trim();
+        if ssid.is_empty() && !is_mac(bssid) {
+            continue;
+        }
+        let name = if ssid.is_empty() { bssid } else { ssid };
+        let id = if is_mac(bssid) {
+            bssid.to_owned()
+        } else {
+            encode_ssid(name)
+        };
+        let signal = fields[2].trim();
+        let security = fields[3].trim();
+        let detail = if security.is_empty() || security == "--" {
+            format!("Signal {signal}% · Open network")
+        } else {
+            format!("Signal {signal}% · {security}")
+        };
+        merge_entry(
+            entries,
+            Entry {
+                id,
+                name: name.to_owned(),
+                connected: in_use,
+                detail,
+            },
+        );
+    }
+}
+
+fn wifi_disconnect(id: &str) -> Result<(), String> {
+    let target = target_from_id(id)?;
+    let output = execute(
+        "nmcli",
+        &args(&[
+            "-t",
+            "--escape",
+            "yes",
+            "-f",
+            "IN-USE,SSID,BSSID,DEVICE",
+            "device",
+            "wifi",
+            "list",
+            "--rescan",
+            "no",
+        ]),
+        None,
+        COMMAND_TIMEOUT,
+    )
+    .map_err(|error| command_error(error, false))?;
+    for fields in output_text(output).lines().map(parse_nmcli_fields) {
+        if fields.len() < 4 || fields[0].trim() != "*" {
+            continue;
+        }
+        let same =
+            fields[2].trim() == target || fields[1].trim() == target || id == fields[2].trim();
+        if !same {
+            continue;
+        }
+        let device = fields[3].trim();
+        if !device.is_empty() && device != "--" && !device.starts_with('-') {
+            execute(
+                "nmcli",
+                &args(&["device", "disconnect", device]),
+                None,
+                COMMAND_TIMEOUT,
+            )
+            .map_err(|error| command_error(error, false))?;
+            return Ok(());
+        }
+    }
+    Err(NO_WIFI_DEVICE.to_owned())
+}
+
+fn run_bluetooth(action: Action) -> Result<Radio, String> {
+    match action {
+        Action::Refresh => refresh_result(true, bluetooth_snapshot()),
+        Action::Power(on) => {
+            execute(
+                "bluetoothctl",
+                &args(&["power", if on { "on" } else { "off" }]),
+                None,
+                COMMAND_TIMEOUT,
+            )
+            .map_err(|error| command_error(error, true))?;
+            bluetooth_snapshot().map_err(|error| command_error(error, true))
+        }
+        Action::Connect(id) => {
+            if !is_mac(&id) {
+                return Err(INVALID_TARGET.to_owned());
+            }
+            if !bluetooth_is_paired(&id).map_err(|error| command_error(error, true))? {
+                return Err(BLUETOOTH_NOT_PAIRED.to_owned());
+            }
+            execute(
+                "bluetoothctl",
+                &args(&["connect", &id]),
+                None,
+                COMMAND_TIMEOUT,
+            )
+            .map_err(|error| command_error(error, true))?;
+            bluetooth_snapshot().map_err(|error| command_error(error, true))
+        }
+        Action::Disconnect(id) => {
+            if !is_mac(&id) {
+                return Err(INVALID_TARGET.to_owned());
+            }
+            execute(
+                "bluetoothctl",
+                &args(&["disconnect", &id]),
+                None,
+                COMMAND_TIMEOUT,
+            )
+            .map_err(|error| command_error(error, true))?;
+            bluetooth_snapshot().map_err(|error| command_error(error, true))
+        }
+        Action::Scan => bluetooth_scan(),
+        Action::Join(_, _) => Err(INVALID_TARGET.to_owned()),
+    }
+}
+
+fn bluetooth_snapshot() -> Result<Radio, CommandError> {
+    let show = output_text(execute(
+        "bluetoothctl",
+        &args(&["show"]),
+        None,
+        COMMAND_TIMEOUT,
+    )?);
+    if !has_bluetooth_controller(&show) {
+        return Err(CommandError::Unavailable);
+    }
+    let enabled = show.lines().any(|line| line.trim() == "Powered: yes");
+    let mut entries = Vec::new();
+    if let Ok(output) = execute(
+        "bluetoothctl",
+        &args(&["devices", "Paired"]),
+        None,
+        COMMAND_TIMEOUT,
+    ) {
+        parse_bluetooth_devices(&output_text(output), &mut entries, true);
+    }
+    if let Ok(output) = execute("bluetoothctl", &args(&["devices"]), None, COMMAND_TIMEOUT) {
+        parse_bluetooth_devices(&output_text(output), &mut entries, false);
+    }
+    if let Ok(out) = execute(
+        "bluetoothctl",
+        &args(&["devices", "Connected"]),
+        None,
+        COMMAND_TIMEOUT,
+    ) {
+        let mut connected = Vec::new();
+        parse_bluetooth_devices(&output_text(out), &mut connected, true);
+        for mut device in connected {
+            device.connected = true;
+            device.detail = "Connected".into();
+            merge_entry(&mut entries, device);
+        }
+    }
+    entries.truncate(MAX_ENTRIES);
+    Ok(Radio { enabled, entries })
+}
+
+fn bluetooth_is_paired(id: &str) -> Result<bool, CommandError> {
+    let output = output_text(execute(
+        "bluetoothctl",
+        &args(&["devices", "Paired"]),
+        None,
+        COMMAND_TIMEOUT,
+    )?);
+    Ok(output.lines().any(|line| {
+        let mut fields = line.trim().splitn(3, ' ');
+        fields.next() == Some("Device") && fields.next() == Some(id)
+    }))
+}
+
+fn bluetooth_scan() -> Result<Radio, String> {
+    let show = execute("bluetoothctl", &args(&["show"]), None, COMMAND_TIMEOUT)
+        .map_err(|error| command_error(error, true))?;
+    if !has_bluetooth_controller(&output_text(show)) {
+        return Err(NO_BLUETOOTH_ADAPTER.into());
+    }
+    let scan = execute("bluetoothctl", &args(&["scan", "on"]), None, SCAN_TIMEOUT);
+    // bluetoothctl may keep the scan command open until it is interrupted;
+    // stop it explicitly before querying the bounded device list.
+    let _ = execute(
+        "bluetoothctl",
+        &args(&["scan", "off"]),
+        None,
+        COMMAND_TIMEOUT,
+    );
+    if let Err(error) = scan {
+        if !matches!(error, CommandError::Timeout) {
+            return Err(command_error(error, true));
+        }
+    }
+    bluetooth_snapshot().map_err(|error| command_error(error, true))
+}
+
+fn parse_bluetooth_devices(text: &str, entries: &mut Vec<Entry>, paired: bool) {
+    for line in text.lines() {
+        let mut fields = line.trim().splitn(3, ' ');
+        if fields.next() != Some("Device") {
+            continue;
+        }
+        let Some(mac) = fields.next().filter(|value| is_mac(value)) else {
+            continue;
+        };
+        let name = fields.next().unwrap_or(mac).trim();
+        merge_entry(
+            entries,
+            Entry {
+                id: mac.to_owned(),
+                name: if name.is_empty() {
+                    mac.to_owned()
+                } else {
+                    name.to_owned()
+                },
+                connected: false,
+                detail: if paired { "Paired" } else { "Discovered" }.to_owned(),
+            },
+        );
+    }
+}
+
+fn has_bluetooth_controller(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim();
+        line.starts_with("Controller ") && !line.contains("No default controller")
+    })
+}
+
+fn merge_entry(entries: &mut Vec<Entry>, mut incoming: Entry) {
+    if let Some(existing) = entries.iter_mut().find(|entry| entry.id == incoming.id) {
+        existing.connected |= incoming.connected;
+        if incoming.connected || existing.detail == "Discovered" {
+            existing.detail = incoming.detail;
+        }
+        if existing.name.is_empty() {
+            existing.name = incoming.name;
+        }
+        return;
+    }
+    if entries.len() < MAX_ENTRIES {
+        incoming
+            .name
+            .truncate(incoming.name.floor_char_boundary(256));
+        incoming
+            .detail
+            .truncate(incoming.detail.floor_char_boundary(256));
+        entries.push(incoming);
+    }
+}
+
+fn parse_nmcli_fields(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut escaped = false;
+    for ch in line.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == ':' {
+            fields.push(std::mem::take(&mut current));
+        } else {
+            current.push(ch);
+        }
+    }
+    if escaped {
+        current.push('\\');
+    }
+    fields.push(current);
+    fields
+}
+
+fn target_from_id(id: &str) -> Result<String, String> {
+    if id.len() > MAX_ID_BYTES
+        || id.is_empty()
+        || id.starts_with('-')
+        || id.bytes().any(|b| b == 0 || b.is_ascii_control())
+    {
+        return Err(INVALID_TARGET.to_owned());
+    }
+    if let Some(encoded) = id.strip_prefix("ssid:") {
+        return decode_ssid(encoded);
+    }
+    if is_mac(id) || id.chars().all(|ch| !ch.is_control()) {
+        return Ok(id.to_owned());
+    }
+    Err(INVALID_TARGET.to_owned())
+}
+
+fn encode_ssid(value: &str) -> String {
+    let mut result = String::from("ssid:");
+    for byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-') {
+            result.push(*byte as char);
+        } else {
+            result.push('%');
+            result.push(hex((*byte >> 4) & 0x0f));
+            result.push(hex(*byte & 0x0f));
+        }
+    }
+    result
+}
+
+fn decode_ssid(encoded: &str) -> Result<String, String> {
+    let bytes = encoded.as_bytes();
+    let mut result = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len() {
+                return Err(INVALID_TARGET.to_owned());
+            }
+            let hi = from_hex(bytes[index + 1]).ok_or_else(|| INVALID_TARGET.to_owned())?;
+            let lo = from_hex(bytes[index + 2]).ok_or_else(|| INVALID_TARGET.to_owned())?;
+            result.push((hi << 4) | lo);
+            index += 3;
+        } else {
+            result.push(bytes[index]);
+            index += 1;
+        }
+    }
+    let value = String::from_utf8(result).map_err(|_| INVALID_TARGET.to_owned())?;
+    if value.is_empty()
+        || value.starts_with('-')
+        || value.bytes().any(|b| b == 0 || b.is_ascii_control())
+    {
+        return Err(INVALID_TARGET.to_owned());
+    }
+    Ok(value)
+}
+
+fn hex(value: u8) -> char {
+    b"0123456789ABCDEF"[value as usize] as char
+}
+
+fn from_hex(value: u8) -> Option<u8> {
+    match value {
+        b'0'..=b'9' => Some(value - b'0'),
+        b'a'..=b'f' => Some(value - b'a' + 10),
+        b'A'..=b'F' => Some(value - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn is_mac(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 17
+        && bytes.iter().enumerate().all(|(index, byte)| {
+            if matches!(index, 2 | 5 | 8 | 11 | 14) {
+                *byte == b':' || *byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+}
+
+fn in_container() -> bool {
+    if std::env::var_os("VETRUNE_CONTAINER").is_some() {
+        return true;
+    }
+    if Path::new("/.dockerenv").exists() || Path::new("/.containerenv").exists() {
+        return true;
+    }
+    fs::read_to_string("/proc/1/cgroup")
+        .map(|value| {
+            let value = value.to_ascii_lowercase();
+            value.contains("docker") || value.contains("containerd") || value.contains("kubepods")
+        })
+        .unwrap_or(false)
+}

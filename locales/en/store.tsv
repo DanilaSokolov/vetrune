@@ -1,0 +1,66 @@
+App Store	App Store
+Software catalog	Software catalog
+Categories	Categories
+Featured	Featured
+Browsers	Browsers
+Communication	Communication
+Office	Office
+Graphics	Graphics
+Multimedia	Multimedia
+Development	Development
+Games	Games
+Utilities	Utilities
+Sources	Sources
+Include AUR	Include AUR
+AUR sends searches to aur.archlinux.org. Community recipes are not verified.	AUR sends searches to aur.archlinux.org. Community recipes are not verified.
+Cannot save preference	Cannot save preference
+Local package index	Local package index
+Unsupported distribution	Unsupported distribution
+Search all packages	Search all packages
+Clear search	Clear search
+Installed only	Installed only
+No matching packages	No matching packages
+Installed	Installed
+Copy package name	Copy package name
+Search failed	Search failed
+Package search is not supported on this distribution	Package search is not supported on this distribution
+Invalid package search query	Invalid package search query
+Package search query is too long	Package search query is too long
+Package manager is unavailable	Package manager is unavailable
+Package manager timed out	Package manager timed out
+Package search failed	Package search failed
+Installed package state is unavailable	Installed package state is unavailable
+AUR search is available only on Arch	AUR search is available only on Arch
+AUR search requires at least two characters	AUR search requires at least two characters
+AUR search is unavailable	AUR search is unavailable
+AUR returned an invalid response	AUR returned an invalid response
+Install	Install
+View only	View only
+Installing…	Installing…
+Installation complete	Installation complete
+Confirm installation	Confirm installation
+This will install the package and its dependencies.	This will install the package and its dependencies.
+Changes apply only to this container and are lost when it is recreated.	Changes apply only to this container and are lost when it is recreated.
+First set a password for demo in the host terminal, then try again.	First set a password for demo in the host terminal, then try again.
+Copy command	Copy command
+Authentication required	Authentication required
+Authentication method	Authentication method
+Fingerprint or system authorization	Fingerprint or system authorization
+Uses the active Vetrune polkit agent. A registered fingerprint can approve this action.	Uses the active Vetrune polkit agent. A registered fingerprint can approve this action.
+Password via sudo	Password via sudo
+Install with polkit	Install with polkit
+Install with sudo	Install with sudo
+Enter the demo password for this container.	Enter the demo password for this container.
+Enter your Linux password for sudo.	Enter your Linux password for sudo.
+Invalid package name	Invalid package name
+Cannot start sudo	Cannot start sudo
+Cannot start pkexec	Cannot start pkexec
+Polkit agent unavailable	Polkit agent unavailable
+Installation failed	Installation failed
+Could not verify installation	Could not verify installation
+Preparing…	Preparing…
+Downloading…	Downloading…
+Checking packages…	Checking packages…
+Verifying installation…	Verifying installation…
+Download	Download
+Installation	Installation

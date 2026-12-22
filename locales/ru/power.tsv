@@ -1,0 +1,59 @@
+Energy	Энергия
+No system battery detected	Аккумулятор не обнаружен
+No battery	Нет батареи
+Charging	Зарядка
+Discharging	Разрядка
+Fully charged	Заряжено
+Not charging	Не заряжается
+Battery status unavailable	Состояние неизвестно
+power.hour	ч
+power.minute	мин
+power.watt	Вт
+power.wh	Вт·ч
+power.mhz	МГц
+Time to full	До зарядки
+Time remaining	Осталось
+Charging power	Мощность зарядки
+Discharge power	Мощность разряда
+Battery power	Мощность батареи
+Open energy monitor	Открыть вкладку «Энергия»
+Reading sensors…	Чтение датчиков…
+External power	Сеть
+On battery	Батарея
+Power source	Питание
+Energy stored	Энергия
+Battery health	Состояние батареи
+Cycle count	Циклы
+Charge level	Заряд
+Discharge	Разряд
+24 hours	24 ч
+1 hour	1 ч
+No discharge readings	Нет данных о разряде
+Charge data unavailable	Нет данных о заряде
+24 hours ago	24 ч назад
+1 hour ago	Час назад
+Now	Сейчас
+Mean frequency	Средняя частота
+No active sensor	Нет активного датчика
+Battery readings only · Missing sensors appear as a dash	Мощность на батарее · Прочерк означает, что данных нет
+power.title	Электропитание
+power.heading	Профиль питания
+power.auto	Автоматический
+power.saver	Экономия
+power.balanced	Баланс
+power.performance	Производительность
+power.auto.help	От сети — «Баланс», от батареи — «Экономия»
+power.saver.help	Облегчённый Liquid Glass · До 60 FPS
+power.balanced.help	Повседневная работа · До 90 FPS
+power.performance.help	Высокая нагрузка · До 180 FPS
+power.save_error	Не удалось сохранить профиль питания.
+power.wait	Ожидание применения профиля в сеансе Vetrune.
+power.no_compositor	Композитор не подтвердил лимит кадров.
+power.external	В Linux активен другой режим. Нажмите на профиль ещё раз для повторной попытки.
+power.unavailable	Служба профилей питания Linux недоступна.
+power.unsupported	На этом устройстве Linux не поддерживает выбранный профиль.
+power.denied	Linux отклонил запрос на смену профиля.
+power.timeout	Служба питания Linux не ответила вовремя.
+power.failed	Linux не подтвердил смену профиля.
+power.limit	До
+power.session	Профиль вступит в силу в сеансе Vetrune на Linux.

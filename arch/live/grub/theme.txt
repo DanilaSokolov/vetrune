@@ -1,0 +1,32 @@
+title-text: ""
+desktop-image: "vetrune.png"
+desktop-color: "#07183d"
+desktop-image-scale-method: "stretch"
+terminal-font: "DejaVu Sans Regular 20"
+
++ boot_menu {
+  left = 30%
+  top = 46%
+  width = 40%
+  height = 27%
+  item_font = "DejaVu Sans Regular 20"
+  item_color = "#bdcee6"
+  selected_item_color = "#65e0ff"
+  item_height = 40
+  item_padding = 4
+  item_spacing = 8
+  icon_width = 0
+  icon_height = 0
+  scrollbar = false
+}
+
++ progress_bar {
+  id = "__timeout__"
+  left = 30%
+  top = 73%
+  width = 40%
+  height = 4
+  bg_color = "#27466c"
+  fg_color = "#64dfff"
+  text = ""
+}

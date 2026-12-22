@@ -1,0 +1,894 @@
+mod config;
+mod settings;
+
+use crate::{
+    display::{TERMINAL_HEADER, WINDOW_RADIUS},
+    i18n::tr,
+    theme::{self, rgb},
+};
+use config::{Config, Cursor, Shell};
+use eframe::egui::{
+    self, Align2, Color32, Context, Event, FontId, Frame, Id, Key, Pos2, Rect, ResizeDirection,
+    Sense, Stroke, StrokeKind, Vec2, ViewportCommand, Visuals, pos2,
+};
+use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+use settings::Settings;
+use std::{
+    io::{Read, Write},
+    sync::{Arc, Mutex, mpsc},
+    thread,
+    time::Duration,
+};
+
+const DEFAULT_ROWS: u16 = 24;
+const DEFAULT_COLS: u16 = 80;
+const RESIZE_EDGE: f32 = 9.0;
+const RESIZE_CORNER: f32 = 14.0;
+
+pub fn run() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_app_id("vetrune-terminal")
+            .with_title(tr("Terminal"))
+            .with_inner_size(crate::display::window([760.0, 460.0]))
+            .with_min_inner_size(crate::display::window([520.0, 260.0]))
+            .with_transparent(true)
+            .with_decorations(false),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "vetrune-terminal",
+        options,
+        Box::new(|cc| {
+            crate::install_fonts(&cc.egui_ctx);
+            cc.egui_ctx.set_visuals(Visuals::light());
+            let settings = Settings::load();
+            let shell = [settings.active.shell, Shell::Bash, Shell::Sh]
+                .into_iter()
+                .find(|s| s.path().is_some())
+                .unwrap_or(Shell::Bash);
+            let (session, error) = match PtySession::new(
+                DEFAULT_ROWS,
+                DEFAULT_COLS,
+                cc.egui_ctx.clone(),
+                shell,
+                settings.active.scrollback,
+            ) {
+                Ok(session) => (Some(session), None),
+                Err(error) => (None, Some(error)),
+            };
+            Ok(Box::new(TerminalApp {
+                watch: Default::default(),
+                session,
+                error,
+                settings,
+                shell,
+                last_input: std::time::Instant::now(),
+            }))
+        }),
+    )
+}
+
+struct PtySession {
+    parser: Arc<Mutex<vt100::Parser>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    master: Box<dyn MasterPty + Send>,
+    child: Box<dyn portable_pty::Child + Send + Sync>,
+    output: mpsc::Receiver<Vec<u8>>,
+    size: PtySize,
+}
+
+impl PtySession {
+    fn new(
+        rows: u16,
+        cols: u16,
+        ctx: Context,
+        shell: Shell,
+        scrollback: usize,
+    ) -> Result<Self, String> {
+        let pty_system = native_pty_system();
+        let size = PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        let pair = pty_system
+            .openpty(size)
+            .map_err(|error| error.to_string())?;
+
+        let mut command = CommandBuilder::new(
+            shell
+                .path()
+                .ok_or_else(|| tr("terminal.unavailable").to_owned())?,
+        );
+        command.env("HISTCONTROL", "ignoreboth");
+        command.args(["-i"]);
+        command.env("LANG", "C.UTF-8");
+        command.env("TERM", "xterm-256color");
+        command.env("COLORTERM", "truecolor");
+        let child = pair
+            .slave
+            .spawn_command(command)
+            .map_err(|error| error.to_string())?;
+        drop(pair.slave);
+
+        let mut reader = pair
+            .master
+            .try_clone_reader()
+            .map_err(|error| error.to_string())?;
+        let writer = pair
+            .master
+            .take_writer()
+            .map_err(|error| error.to_string())?;
+        let (tx, output) = mpsc::sync_channel(64);
+        thread::spawn(move || {
+            let mut buffer = [0_u8; 8192];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(size) => {
+                        if tx.send(buffer[..size].to_vec()).is_err() {
+                            break;
+                        }
+                        ctx.request_repaint();
+                    }
+                }
+            }
+            drop(tx);
+            ctx.request_repaint();
+        });
+
+        Ok(Self {
+            parser: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
+            writer: Arc::new(Mutex::new(writer)),
+            master: pair.master,
+            child,
+            output,
+            size,
+        })
+    }
+
+    fn pump(&mut self, ctx: &Context) {
+        let mut parser = self.parser.lock().expect("terminal parser lock poisoned");
+        for _ in 0..64 {
+            match self.output.try_recv() {
+                Ok(bytes) => parser.process(&bytes),
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    // PTY EOF can precede the exit status by a few milliseconds.
+                    ctx.request_repaint_after(Duration::from_millis(50));
+                    return;
+                }
+            }
+        }
+        ctx.request_repaint();
+    }
+
+    fn write(&self, bytes: &[u8]) {
+        if let Ok(mut writer) = self.writer.lock() {
+            let _ = writer.write_all(bytes);
+            let _ = writer.flush();
+        }
+    }
+
+    fn resize(&mut self, size: PtySize) {
+        if size != self.size && self.master.resize(size).is_ok() {
+            if (size.rows, size.cols) != (self.size.rows, self.size.cols) {
+                let mut parser = self.parser.lock().expect("terminal parser lock poisoned");
+                // vt100 truncates from the bottom. Scroll the prompt into view before
+                // shrinking, without writing any control bytes to the shell.
+                let screen = parser.screen();
+                let excess = (screen.cursor_position().0 + 1).saturating_sub(size.rows);
+                if excess > 0 && !screen.alternate_screen() {
+                    parser.process(format!("\x1b[{excess}S").as_bytes());
+                }
+                parser.set_size(size.rows, size.cols);
+            }
+            self.size = size;
+        }
+    }
+}
+
+impl Drop for PtySession {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.child.kill();
+        }
+    }
+}
+
+struct TerminalApp {
+    watch: crate::watch::Watch,
+    session: Option<PtySession>,
+    error: Option<String>,
+    settings: Settings,
+    shell: Shell,
+    last_input: std::time::Instant,
+}
+
+impl eframe::App for TerminalApp {
+    fn clear_color(&self, _: &Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        if crate::i18n::changed(&mut self.watch, ctx, vec![config::path()]) {
+            self.settings.reload();
+            crate::i18n::refresh();
+            ctx.send_viewport_cmd(ViewportCommand::Title(tr("Terminal").into()));
+        }
+        if let Some(session) = self.session.as_mut() {
+            session.pump(ctx);
+            if matches!(session.child.try_wait(), Ok(Some(_))) {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                return;
+            }
+        }
+        if !self.settings.is_open()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Comma))
+        {
+            self.settings.open();
+        }
+        egui::CentralPanel::default()
+            .frame(Frame::NONE)
+            .show(ctx, |ui| {
+                let outer = ui.max_rect();
+                let header =
+                    Rect::from_min_size(outer.min, Vec2::new(outer.width(), TERMINAL_HEADER));
+                let pane = Rect::from_min_max(header.left_bottom(), outer.max);
+                let (bg, fg) = settings::colors(&self.settings.active);
+                let (surface, classic) = theme::inspect(|t| (t.surface, t.classic));
+                let radius = WINDOW_RADIUS as u8;
+                let p = ui.painter().clone();
+                let chrome = surface.unwrap_or(rgb(0xf4f7fc));
+                let tint = if classic || !crate::windows::wayland() {
+                    chrome
+                } else {
+                    chrome.gamma_multiply(0.42)
+                };
+                p.rect_filled(
+                    header,
+                    egui::CornerRadius {
+                        nw: radius,
+                        ne: radius,
+                        ..Default::default()
+                    },
+                    tint,
+                );
+                p.rect_filled(
+                    pane,
+                    egui::CornerRadius {
+                        sw: radius,
+                        se: radius,
+                        ..Default::default()
+                    },
+                    bg,
+                );
+                p.rect_stroke(
+                    outer,
+                    radius,
+                    Stroke::new(1_f32, Color32::from_white_alpha(88)),
+                    StrokeKind::Inside,
+                );
+
+                let resize_hovered = resize_handles(
+                    ui,
+                    outer,
+                    self.settings.is_open()
+                        || ctx.input(|i| i.viewport().maximized.unwrap_or(false)),
+                );
+
+                let controls = Rect::from_center_size(
+                    header.right_center() - Vec2::new(108., 0.),
+                    Vec2::new(110., 30.),
+                );
+                let drag_rect = Rect::from_min_max(
+                    header.min + Vec2::new(78., RESIZE_EDGE),
+                    Pos2::new(controls.left() - 6., header.bottom()),
+                );
+                let drag = ui.interact(
+                    drag_rect,
+                    Id::new("terminal-title-bar"),
+                    Sense::click_and_drag(),
+                );
+                if drag.drag_started() {
+                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                }
+                if drag.double_clicked() {
+                    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
+                }
+                crate::material::lights(ui, header.left_center() + Vec2::new(23., 0.));
+                let mut font_size = self.settings.active.font_size;
+                zoom_controls(ui, controls, &mut font_size);
+                if font_size != self.settings.active.font_size {
+                    self.settings.zoom(font_size);
+                }
+                let center = header.right_center() - Vec2::new(29., 0.);
+                if settings_button(ui, center, self.settings.warning()).clicked() {
+                    self.settings.open();
+                }
+                let config = &self.settings.active;
+                let pad = f32::from(config.padding);
+                let text = pane.shrink2(Vec2::new(pad, (pad * 0.72).round()));
+                let grid = Grid::new(ui, text, config);
+                if let Some(session) = self.session.as_mut() {
+                    session.resize(grid.size);
+                }
+                draw_title_bar(
+                    &p,
+                    header,
+                    self.session.as_ref().map(|s| s.size),
+                    self.shell,
+                );
+                // Keep the resize strips out of the terminal hit target. Apart from
+                // avoiding a focus grab while resizing, this also keeps the text cursor
+                // from overriding the native resize cursor at the left/right/bottom edge.
+                let screen_area = pane.shrink2(Vec2::splat(RESIZE_EDGE));
+                let screen = ui.interact(screen_area, Id::new("terminal-screen"), Sense::click());
+                if screen.clicked() {
+                    screen.request_focus();
+                }
+                // Process input before displaying the modal so even the frame
+                // that closes it cannot forward text, paste or Escape to the PTY.
+                let focused = !self.settings.is_open() && ctx.input(|i| i.focused);
+                if focused && handle_input(ctx, self.session.as_ref(), config.scroll_on_input) {
+                    self.last_input = std::time::Instant::now();
+                }
+                if !self.settings.is_open() && !resize_hovered && screen.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::Text);
+                    handle_scroll(ctx, self.session.as_ref(), grid.cell.y);
+                }
+                let parser = self
+                    .session
+                    .as_ref()
+                    .map(|s| s.parser.lock().expect("terminal parser lock poisoned"));
+                let screen = parser.as_ref().map(|p| p.screen());
+                let mut cursor = screen
+                    .filter(|s| !s.hide_cursor() && s.scrollback() == 0)
+                    .map(|_| config.cursor);
+                if focused && config.blink && cursor.is_some() {
+                    let ms = (self.last_input.elapsed().as_millis() % 1000) as u64;
+                    if ms >= 500 {
+                        cursor = None;
+                    }
+                    ctx.request_repaint_after(Duration::from_millis(500 - ms % 500));
+                }
+                draw_terminal(
+                    &p.with_clip_rect(text),
+                    text,
+                    &grid,
+                    screen,
+                    self.error.as_deref(),
+                    bg,
+                    fg,
+                    cursor,
+                );
+            });
+        self.settings.show(ctx);
+    }
+}
+
+fn resize_handles(ui: &mut egui::Ui, outer: Rect, disabled: bool) -> bool {
+    if disabled {
+        return false;
+    }
+
+    let left = outer.left();
+    let right = outer.right();
+    let top = outer.top();
+    let bottom = outer.bottom();
+    let c = RESIZE_CORNER;
+    let e = RESIZE_EDGE;
+    let zones = [
+        (
+            Rect::from_min_max(pos2(left, top), pos2(left + c, top + c)),
+            ResizeDirection::NorthWest,
+            "nw",
+            egui::CursorIcon::ResizeNorthWest,
+        ),
+        (
+            Rect::from_min_max(pos2(right - c, top), pos2(right, top + c)),
+            ResizeDirection::NorthEast,
+            "ne",
+            egui::CursorIcon::ResizeNorthEast,
+        ),
+        (
+            Rect::from_min_max(pos2(left, bottom - c), pos2(left + c, bottom)),
+            ResizeDirection::SouthWest,
+            "sw",
+            egui::CursorIcon::ResizeSouthWest,
+        ),
+        (
+            Rect::from_min_max(pos2(right - c, bottom - c), pos2(right, bottom)),
+            ResizeDirection::SouthEast,
+            "se",
+            egui::CursorIcon::ResizeSouthEast,
+        ),
+        (
+            Rect::from_min_max(pos2(left + c, top), pos2(right - c, top + e)),
+            ResizeDirection::North,
+            "n",
+            egui::CursorIcon::ResizeNorth,
+        ),
+        (
+            Rect::from_min_max(pos2(left + c, bottom - e), pos2(right - c, bottom)),
+            ResizeDirection::South,
+            "s",
+            egui::CursorIcon::ResizeSouth,
+        ),
+        (
+            Rect::from_min_max(pos2(left, top + c), pos2(left + e, bottom - c)),
+            ResizeDirection::West,
+            "w",
+            egui::CursorIcon::ResizeWest,
+        ),
+        (
+            Rect::from_min_max(pos2(right - e, top + c), pos2(right, bottom - c)),
+            ResizeDirection::East,
+            "e",
+            egui::CursorIcon::ResizeEast,
+        ),
+    ];
+
+    let mut hovered = false;
+    for (rect, direction, name, cursor) in zones {
+        let hit = ui.interact(
+            rect,
+            Id::new(("terminal-resize", name)),
+            Sense::click_and_drag(),
+        );
+        if hit.hovered() {
+            hovered = true;
+            ui.ctx().set_cursor_icon(cursor);
+        }
+        // Wayland requires the serial from the original button press.
+        if hit.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::BeginResize(direction));
+        }
+    }
+    hovered
+}
+
+struct Grid {
+    size: PtySize,
+    cell: Vec2,
+    font: FontId,
+}
+
+impl Grid {
+    fn new(ui: &egui::Ui, text: Rect, config: &Config) -> Self {
+        let font = FontId::monospace(f32::from(config.font_size));
+        let scale = ui.ctx().pixels_per_point();
+        let cell = ui.fonts(|fonts| {
+            let width = fonts.glyph_width(&font, 'M').max(1.);
+            let height = fonts
+                .row_height(&font)
+                .max(font.size * f32::from(config.line_height) / 100.);
+            Vec2::new(width, (height * scale).ceil() / scale)
+        });
+        let cols = (text.width() / cell.x).floor().max(2.) as u16;
+        let rows = (text.height() / cell.y).floor().max(2.) as u16;
+        let size = PtySize {
+            rows,
+            cols,
+            pixel_width: (cell.x * f32::from(cols) * scale).round() as u16,
+            pixel_height: (cell.y * f32::from(rows) * scale).round() as u16,
+        };
+        Self { size, cell, font }
+    }
+}
+
+fn draw_title_bar(p: &egui::Painter, rect: Rect, size: Option<PtySize>, shell: Shell) {
+    p.text(
+        rect.left_center() + Vec2::new(91., 0.),
+        Align2::LEFT_CENTER,
+        tr("Terminal"),
+        FontId::proportional(16.),
+        rgb(0x20252c),
+    );
+    if let Some(size) = size
+        && rect.width() >= 540.
+    {
+        let label = format!("{}   ·   {} × {}", shell.name(), size.cols, size.rows);
+        let center = rect.center() + Vec2::new(5., 0.);
+        let label_rect = p.text(
+            center,
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(13.),
+            rgb(0x435068),
+        );
+        let origin = label_rect.left_center() - Vec2::new(15., 0.);
+        let stroke = Stroke::new(1.7_f32, theme::accent());
+        p.add(egui::Shape::line(
+            vec![
+                origin + Vec2::new(-6., -4.5),
+                origin + Vec2::new(-1.5, 0.),
+                origin + Vec2::new(-6., 4.5),
+            ],
+            stroke,
+        ));
+        p.line_segment(
+            [origin + Vec2::new(0., 4.5), origin + Vec2::new(6., 4.5)],
+            stroke,
+        );
+    }
+}
+
+fn settings_button(ui: &mut egui::Ui, center: Pos2, warning: Option<String>) -> egui::Response {
+    let rect = Rect::from_center_size(center, Vec2::splat(30.));
+    let label = tr("terminal.title");
+    let hit = ui.interact(rect, Id::new("terminal-settings-button"), Sense::click());
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let p = ui.painter();
+    let ink = if hit.hovered() {
+        theme::accent()
+    } else {
+        rgb(0x243043)
+    };
+    p.rect(
+        rect,
+        15,
+        Color32::from_white_alpha(155),
+        Stroke::new(1_f32, Color32::from_black_alpha(23)),
+        StrokeKind::Inside,
+    );
+    for (x, y) in [(-2.5, -5.), (3., 0.), (-1., 5.)] {
+        p.hline(
+            center.x - 7. ..=center.x + 7.,
+            center.y + y,
+            Stroke::new(1.4_f32, ink),
+        );
+        p.circle_filled(center + Vec2::new(x, y), 2.3, ink);
+    }
+    if warning.is_some() {
+        p.circle_filled(rect.right_top() + Vec2::new(-3., 3.), 4., rgb(0xd04536));
+    }
+    hit.on_hover_text(warning.unwrap_or_else(|| format!("{label}  ·  Ctrl+,")))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn zoom_controls(ui: &mut egui::Ui, rect: Rect, size: &mut u8) {
+    let p = ui.painter().clone();
+    p.rect(
+        rect,
+        15,
+        Color32::from_white_alpha(155),
+        Stroke::new(1_f32, Color32::from_black_alpha(23)),
+        StrokeKind::Inside,
+    );
+    for (step, hint) in [
+        (-1, "Decrease text size"),
+        (0, "Reset text size"),
+        (1, "Increase text size"),
+    ] {
+        let center = rect.center() + Vec2::new(step as f32 * 36., 0.);
+        let area = Rect::from_center_size(center, Vec2::new(34., 28.));
+        let response = ui.interact(area, ui.id().with(("font", step)), Sense::click());
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr(hint)));
+        let response = response
+            .on_hover_text(tr(hint))
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() {
+            response.surrender_focus();
+            *size = if step == 0 {
+                Config::default().font_size
+            } else {
+                (*size as i32 + step).clamp(10, 28) as u8
+            };
+        }
+        let ink = if response.hovered() {
+            p.rect_filled(area, 14, theme::accent().gamma_multiply(0.12));
+            theme::accent()
+        } else {
+            rgb(0x243043)
+        };
+        match step {
+            0 => {
+                p.text(
+                    center,
+                    Align2::CENTER_CENTER,
+                    size.to_string(),
+                    FontId::proportional(14.),
+                    ink,
+                );
+            }
+            1 => crate::glyph::draw(&p, center, 18., "plus", ink),
+            _ => {
+                p.hline(
+                    center.x - 6. ..=center.x + 6.,
+                    center.y,
+                    Stroke::new(1.3_f32, ink),
+                );
+            }
+        }
+    }
+}
+
+fn handle_input(ctx: &Context, session: Option<&PtySession>, follow: bool) -> bool {
+    let Some(session) = session else { return false };
+    let events = ctx.input(|input| input.events.clone());
+    let mut sent = false;
+    for event in events {
+        let bytes = match event {
+            Event::Copy => vec![3],
+            Event::Text(text) => text.into_bytes(),
+            Event::Paste(text) => text.replace('\n', "\r").into_bytes(),
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => {
+                let Some(bytes) = key_bytes(key, modifiers) else {
+                    continue;
+                };
+                bytes
+            }
+            _ => continue,
+        };
+        if !sent
+            && follow
+            && let Ok(mut parser) = session.parser.lock()
+        {
+            parser.set_scrollback(0);
+        }
+        session.write(&bytes);
+        sent = true;
+    }
+    sent
+}
+
+fn key_bytes(key: Key, modifiers: egui::Modifiers) -> Option<Vec<u8>> {
+    if modifiers.ctrl || modifiers.command {
+        let code = match key {
+            Key::A => 1,
+            Key::B => 2,
+            Key::C => 3,
+            Key::D => 4,
+            Key::E => 5,
+            Key::F => 6,
+            Key::H => 8,
+            Key::K => 11,
+            Key::L => 12,
+            Key::N => 14,
+            Key::P => 16,
+            Key::R => 18,
+            Key::T => 20,
+            Key::U => 21,
+            Key::W => 23,
+            Key::Z => 26,
+            _ => return None,
+        };
+        return Some(vec![code]);
+    }
+
+    let bytes = match key {
+        Key::Enter => b"\r".to_vec(),
+        Key::Tab => b"\t".to_vec(),
+        Key::Backspace => vec![0x7f],
+        Key::Escape => vec![0x1b],
+        Key::ArrowUp => b"\x1b[A".to_vec(),
+        Key::ArrowDown => b"\x1b[B".to_vec(),
+        Key::ArrowRight => b"\x1b[C".to_vec(),
+        Key::ArrowLeft => b"\x1b[D".to_vec(),
+        Key::Home => b"\x1b[H".to_vec(),
+        Key::End => b"\x1b[F".to_vec(),
+        Key::Insert => b"\x1b[2~".to_vec(),
+        Key::Delete => b"\x1b[3~".to_vec(),
+        Key::PageUp => b"\x1b[5~".to_vec(),
+        Key::PageDown => b"\x1b[6~".to_vec(),
+        Key::F1 => b"\x1bOP".to_vec(),
+        Key::F2 => b"\x1bOQ".to_vec(),
+        Key::F3 => b"\x1bOR".to_vec(),
+        Key::F4 => b"\x1bOS".to_vec(),
+        Key::F5 => b"\x1b[15~".to_vec(),
+        Key::F6 => b"\x1b[17~".to_vec(),
+        Key::F7 => b"\x1b[18~".to_vec(),
+        Key::F8 => b"\x1b[19~".to_vec(),
+        Key::F9 => b"\x1b[20~".to_vec(),
+        Key::F10 => b"\x1b[21~".to_vec(),
+        Key::F11 => b"\x1b[23~".to_vec(),
+        Key::F12 => b"\x1b[24~".to_vec(),
+        _ => return None,
+    };
+    Some(bytes)
+}
+
+fn handle_scroll(ctx: &Context, session: Option<&PtySession>, line_height: f32) {
+    let Some(session) = session else { return };
+    let delta = ctx.input(|input| input.smooth_scroll_delta.y);
+    if delta.abs() < 0.5 {
+        return;
+    }
+    let step = (delta.abs() / line_height).round().max(1.0) as usize;
+    if let Ok(mut parser) = session.parser.lock() {
+        let offset = parser.screen().scrollback();
+        parser.set_scrollback(if delta > 0. {
+            offset.saturating_add(step)
+        } else {
+            offset.saturating_sub(step)
+        });
+    }
+}
+
+fn draw_terminal(
+    p: &egui::Painter,
+    text_rect: Rect,
+    grid: &Grid,
+    screen: Option<&vt100::Screen>,
+    error: Option<&str>,
+    background: Color32,
+    foreground: Color32,
+    cursor: Option<Cursor>,
+) {
+    let Some(screen) = screen else {
+        p.text(
+            text_rect.left_top(),
+            Align2::LEFT_TOP,
+            error.unwrap_or(tr("Unable to start bash")),
+            grid.font.clone(),
+            Color32::from_rgb(255, 130, 130),
+        );
+        return;
+    };
+    let light = background.intensity() > 0.55;
+    let (rows, cols) = screen.size();
+    for row in 0..rows {
+        for col in 0..cols {
+            let Some(cell) = screen.cell(row, col) else {
+                continue;
+            };
+            let mut fg = vt_color(cell.fgcolor(), foreground, light);
+            let mut bg = vt_color(cell.bgcolor(), background, light);
+            if cell.inverse() {
+                std::mem::swap(&mut fg, &mut bg);
+            }
+            let cell_rect = Rect::from_min_size(
+                text_rect.left_top()
+                    + Vec2::new(col as f32 * grid.cell.x, row as f32 * grid.cell.y),
+                grid.cell,
+            );
+            if bg != background {
+                p.rect_filled(cell_rect, 0.0, bg);
+            }
+            let contents = cell.contents();
+            if !contents.trim().is_empty() {
+                let text = p.layout_no_wrap(contents, grid.font.clone(), fg);
+                let pos = cell_rect.left_center() - Vec2::new(0., text.size().y * 0.5);
+                if cell.bold() {
+                    p.galley(pos + Vec2::new(0.75, 0.), text.clone(), fg);
+                }
+                p.galley(pos, text, fg);
+            }
+            if cell.underline() {
+                p.line_segment(
+                    [
+                        Pos2::new(cell_rect.left(), cell_rect.bottom() - 2.0),
+                        Pos2::new(cell_rect.right(), cell_rect.bottom() - 2.0),
+                    ],
+                    Stroke::new(1_f32, fg),
+                );
+            }
+        }
+    }
+    if let Some(cursor) = cursor {
+        let (cursor_row, cursor_col) = screen.cursor_position();
+        if cursor_row < rows && cursor_col < cols {
+            let cursor_rect = Rect::from_min_size(
+                text_rect.left_top()
+                    + Vec2::new(
+                        cursor_col as f32 * grid.cell.x,
+                        cursor_row as f32 * grid.cell.y,
+                    ),
+                grid.cell,
+            );
+            paint_cursor(p, cursor_rect, cursor, foreground);
+        }
+    }
+}
+
+fn paint_cursor(p: &egui::Painter, cell: Rect, cursor: Cursor, foreground: Color32) {
+    let ink = theme::accent().lerp_to_gamma(foreground, 0.48);
+    let mut rect = cell;
+    rect.max.y -= 2.;
+    let fill = match cursor {
+        Cursor::Bar => {
+            rect.max.x = rect.min.x + 1.7;
+            ink
+        }
+        Cursor::Underline => {
+            rect.min.y = rect.max.y - 2.;
+            ink
+        }
+        Cursor::Block => ink.gamma_multiply(0.55),
+    };
+    p.rect_filled(rect, 0.5, fill);
+}
+
+fn vt_color(color: vt100::Color, default: Color32, light: bool) -> Color32 {
+    match color {
+        vt100::Color::Default => default,
+        vt100::Color::Rgb(r, g, b) => Color32::from_rgb(r, g, b),
+        vt100::Color::Idx(index) => indexed_color(index, light),
+    }
+}
+
+fn indexed_color(index: u8, light: bool) -> Color32 {
+    const BASIC: [[u8; 3]; 16] = [
+        [13, 19, 31],
+        [255, 95, 91],
+        [53, 207, 107],
+        [255, 199, 83],
+        [84, 145, 255],
+        [192, 121, 255],
+        [65, 211, 214],
+        [218, 226, 241],
+        [86, 103, 130],
+        [255, 126, 122],
+        [105, 235, 145],
+        [255, 217, 128],
+        [127, 177, 255],
+        [221, 165, 255],
+        [108, 231, 234],
+        [255, 255, 255],
+    ];
+    const LIGHT: [[u8; 3]; 16] = [
+        [20, 28, 42],
+        [164, 28, 39],
+        [15, 107, 55],
+        [126, 77, 2],
+        [27, 73, 164],
+        [115, 41, 156],
+        [0, 100, 114],
+        [202, 208, 219],
+        [93, 102, 119],
+        [196, 43, 50],
+        [14, 125, 63],
+        [155, 96, 0],
+        [24, 92, 200],
+        [140, 53, 187],
+        [0, 116, 132],
+        [255, 255, 255],
+    ];
+    if index < 16 {
+        let [r, g, b] = if light { &LIGHT } else { &BASIC }[index as usize];
+        return Color32::from_rgb(r, g, b);
+    }
+    if index < 232 {
+        let n = index - 16;
+        let channel = |value: u8| if value == 0 { 0 } else { 55 + value * 40 };
+        return Color32::from_rgb(channel(n / 36), channel((n / 6) % 6), channel(n % 6));
+    }
+    let shade = 8 + (index - 232) * 10;
+    Color32::from_rgb(shade, shade, shade)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn terminal_keys() {
+        assert_eq!(key_bytes(Key::C, egui::Modifiers::CTRL), Some(vec![3]));
+        assert_eq!(
+            key_bytes(Key::ArrowUp, egui::Modifiers::NONE).unwrap(),
+            b"\x1b[A"
+        );
+        assert!(key_bytes(Key::A, egui::Modifiers::NONE).is_none());
+    }
+    #[test]
+    fn pty_color_and_unicode() {
+        let mut p = vt100::Parser::new(3, 30, 16);
+        p.process("\x1b[32mПривет\x1b[0m".as_bytes());
+        assert_eq!(p.screen().contents(), "Привет");
+        assert_eq!(
+            p.screen().cell(0, 0).unwrap().fgcolor(),
+            vt100::Color::Idx(2)
+        );
+    }
+}

@@ -1,0 +1,14 @@
+# Test a Linux Vulkan build on the CPU (lavapipe) when no graphics device is available.
+FROM rust:slim-trixie AS build
+WORKDIR /src/viewer
+COPY viewer/Cargo.* ./
+RUN mkdir src && echo 'fn main(){}' >src/main.rs && cargo build --locked -j 4
+COPY shared /src/shared
+COPY viewer/src src
+RUN touch src/main.rs && cargo build --locked -j 4 && strip target/debug/vetrune-viewer
+
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers libxkbcommon0 && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/viewer/target/debug/vetrune-viewer /usr/local/bin/
+USER nobody
+ENTRYPOINT ["vetrune-viewer","--check"]

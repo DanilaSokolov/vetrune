@@ -1,0 +1,47 @@
+Mail	Mail
+Email	Email
+New mail	New mail
+Sign-in failed. Check your login and app password.	Sign-in failed. Check your login and app password.
+TLS connection failed. Check the server and port.	TLS connection failed. Check the server and port.
+This message exceeds 5 MiB.	This message exceeds 5 MiB.
+Inbox changed. Refresh to continue.	Inbox changed. Refresh to continue.
+Enter one valid email address.	Enter one valid email address.
+Delivery unknown. Check before resending.	Delivery unknown. Check before resending.
+The outgoing server rejected this message.	The outgoing server rejected this message.
+Unexpected mail server response.	Unexpected mail server response.
+Connection failed. Check the server and network.	Connection failed. Check the server and network.
+Accepted by the outgoing server	Accepted by the outgoing server
+(No subject)	(No subject)
+Could not open local mail	Could not open local mail
+Connecting…	Connecting…
+Sending…	Sending…
+Loading message…	Loading message…
+Checking mail…	Checking mail…
+Stored on this device	Stored on this device
+Vetrune Mail	Vetrune Mail
+Use an app password if your provider requires one.	Use an app password if your provider requires one.
+Your password stays in memory until you disconnect or quit.	Your password stays in memory until you disconnect or quit.
+Open local mail	Open local mail
+Connect your mailbox	Connect your mailbox
+Email address	Email address
+Mail login	Mail login
+Same as email address	Same as email address
+Disconnect	Disconnect
+Compose	Compose
+Inbox	Inbox
+Drafts	Drafts
+Sent mail	Sent mail
+Search mail	Search mail
+No recipient	No recipient
+No messages	No messages
+Offline	Offline
+Connect to check your inbox	Connect to check your inbox
+Select a message or compose a new one	Select a message or compose a new one
+New message	New message
+Send mail	Send mail
+Recipient address	Recipient address
+Subject	Subject
+Message text	Message text
+Send this message?	Send this message?
+Delete draft?	Delete draft?
+Reply	Reply

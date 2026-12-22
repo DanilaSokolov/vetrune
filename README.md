@@ -1,0 +1,280 @@
+# Vetrune Desktop
+
+[Русская документация](README.ru.md) · [Screenshots](#screenshots) · [Arch installer](#arch-linux-installation-walkthrough) · [Try Vetrune](#try-vetrune) · [Build](#build-from-source) · [Install](#install-on-linux) · [MIT license](LICENSE)
+
+Vetrune is an experimental Linux desktop environment written in Rust. It pairs a Wayland compositor built on Smithay with a desktop shell, a Dock and a set of native applications. Run it in a window to explore the desktop, or start a Linux session directly on DRM/KMS with Vulkan.
+
+![Vetrune Desktop with Files, Terminal and the Dock](docs/screenshots/desktop.png)
+
+## Linux builds
+
+| Distribution | GitHub Actions | x86_64 artifacts | Build instructions |
+| --- | --- | --- | --- |
+| Debian 13 | [![Debian 13 build](https://github.com/DanilaSokolov/vetrune/actions/workflows/debian.yml/badge.svg)](https://github.com/DanilaSokolov/vetrune/actions/workflows/debian.yml) | `.deb` and `.run` | [Guide](linux/packages/README.md) |
+| Fedora 44 | [![Fedora 44 build](https://github.com/DanilaSokolov/vetrune/actions/workflows/fedora.yml/badge.svg)](https://github.com/DanilaSokolov/vetrune/actions/workflows/fedora.yml) | `.rpm` and `.run` | [Guide](linux/packages/README.md) |
+| Arch Linux | [![Arch Linux build](https://github.com/DanilaSokolov/vetrune/actions/workflows/arch.yml/badge.svg)](https://github.com/DanilaSokolov/vetrune/actions/workflows/arch.yml) | `.pkg.tar.zst` | [Guide](arch/README.md) |
+
+Each badge tracks a separate workflow. Open a completed run and download its **Artifacts** archive to get the package and `SHA256SUMS`. These are development builds. The workflows check package contents and checksums. They do not boot an installed desktop or publish releases.
+
+## Get the source
+
+Install Git and clone the repository. All build and preview commands below start in the repository root.
+
+```sh
+git clone https://github.com/DanilaSokolov/vetrune.git
+cd vetrune
+```
+
+## Try Vetrune
+
+### In a browser
+
+Install Docker with Compose v2, then run this command from the project directory.
+
+```sh
+VETRUNE_LANGUAGE=en docker compose -f compose.wayland.yaml up -d --build
+```
+
+Open [the local desktop](http://127.0.0.1:6081/vnc.html?autoconnect=1&resize=scale) after the image finishes building. The Debian container runs its own Wayland session. The browser connects through noVNC without a password. Keep this port on loopback.
+
+To stop the preview, run `docker compose -f compose.wayland.yaml down`. The named volume keeps the demo user's home directory. Packages installed inside the container disappear when it is recreated.
+
+### In a native GPU window
+
+With Docker, a current stable Rust toolchain and the host build tools installed, run the following from Linux or macOS.
+
+```sh
+VETRUNE_LANGUAGE=en ./gpu.sh
+```
+
+The Linux desktop runs in Docker. A native viewer on the host composites its layers using wgpu with Vulkan on Linux or Metal on macOS. Run `./gpu.sh --adapters` to list available GPUs and `./gpu.sh --attach` to reconnect to a running preview.
+
+On macOS the launcher reads local system fonts and folder icons. It caches fonts in the ignored `local-fonts/` directory and supplies the assets to the container at runtime. The browser instructions above also work with the fonts bundled in the Linux image.
+
+### On Linux without Docker
+
+Install the build and runtime dependencies listed in the [graphics guide](GPU.md). Run `./linux-native.sh` inside an existing graphical session for a windowed preview. For a direct session, log in on a free virtual console as a regular user and run `./linux-native.sh --drm`. This mode needs a supported Vulkan driver, a KMS device and access to the active seat.
+
+**Hardware support is experimental.** Direct scanout, hardware cursors, display hotplug and power controls depend on the GPU, drivers and services available on the machine. Keep a working desktop session available while evaluating Vetrune.
+
+## Screenshots
+
+| Files | Terminal |
+| --- | --- |
+| [![Files with sidebar and icon view](docs/screenshots/files.png)](docs/screenshots/files.png) | [![Terminal appearance settings](docs/screenshots/terminal.png)](docs/screenshots/terminal.png) |
+| **System Monitor** | **System Settings** |
+| [![System Monitor with live CPU and memory charts](docs/screenshots/monitor.png)](docs/screenshots/monitor.png) | [![System Settings with appearance options](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
+
+The screenshots show the English interface in the Docker preview. Click any image to see it at full resolution.
+
+## Arch Linux installation walkthrough
+
+These ten captures follow the [Arch Live installer](arch/live/README.md) in **read-only preview mode**. The example uses a simulated 64 GiB disk, automatic partitioning and ext4. The hardware, network, installation progress and result are simulated. No disk was modified.
+
+| **1. Select the installation language** | **2. Connect to a network** |
+| --- | --- |
+| [![Select the installation language](docs/screenshots/arch-01-language.png)](docs/screenshots/arch-01-language.png) | [![Connect to a network](docs/screenshots/arch-02-network.png)](docs/screenshots/arch-02-network.png) |
+| **3. Choose the Linux kernel** | **4. Review graphics drivers** |
+| [![Choose the Linux kernel](docs/screenshots/arch-03-kernel.png)](docs/screenshots/arch-03-kernel.png) | [![Review graphics drivers](docs/screenshots/arch-04-drivers.png)](docs/screenshots/arch-04-drivers.png) |
+| **5. Select optional packages** | **6. Plan partitions and the file system** |
+| [![Select optional packages](docs/screenshots/arch-05-packages.png)](docs/screenshots/arch-05-packages.png) | [![Plan partitions and the file system](docs/screenshots/arch-06-disk.png)](docs/screenshots/arch-06-disk.png) |
+| **7. Create a user account** | **8. Review the installation plan** |
+| [![Create a user account](docs/screenshots/arch-07-account.png)](docs/screenshots/arch-07-account.png) | [![Review the installation plan](docs/screenshots/arch-08-review.png)](docs/screenshots/arch-08-review.png) |
+| **9. Follow the simulated installation** | **10. Check the preview result** |
+| [![Follow the simulated installation](docs/screenshots/arch-09-progress.png)](docs/screenshots/arch-09-progress.png) | [![Check the preview result](docs/screenshots/arch-10-result.png)](docs/screenshots/arch-10-result.png) |
+
+To explore the same screens from a Linux desktop, run `cargo run --release --locked -- --arch-install-preview` in the checkout. For the actual installation, see [bootable media](#install-an-entire-operating-system).
+
+## What to explore
+
+- **Desktop and windows** — Open Applications from the Dock, pin shortcuts and search with `Super+Space`. Hover over an icon to see its label above application windows. Right-click Trash in the Dock or the Files sidebar to review the item count before emptying it.
+- **Files and editing** — Browse folders, create files, preview content and restore items from Trash. The built-in editor provides syntax highlighting, line numbers and search.
+- **Terminal** — Drag any edge or corner to resize the terminal. Use `Ctrl+,` to adjust fonts, colors, the cursor, scrollback and shell. Appearance changes apply to open windows. Start a new window to pick up a different shell or scrollback capacity.
+- **System Monitor and Power** — Inspect processes and resource use, switch between aggregate and per-core CPU charts, and choose automatic, power-saving, balanced or performance profiles.
+- **System Settings** — Change themes, wallpaper and display modes. In a nested Wayland session, applying a resolution resizes the desktop immediately while the host display keeps its physical mode. In a direct session, configure individual outputs, positions and refresh rates.
+- **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT or Arch pacman metadata. Arch users can opt into AUR search.
+- **Language and input** — Choose English or Russian in Settings. The keyboard layout is independent. Use `Ctrl+Space` to switch between US and Russian layouts.
+
+User settings live under `$XDG_CONFIG_HOME/vetrune`, normally `~/.config/vetrune`. Terminal settings are stored in `terminal.json`. For a custom theme, copy [Iris](themes/Iris/theme.json) into a new theme directory and follow the [theme guide](THEMES.md).
+
+## Build from source
+
+### Native Linux build
+
+Use a current stable Rust toolchain with Cargo and Rust 2024 support. Check `rustc --version` and `cargo --version` before building. If your distribution ships an older compiler, use the container build below.
+
+Install the build dependencies for your distribution. If you need a Rust toolchain, install [Rust via rustup](https://rustup.rs/) first. These commands cover compilation. A graphical session also needs the runtime dependencies and graphics drivers described in the [graphics guide](GPU.md).
+
+**Debian 13**
+
+```sh
+sudo apt update
+sudo apt install build-essential pkg-config libxkbcommon-dev libseat-dev \
+  libinput-dev libudev-dev libdrm-dev libpam0g-dev libwayland-dev dpkg-dev
+```
+
+**Fedora 44**
+
+```sh
+sudo dnf install gcc gcc-c++ make pkgconf-pkg-config libxkbcommon-devel \
+  libseat-devel libinput-devel systemd-devel libdrm-devel pam-devel \
+  wayland-devel rpm-build tar gzip findutils file
+```
+
+**Arch Linux**
+
+```sh
+sudo pacman -Syu --needed base-devel libxkbcommon seatd libinput systemd-libs libdrm pam wayland
+```
+
+Build the desktop, compositor, viewer and lock helper as a regular user. The commands below put the executables in `target/release/`.
+
+```sh
+cargo build --release --locked
+cargo build --release --locked --manifest-path compositor/Cargo.toml --features drm --target-dir target
+cargo build --release --locked --manifest-path viewer/Cargo.toml --target-dir target
+rustc --edition=2024 -O linux/lock-auth.rs -o target/release/lock-auth
+```
+
+For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-native.sh` from an existing Linux desktop. To create installable packages, choose the command for your host.
+
+| Host | Build command | Output directory |
+| --- | --- | --- |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.1.0 8 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.1.0 8 rpm` | `dist/` |
+| Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
+
+On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
+
+### Build packages in Docker
+
+GitHub Actions runs the same [packaging script](linux/packages/ci.sh) in three distribution containers on pushes, pull requests and manual dispatches. To reproduce a build locally on an x86_64 Docker host, select one of these pairs.
+
+| Target | Container image |
+| --- | --- |
+| `debian` | `rust:slim-trixie` |
+| `fedora` | `fedora:44` |
+| `arch` | `archlinux:base` |
+
+```sh
+target=debian
+image=rust:slim-trixie
+out=$(mktemp -d)
+docker run --rm --platform linux/amd64 \
+  -v "$PWD:/source:ro" -v "$out:/out" \
+  "$image" bash /source/linux/packages/ci.sh "$target"
+(cd "$out" && sha256sum -c SHA256SUMS)
+printf 'Packages in %s\n' "$out"
+```
+
+## Install on Linux
+
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.1.0-8`. Substitute the filename from your build if it differs.
+
+### Debian 13
+
+```sh
+sudo apt install ./vetrune-desktop_0.1.0-8_amd64.deb
+```
+
+### Fedora 44
+
+```sh
+sudo dnf install ./vetrune-desktop-0.1.0-8.x86_64.rpm
+```
+
+### Arch Linux
+
+```sh
+sudo pacman -U ./vetrune-desktop-0.1.0-8-x86_64.pkg.tar.zst
+vetrune-desktop --check
+```
+
+### Graphical installer for Debian and Fedora
+
+You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
+
+```sh
+installer=./Vetrune-Debian-0.1.0-8-x86_64.run
+chmod +x "$installer"
+"$installer" --check
+"$installer"
+```
+
+The wizard needs `pkexec` and a running polkit authentication agent. It checks the distribution and embedded package, then offers kernel, driver and application choices. Review the planned changes before approving the system prompt.
+
+### Start your first session
+
+Save your work and sign out. In the login screen's session menu, choose **Vetrune Desktop** and sign in. If the option is missing, check that the package installed `/usr/share/wayland-sessions/vetrune.desktop` and that your display manager lists Wayland sessions. You can select your previous desktop again on the next login.
+
+See the [Debian and Fedora packaging guide](linux/packages/README.md) and [Arch Linux instructions](arch/README.md) for details.
+
+### Install an entire operating system
+
+The [live installation guides](linux/live/README.md) cover installing an entire operating system from bootable media. The package workflows above do not build ISOs. Use a disposable virtual disk for a first installation. Partitioning can erase existing data.
+
+For **Arch Linux x86_64**, build a local package with `makepkg -s` as described above. From the repository root on an Arch Linux build machine, install the ISO tools and run the following commands.
+
+```sh
+sudo pacman -Syu --needed archiso grub freetype2 ttf-dejavu mtools libisoburn
+cargo build --release --locked --manifest-path arch/live/installer/Cargo.toml --target-dir arch/live/installer/target
+package=$(cd arch && makepkg --packagelist | grep '/vetrune-desktop-[0-9].*-x86_64\.pkg\.tar\.zst
+sudo ./arch/live/build-iso.sh "$package" /var/tmp/vetrune-iso
+```
+
+Boot the resulting ISO in UEFI mode with Secure Boot disabled. The [Arch installer](arch/live/README.md) requires network access and an empty internal drive of at least 32 GiB. Back up your files first. The installer is designed for a fresh installation. It does not preserve existing partitions or set up dual boot. Check the target drive and partition plan carefully before confirming. When the installation completes, remove the live medium and reboot.
+
+## Development
+
+| Path | Purpose |
+| --- | --- |
+| [src](src/) | Desktop shell, applications and Rust utilities |
+| [compositor](compositor/) | Smithay compositor, input handling and DRM/KMS backend |
+| [viewer](viewer/) | Native wgpu viewer and rendering code shared with direct mode |
+| [shared](shared/) | Display geometry, layer transport and preference storage |
+| [locales](locales/) | English and Russian interface strings |
+| [linux](linux/) and [arch](arch/) | Sessions, packages and live installation tools |
+
+Use the checked-in lockfiles when checking a change on Linux.
+
+```sh
+cargo check --locked
+cargo check --locked --manifest-path compositor/Cargo.toml --features drm
+cargo check --locked --manifest-path viewer/Cargo.toml
+```
+
+When reporting a graphics issue, include the launch mode, distribution, GPU, driver and display resolution. Remove identifying details from logs. The [Russian manual](README.ru.md) covers application settings, keyboard shortcuts, fingerprint authentication and known limitations in more detail.
+
+## License
+
+Vetrune's original code and documentation are available under the [MIT License](LICENSE). The compositor incorporates code from Smithay's Smallvil example. Its [original MIT notice](compositor/LICENSE-Smithay.txt) is preserved. Third-party dependencies and locally supplied fonts, icons and themes retain their respective licenses.
+ | head -n 1)
+sudo ./arch/live/build-iso.sh "$package" /var/tmp/vetrune-iso
+```
+
+Boot the resulting ISO in UEFI mode with Secure Boot disabled. The [Arch installer](arch/live/README.md) requires network access and an empty internal drive of at least 32 GiB. Back up your files first. The installer is designed for a fresh installation. It does not preserve existing partitions or set up dual boot. Check the target drive and partition plan carefully before confirming. When the installation completes, remove the live medium and reboot.
+
+## Development
+
+| Path | Purpose |
+| --- | --- |
+| [src](src/) | Desktop shell, applications and Rust utilities |
+| [compositor](compositor/) | Smithay compositor, input handling and DRM/KMS backend |
+| [viewer](viewer/) | Native wgpu viewer and rendering code shared with direct mode |
+| [shared](shared/) | Display geometry, layer transport and preference storage |
+| [locales](locales/) | English and Russian interface strings |
+| [linux](linux/) and [arch](arch/) | Sessions, packages and live installation tools |
+
+Use the checked-in lockfiles when checking a change on Linux.
+
+```sh
+cargo check --locked
+cargo check --locked --manifest-path compositor/Cargo.toml --features drm
+cargo check --locked --manifest-path viewer/Cargo.toml
+```
+
+When reporting a graphics issue, include the launch mode, distribution, GPU, driver and display resolution. Remove identifying details from logs. The [Russian manual](README.ru.md) covers application settings, keyboard shortcuts, fingerprint authentication and known limitations in more detail.
+
+## License
+
+Vetrune's original code and documentation are available under the [MIT License](LICENSE). The compositor incorporates code from Smithay's Smallvil example. Its [original MIT notice](compositor/LICENSE-Smithay.txt) is preserved. Third-party dependencies and locally supplied fonts, icons and themes retain their respective licenses.

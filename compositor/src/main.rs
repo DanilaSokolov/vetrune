@@ -1,0 +1,272 @@
+#![allow(irrefutable_let_patterns)]
+mod bridge;
+mod control;
+mod decoration;
+#[path = "../../shared/display.rs"]
+mod display;
+mod export;
+mod grabs;
+mod handlers;
+mod input;
+mod layout;
+mod lock;
+mod lock_art;
+#[cfg_attr(not(feature = "drm"), allow(dead_code))]
+#[path = "../../shared/monitors.rs"]
+mod monitors;
+#[cfg(all(target_os = "linux", feature = "drm"))]
+mod native;
+#[cfg(all(target_os = "linux", feature = "drm"))]
+mod native_input;
+#[path = "../../shared/preferences.rs"]
+mod preferences;
+mod rearrange;
+#[cfg(all(target_os = "linux", feature = "drm"))]
+#[path = "../../viewer/src/render.rs"]
+mod render;
+mod scene;
+mod state;
+mod title_pixels;
+mod winit;
+#[path = "../../shared/wire.rs"]
+mod wire;
+
+use smithay::reexports::{
+    calloop::{channel, EventLoop},
+    wayland_server::{Display, DisplayHandle},
+};
+pub use state::Smallvil;
+use std::time::{Duration, Instant};
+
+const MAX_HZ: i32 = 180;
+
+fn frame_interval(hz: u32) -> Duration {
+    Duration::from_nanos(1_000_000_000u64.div_ceil(u64::from(hz)))
+}
+
+pub struct CalloopData {
+    state: Smallvil,
+    display_handle: DisplayHandle,
+    subscribers: control::Subscribers,
+}
+
+fn wait_for_frame(pending: bool, next: Instant, now: Instant) -> Option<Duration> {
+    pending.then(|| next.saturating_duration_since(now))
+}
+
+type Draw = Box<dyn FnMut(&mut Smallvil) -> Result<bool, Box<dyn std::error::Error>>>;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if let Ok(env_filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
+        tracing_subscriber::fmt().with_env_filter(env_filter).init();
+    } else {
+        tracing_subscriber::fmt().init();
+    }
+
+    let direct = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => false,
+        [arg] if arg == "--drm" => true,
+        _ => return Err("Usage: vetrune-compositor [--drm]".into()),
+    };
+    if direct && !cfg!(all(target_os = "linux", feature = "drm")) {
+        return Err(
+            "Direct output requires Linux and a compositor built with --features drm".into(),
+        );
+    }
+    if direct && std::env::var_os("VETRUNE_SOCKET").is_none() {
+        return Err("Start via linux-native.sh --drm to set up a private runtime".into());
+    }
+    if direct && !std::path::Path::new("/dev/dri").is_dir() {
+        return Err(
+            "No /dev/dri devices. Use --drm from a physical Linux VT with a KMS driver.".into(),
+        );
+    }
+    let mut event_loop = EventLoop::<CalloopData>::try_new()?;
+    let display = Display::<Smallvil>::new()?;
+    let display_handle = display.handle();
+    let state = Smallvil::new(
+        &mut event_loop,
+        display,
+        if direct { "seat0" } else { "winit" },
+    )?;
+    let mut data = CalloopData {
+        state,
+        display_handle,
+        subscribers: Default::default(),
+    };
+    let mut draw: Draw = if direct {
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        {
+            native::init(&mut event_loop, &mut data)?
+        }
+        #[cfg(not(all(target_os = "linux", feature = "drm")))]
+        unreachable!()
+    } else {
+        Box::new(winit::init_winit(&mut event_loop, &mut data)?)
+    };
+
+    let (tx, requests) = channel::channel();
+    control::listen(tx.clone())?;
+    if !direct {
+        bridge::listen(tx.clone())?;
+    }
+    event_loop
+        .handle()
+        .insert_source(requests, move |event, _, data| {
+            use control::Request::*;
+            match event {
+                channel::Event::Msg(Command(line, reply)) => {
+                    if line.trim() == "lock" {
+                        let _ = reply.send(
+                            if data.state.lock_session() {
+                                "locked"
+                            } else {
+                                "unavailable"
+                            }
+                            .into(),
+                        );
+                        return;
+                    }
+                    if data.state.lock.is_some() {
+                        let _ = reply.send(String::new());
+                        return;
+                    }
+                    if !direct && (line.trim() == "resolution" || line.starts_with("resolution ")) {
+                        if let Some(request) = line.trim().strip_prefix("resolution ") {
+                            let Some((w, h)) = request
+                                .split_once('x')
+                                .and_then(|(w, h)| {
+                                    Some((w.parse::<i32>().ok()?, h.parse::<i32>().ok()?))
+                                })
+                                .filter(|(w, h)| {
+                                    (1024..=5120).contains(w) && (720..=2880).contains(h)
+                                })
+                            else {
+                                let _ = reply.send("invalid".into());
+                                return;
+                            };
+                            data.state.resize_nested(w, h);
+                        }
+                        let (w, h) = data.state.output_size();
+                        let _ = reply.send(format!("{w}x{h}"));
+                        return;
+                    }
+                    if let Some(value) = line.trim().strip_prefix("power-fps ") {
+                        let result = match value.trim() {
+                            "60" => Some(60),
+                            "90" => Some(90),
+                            "180" => Some(180),
+                            _ => None,
+                        };
+                        if let Some(hz) = result {
+                            if data.state.power_hz != hz {
+                                data.state.power_hz = hz;
+                                data.state.pending_frame = true;
+                                data.state.force_redraw = true;
+                            }
+                            let _ = reply.send("ok".into());
+                        } else {
+                            let _ = reply.send(String::new());
+                        }
+                        return;
+                    }
+                    #[cfg(all(target_os = "linux", feature = "drm"))]
+                    if direct && (line.trim() == "displays" || line.starts_with("displays ")) {
+                        data.state.pending_frame |= data.state.screens.request(line.trim(), reply);
+                        return;
+                    }
+                    if !matches!(line.trim(), "list" | "snapshot" | "layout" | "frames") {
+                        data.state.pending_frame = true;
+                    }
+                    let _ = reply.send(data.state.control(&line));
+                }
+                channel::Event::Msg(Subscribe(stream)) => {
+                    data.subscribers.subscribe(stream, &mut data.state)
+                }
+                channel::Event::Msg(Viewer(sink)) => {
+                    data.state.viewer = sink;
+                    data.state.pending_frame = true;
+                    data.state.force_redraw = true;
+                }
+                channel::Event::Msg(Shutdown) | channel::Event::Closed => data.state.stopped = true,
+            }
+        })?;
+    println!("Wayland socket: {:?}", data.state.socket_name);
+    let mut command = data.state.client("desktop");
+    command.env_remove("VETRUNE_CAN_LOCK");
+    if lock::available() {
+        command.env("VETRUNE_CAN_LOCK", "1");
+    }
+    let mut shell = command.env("VETRUNE_DOCK_SURFACE", "1").spawn()?;
+    if direct && std::env::var_os("VETRUNE_LOGIN_SESSION").is_some() {
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("missing runtime")?;
+        std::fs::write(
+            std::path::PathBuf::from(runtime).join("session-ready"),
+            b"1",
+        )?;
+    }
+    std::thread::spawn(move || {
+        eprintln!("Shell exited: {:?}", shell.wait());
+        let _ = tx.send(control::Request::Shutdown);
+    });
+
+    // No periodic timer. Input and client messages wake poll even when a
+    // frame deadline is pending. Slow frames are never replayed to catch up.
+    let mut next = Instant::now();
+    while !data.state.stopped {
+        let timeout = wait_for_frame(data.state.pending_frame, next, Instant::now());
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        let timeout = timeout
+            .into_iter()
+            .chain(
+                data.state
+                    .screens
+                    .deadline()
+                    .map(|t| t.saturating_duration_since(Instant::now())),
+            )
+            .min();
+        let timeout = timeout
+            .into_iter()
+            .chain(data.state.lock.as_ref().map(lock::Lock::timeout))
+            .min();
+        event_loop.dispatch(timeout, &mut data)?;
+        data.state.tick_lock();
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        if data
+            .state
+            .screens
+            .deadline()
+            .is_some_and(|t| t <= Instant::now())
+        {
+            data.state.pending_frame = true;
+        }
+        let now = Instant::now();
+        if data.state.pending_frame && now >= next {
+            next = now + frame_interval(data.state.power_hz);
+            data.state.pending_frame = draw(&mut data.state)?;
+            if data.state.lock.is_none() {
+                data.subscribers.publish(&mut data.state);
+            }
+        }
+        data.display_handle.flush_clients()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn idle_sleeps_until_an_event_and_busy_frames_are_capped() {
+        let now = Instant::now();
+        assert_eq!(wait_for_frame(false, now, now), None);
+        let interval = frame_interval(MAX_HZ as u32);
+        assert_eq!(wait_for_frame(true, now + interval, now), Some(interval));
+        assert_eq!(
+            wait_for_frame(true, now, now + interval),
+            Some(Duration::ZERO)
+        );
+        assert!(interval * 180 >= Duration::from_secs(1));
+        assert!(interval * 179 < Duration::from_secs(1));
+    }
+}

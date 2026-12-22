@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Vetrune
+Type=X-GNOME-Metatheme
+Comment=Readable Vetrune GTK theme
+
+[X-GNOME-Metatheme]
+GtkTheme=Vetrune

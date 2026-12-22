@@ -1,0 +1,59 @@
+Energy	Energy
+No system battery detected	No system battery detected
+No battery	No battery
+Charging	Charging
+Discharging	Discharging
+Fully charged	Fully charged
+Not charging	Not charging
+Battery status unavailable	Battery status unavailable
+power.hour	h
+power.minute	min
+power.watt	W
+power.wh	Wh
+power.mhz	MHz
+Time to full	Time to full
+Time remaining	Time remaining
+Charging power	Charging power
+Discharge power	Discharge power
+Battery power	Battery power
+Open energy monitor	Open energy monitor
+Reading sensors…	Reading sensors…
+External power	External power
+On battery	On battery
+Power source	Power source
+Energy stored	Energy stored
+Battery health	Battery health
+Cycle count	Cycle count
+Charge level	Charge level
+Discharge	Discharge
+24 hours	24 hours
+1 hour	1 hour
+No discharge readings	No discharge readings
+Charge data unavailable	Charge data unavailable
+24 hours ago	24 hours ago
+1 hour ago	1 hour ago
+Now	Now
+Mean frequency	Mean frequency
+No active sensor	No active sensor
+Battery readings only · Missing sensors appear as a dash	Battery readings only · Missing sensors appear as a dash
+power.title	Power
+power.heading	Power profile
+power.auto	Automatic
+power.saver	Power Saver
+power.balanced	Balanced
+power.performance	Performance
+power.auto.help	Balanced on AC, Power Saver on battery
+power.saver.help	Lighter Liquid Glass · Up to 60 FPS
+power.balanced.help	Everyday work · Up to 90 FPS
+power.performance.help	Demanding workloads · Up to 180 FPS
+power.save_error	Could not save the power profile.
+power.wait	Waiting for the Vetrune session to apply the profile.
+power.no_compositor	The compositor has not confirmed the frame limit.
+power.external	Linux is using a different profile. Select your profile again to retry.
+power.unavailable	The Linux power profile service is unavailable.
+power.unsupported	Linux does not offer this profile on this device.
+power.denied	Linux denied the profile change.
+power.timeout	The Linux power service did not respond in time.
+power.failed	Linux could not confirm the profile change.
+power.limit	Up to
+power.session	The profile will take effect in a Vetrune session on Linux.

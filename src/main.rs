@@ -1,0 +1,483 @@
+mod app_data;
+mod appicons;
+mod arch_install;
+mod brand;
+mod browser;
+mod calendar;
+mod controls;
+mod desk;
+mod display;
+mod distro;
+#[cfg(target_os = "linux")]
+mod distro_install;
+mod dock;
+mod editor;
+mod fileops;
+mod files;
+mod fingerprint;
+mod foldericons;
+mod glyph;
+mod greeter;
+mod i18n;
+mod installer;
+#[path = "../shared/landscape.rs"]
+mod landscape;
+mod launcher;
+mod levels;
+mod login;
+mod mail;
+mod material;
+mod menubar;
+mod monitor;
+#[path = "../shared/monitors.rs"]
+mod monitors;
+mod notes;
+mod notifications;
+mod packages;
+mod pins;
+mod power;
+#[path = "../shared/preferences.rs"]
+mod preferences;
+mod preview;
+mod radios;
+mod screens;
+mod settings;
+mod store;
+mod syntax;
+mod sysinfo;
+mod terminal;
+mod theme;
+#[cfg(target_os = "linux")]
+mod tools;
+mod tour;
+mod tour_art;
+mod watch;
+mod windows;
+use eframe::egui::*;
+
+#[derive(Default)]
+struct Shell {
+    checked_welcome: bool,
+    cfg: settings::Config,
+    status: menubar::StatusArea,
+    desktop: desk::Desktop,
+    brand: Option<distro::Brand>,
+    layout: String,
+    wallpaper: Option<(TextureHandle, TextureHandle)>,
+    dock: dock::Dock,
+    trash_count: usize,
+    error: String,
+    overlay: Option<(Rect, windows::OverlayKind)>,
+    clients: Vec<windows::WindowInfo>,
+    watch: watch::Watch,
+    feed: windows::Feed,
+}
+
+fn landscape(ctx: &Context, variant: usize) -> (TextureHandle, TextureHandle) {
+    if variant == 4
+        && let Some(pixels) = theme::wallpaper()
+    {
+        return upload_landscape(ctx, pixels);
+    }
+    let (width, height) = display::size();
+    let mut pixels = Vec::with_capacity(width * height);
+    for j in 0..height {
+        for i in 0..width {
+            let (x, y) = (i as f32 / width as f32, j as f32 / height as f32);
+            let [r, g, b] = landscape::color(x, y, variant);
+            pixels.push(Color32::from_rgb(r, g, b));
+        }
+    }
+    upload_landscape(ctx, pixels)
+}
+fn upload_landscape(ctx: &Context, pixels: Vec<Color32>) -> (TextureHandle, TextureHandle) {
+    notifications::remember_wallpaper(ctx, &pixels, display::size());
+    let dock = material::dock_texture(ctx, &pixels);
+    let bg = ctx.load_texture(
+        "coast",
+        ColorImage::new(display::size().into(), pixels),
+        TextureOptions::LINEAR,
+    );
+    (bg, dock)
+}
+
+impl eframe::App for Shell {
+    fn clear_color(&self, _: &Visuals) -> [f32; 4] {
+        [0.; 4]
+    }
+
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        if display::resize_shell(ctx) {
+            self.wallpaper = None;
+            self.overlay = None;
+            windows::overlay(None);
+            ctx.request_repaint();
+        }
+        // The shell surface must be mapped before a second toplevel starts.
+        if !self.checked_welcome {
+            if ctx.cumulative_frame_nr() == 0 {
+                ctx.request_repaint();
+            } else {
+                self.checked_welcome = true;
+                let welcome = if std::env::var_os("VETRUNE_LIVE_STARTED").is_some()
+                    && std::path::Path::new("/run/archiso/bootmnt").is_dir()
+                    && std::path::Path::new("/usr/local/lib/vetrune-live/vetrune-install-helper")
+                        .is_file()
+                {
+                    std::env::current_exe().and_then(|exe| {
+                        let mut child = std::process::Command::new(exe)
+                            .arg("--arch-install")
+                            .spawn()?;
+                        std::thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                        Ok(())
+                    })
+                } else {
+                    tour::launch(true)
+                };
+                if let Err(e) = welcome {
+                    self.error = e.to_string();
+                }
+            }
+        }
+        self.status.notifications.update(ctx);
+        let feed = self.feed.take(ctx);
+        let windows_changed = feed.is_some();
+        if let Some((layout, clients)) = feed {
+            self.layout = layout;
+            self.clients = clients;
+        }
+        let mut paths = vec![
+            settings::config_path(),
+            desk::desktop_path(),
+            preferences::path(pins::Location::Desktop.key()),
+            preferences::path(pins::Location::Dock.key()),
+        ];
+        paths.extend(launcher::desktop_directories());
+        paths.extend(fileops::trash_dirs().map(|(files, _)| files));
+        let refresh = i18n::changed(&mut self.watch, ctx, paths);
+        if refresh {
+            i18n::refresh();
+
+            self.trash_count = fileops::trash_count();
+            let next = settings::Config::load();
+            if next.wallpaper != self.cfg.wallpaper
+                || next.theme != self.cfg.theme
+                || next.theme_epoch != self.cfg.theme_epoch
+            {
+                self.wallpaper = None;
+            }
+            self.cfg = next;
+        }
+        let tex = self
+            .wallpaper
+            .get_or_insert_with(|| landscape(ctx, self.cfg.wallpaper))
+            .clone();
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            let r = ui.max_rect();
+            let p = ui.painter().clone();
+            p.image(
+                tex.0.id(),
+                r,
+                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                Color32::WHITE,
+            );
+
+            let variant = self.cfg.wallpaper;
+            let area = Rect::from_min_max(r.min + vec2(0., 32.), r.max - vec2(0., 112.));
+            self.desktop.show(ui, area, refresh);
+            let brand = self.brand.get_or_insert_with(|| distro::Brand::load(ctx));
+            menubar::show(
+                ui,
+                &self.clients,
+                &mut self.cfg,
+                &self.layout,
+                brand,
+                &mut self.status,
+            );
+            if variant != self.cfg.wallpaper {
+                self.wallpaper = None;
+            }
+            self.dock.show(
+                ui,
+                &tex.1,
+                &self.cfg,
+                &self.clients,
+                self.trash_count,
+                refresh,
+                windows_changed,
+                &mut self.error,
+            );
+            if !self.error.is_empty() {
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    &self.error,
+                    FontId::proportional(18.),
+                    Color32::WHITE,
+                );
+            }
+        });
+        let popup = ctx.memory(|m| {
+            m.areas()
+                .visible_layer_ids()
+                .into_iter()
+                .filter(|l| l.order == Order::Foreground && l.id != notifications::banner_id())
+                .filter_map(|l| m.area_rect(l.id))
+                .filter(|r| r.is_positive() && r.width() < 800.)
+                .max_by_key(|r| r.area() as i32)
+        });
+        let overlay = if let Some(rect) = popup {
+            let kind = if Popup::is_id_open(ctx, notifications::center_id()) {
+                windows::OverlayKind::Center
+            } else {
+                windows::OverlayKind::Menu
+            };
+            Some((rect, kind))
+        } else {
+            self.status
+                .notifications
+                .banner(ctx)
+                .map(|r| (r, windows::OverlayKind::Banner))
+        };
+        if self.overlay != overlay {
+            self.overlay = overlay;
+            windows::overlay(overlay.map(|(r, kind)| {
+                let scale = ctx.pixels_per_point();
+                (Rect::from_min_max(r.min * scale, r.max * scale), kind)
+            }));
+        }
+    }
+}
+
+fn class_matches(class: &str, expected: &str) -> bool {
+    class
+        .split('.')
+        .any(|part| part.eq_ignore_ascii_case(expected))
+}
+
+fn install_fonts(ctx: &Context) {
+    ctx.set_zoom_factor(display::scale());
+    let mut fonts = FontDefinitions::default();
+    for (name, family, file) in [
+        ("UI", FontFamily::Proportional, "/etc/vetrune-ui-font"),
+        ("Mono", FontFamily::Monospace, "/etc/vetrune-mono-font"),
+    ] {
+        if let Some(data) = theme::font(name, file) {
+            fonts
+                .font_data
+                .insert(name.into(), FontData::from_owned(data).into());
+            fonts
+                .families
+                .entry(family)
+                .or_default()
+                .insert(0, name.into());
+        }
+    }
+    ctx.set_fonts(fonts);
+}
+
+fn main() -> eframe::Result {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--power-profile")) {
+        let mut args = std::env::args_os().skip(2);
+        let value = args.next();
+        let mode = value
+            .as_deref()
+            .and_then(|s| s.to_str())
+            .filter(|_| args.next().is_none())
+            .unwrap_or_default();
+        if let Err(error) = power::select_profile(mode) {
+            eprintln!(
+                "Vetrune Power: {error}\nUsage: desktop --power-profile automatic|power-saver|balanced|performance"
+            );
+            std::process::exit(1)
+        }
+        println!("Saved Vetrune power preference: {mode}");
+        return Ok(());
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--power-json")) {
+        let args: Vec<_> = std::env::args_os().skip(2).collect();
+        let root = match args.as_slice() {
+            [] => None,
+            [flag, path] if flag == "--sysfs" && std::path::Path::new(path).is_dir() => {
+                Some(std::path::Path::new(path))
+            }
+            _ => {
+                eprintln!("Usage: desktop --power-json [--sysfs DIRECTORY]");
+                std::process::exit(2)
+            }
+        };
+        if let Err(err) =
+            serde_json::to_writer_pretty(std::io::stdout().lock(), &power::Sample::read(root))
+        {
+            eprintln!("Vetrune Power: {err}");
+            std::process::exit(1);
+        }
+        println!();
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--apply-live-plan")) {
+        if let Err(e) = distro_install::live::apply() {
+            eprintln!("Vetrune: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if distro_install::bundled() {
+        i18n::refresh();
+        return distro_install::run();
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .next()
+        .is_some_and(|s| std::path::Path::new(&s).ends_with("desktop"))
+    {
+        tools::dispatch();
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--print-resolution")) {
+        let (w, h) = display::size();
+        println!("{w}x{h}");
+        return Ok(());
+    }
+    i18n::refresh();
+    let exe = std::env::args_os().next().map(std::path::PathBuf::from);
+    let binary = exe
+        .as_deref()
+        .and_then(std::path::Path::file_name)
+        .and_then(|s| s.to_str());
+    let mode = std::env::args_os().nth(1);
+    let command = match binary {
+        Some(name) if name.starts_with("vetrune-") => Some(name),
+        _ => mode.as_deref().and_then(|s| s.to_str()),
+    };
+    match command {
+        Some("vetrune-calendar" | "--calendar") => {
+            if windows::activate_existing("vetrune-calendar") {
+                return Ok(());
+            }
+            return calendar::run();
+        }
+        Some("vetrune-notes" | "--notes") => {
+            if windows::activate_existing("vetrune-notes") {
+                return Ok(());
+            }
+            return notes::run();
+        }
+        Some("vetrune-mail" | "--mail") => {
+            if windows::activate_existing("vetrune-mail") {
+                return Ok(());
+            }
+            return mail::run();
+        }
+        _ => {}
+    }
+    let mut args = std::env::args_os();
+    if args
+        .next()
+        .is_some_and(|s| std::path::Path::new(&s).ends_with("vetrune-editor"))
+    {
+        return editor::run(args.next().map(Into::into));
+    }
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--editor")) {
+        return editor::run(args.next().map(Into::into));
+    }
+    match std::env::args().nth(1).as_deref() {
+        Some("--tour") => return tour::run(false),
+        Some("--welcome") => return tour::run(true),
+        #[cfg(target_os = "linux")]
+        Some("--live-install") if !std::path::Path::new("/run/archiso/bootmnt").is_dir() => {
+            return distro_install::run_live();
+        }
+        Some("--arch-install-preview") => return arch_install::run(true),
+        Some("--arch-install" | "--live-install") => {
+            if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
+                || !std::path::Path::new("/run/archiso/bootmnt").is_dir()
+                || !std::path::Path::new("/usr/local/lib/vetrune-live/vetrune-install-helper")
+                    .is_file()
+            {
+                eprintln!(
+                    "Installation requires the Vetrune Arch Live ISO. Use --arch-install-preview for a read-only preview."
+                );
+                std::process::exit(2);
+            }
+            return arch_install::run(false);
+        }
+        Some("--store") => return store::run(),
+        Some("--energy") => return monitor::run(true),
+        Some("--monitor") => return monitor::run(false),
+        Some("--greeter-preview") => return greeter::run(true),
+        Some("--greeter") => {
+            if !cfg!(target_os = "linux") || std::env::var_os("GREETD_SOCK").is_none() {
+                eprintln!(
+                    "The login screen requires a Linux greetd session. Use --greeter-preview for a read-only preview."
+                );
+                std::process::exit(2);
+            }
+            return greeter::run(false);
+        }
+        _ => (),
+    }
+    if std::env::args_os()
+        .next()
+        .is_some_and(|s| std::path::Path::new(&s).ends_with("vetrune-store"))
+    {
+        return store::run();
+    }
+    if std::env::args_os()
+        .next()
+        .is_some_and(|s| std::path::Path::new(&s).ends_with("vetrune-monitor"))
+    {
+        return monitor::run(false);
+    }
+    if matches!(command, Some("vetrune-apps" | "--apps" | "--search")) {
+        if windows::activate_existing("vetrune-apps") {
+            return Ok(());
+        }
+        return launcher::run(mode.as_deref() == Some(std::ffi::OsStr::new("--search")));
+    }
+    if std::env::args_os()
+        .next()
+        .is_some_and(|s| std::path::Path::new(&s).ends_with("vetrune-terminal"))
+        || std::env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--terminal")
+    {
+        return terminal::run();
+    }
+    if std::env::args_os()
+        .next()
+        .is_some_and(|s| std::path::Path::new(&s).ends_with("vetrune-settings"))
+    {
+        return settings::run();
+    }
+    if std::env::args_os()
+        .next()
+        .is_some_and(|s| std::path::Path::new(&s).ends_with("vetrune-files"))
+        || std::env::args_os()
+            .nth(1)
+            .is_some_and(|arg| arg == "--files")
+    {
+        return browser::run();
+    }
+    #[cfg(target_os = "linux")]
+    let _polkit_agent = fingerprint::access::Agent::start();
+    let options = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_decorations(false)
+            .with_inner_size(display::viewport())
+            .with_position([0., 0.]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Desktop",
+        options,
+        Box::new(|cc| {
+            install_fonts(&cc.egui_ctx);
+            cc.egui_ctx.set_visuals(Visuals::light());
+            Ok(Box::new(Shell::default()))
+        }),
+    )
+}

@@ -1,0 +1,35 @@
+Could not create private setup directory	Не удалось создать защищённую папку установщика
+Could not determine the Linux distribution	Не удалось определить дистрибутив Linux
+Could not determine the Linux distribution version	Не удалось определить версию дистрибутива Linux
+Could not locate the running setup executable	Не удалось найти запущенный установщик
+Embedded setup executable is unreadable	Невозможно прочитать исполняемый файл установщика
+Embedded setup executable is truncated	Исполняемый файл установщика повреждён или обрезан
+Embedded package marker is missing	Отсутствует маркер встроенного пакета
+Embedded package metadata is invalid	Метаданные встроенного пакета недействительны
+Embedded package format is unsupported	Формат встроенного пакета не поддерживается
+Embedded package is corrupt	Встроенный пакет повреждён
+Embedded package is truncated	Встроенный пакет обрезан
+Embedded package path is invalid	Недействительный путь встроенного пакета
+Could not extract embedded package	Не удалось извлечь встроенный пакет
+Only x86_64 systems are supported	Поддерживаются только системы x86_64
+Setup executable is not an x86_64 ELF	Установщик не является ELF-файлом x86_64
+This package requires Debian 13 or newer	Для этого пакета требуется Debian 13 или новее
+This package requires Fedora 44 or newer	Для этого пакета требуется Fedora 44 или новее
+Required package metadata tool is unavailable	Недоступна утилита чтения метаданных пакета
+Could not read package metadata	Не удалось прочитать метаданные пакета
+Package metadata is not valid UTF-8	Метаданные пакета содержат недопустимый UTF-8
+Vetrune package metadata is invalid	Метаданные пакета Vetrune недействительны
+SHA256 utility is unavailable	Недоступна утилита SHA256
+Could not calculate package checksum	Не удалось вычислить контрольную сумму пакета
+SHA256 utility returned an invalid checksum	Утилита SHA256 вернула недействительную контрольную сумму
+SHA256 verification failed	Проверка SHA256 не пройдена
+Verifying package checksum…	Проверка контрольной суммы пакета…
+Could not start package manager	Не удалось запустить менеджер пакетов
+Could not capture package manager output	Не удалось получить вывод менеджера пакетов
+Could not wait for package manager	Не удалось дождаться завершения менеджера пакетов
+Package manager failed	Менеджер пакетов завершился с ошибкой
+Installing Vetrune Desktop…	Установка Vetrune Desktop…
+Verifying installed version…	Проверка установленной версии…
+Package was installed but its version could not be verified	Пакет установлен, но его версию не удалось проверить
+Vetrune session was not installed	Сеанс Vetrune не был установлен
+Installation finished successfully.	Установка успешно завершена.

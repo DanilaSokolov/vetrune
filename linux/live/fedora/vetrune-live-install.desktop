@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install Fedora with Vetrune
+Name[ru]=Установить Fedora с Vetrune
+Comment=Install Fedora and Vetrune to a selected disk
+Comment[ru]=Установить Fedora и Vetrune на выбранный диск
+Exec=/usr/lib/vetrune/bin/desktop --live-install
+TryExec=/usr/lib/vetrune/bin/desktop
+Icon=vetrune
+Terminal=false
+Categories=System;Settings;
+Keywords=Fedora;Vetrune;install;
+Keywords[ru]=Fedora;Vetrune;установка;
+StartupNotify=true

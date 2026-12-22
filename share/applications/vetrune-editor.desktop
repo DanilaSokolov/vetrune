@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+Name[ru]=Текстовый редактор
+Exec=vetrune-editor %f
+TryExec=vetrune-editor
+Icon=accessories-text-editor
+Terminal=false
+Categories=Utility;TextEditor;
+NoDisplay=true
+MimeType=text/plain;text/markdown;text/csv;text/rust;text/x-rust;text/x-python;text/x-csrc;text/x-chdr;text/x-c++src;text/x-c++hdr;text/x-go;text/x-java;text/x-shellscript;application/x-shellscript;application/json;application/toml;application/yaml;text/yaml;text/css;text/javascript;application/javascript;text/x-log;

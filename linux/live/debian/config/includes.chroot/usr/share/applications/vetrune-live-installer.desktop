@@ -1,0 +1,13 @@
+[Desktop Entry]
+Name=Install Debian with Vetrune
+Name[ru]=Установить Debian с Vetrune
+Comment=Install Vetrune to a disk
+Comment[ru]=Установить Vetrune на диск
+Exec=/usr/lib/vetrune/bin/desktop --live-install
+TryExec=/usr/lib/vetrune/bin/desktop
+Icon=vetrune
+Terminal=false
+Type=Application
+Categories=System;Settings;
+StartupNotify=true
+X-Vetrune-LiveInstaller=true

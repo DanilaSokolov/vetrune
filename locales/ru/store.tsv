@@ -1,0 +1,66 @@
+App Store	Магазин приложений
+Software catalog	Каталог программ
+Categories	Категории
+Featured	Подборка
+Browsers	Браузеры
+Communication	Общение
+Office	Офис
+Graphics	Графика
+Multimedia	Мультимедиа
+Development	Разработка
+Games	Игры
+Utilities	Утилиты
+Sources	Источники
+Include AUR	Подключить AUR
+AUR sends searches to aur.archlinux.org. Community recipes are not verified.	Запросы отправляются на aur.archlinux.org. Рецепты сообщества не проверены.
+Cannot save preference	Не удалось сохранить выбор
+Local package index	Локальный индекс пакетов
+Unsupported distribution	Дистрибутив пока не поддерживается
+Search all packages	Поиск по всем пакетам
+Clear search	Очистить поиск
+Installed only	Установленные
+No matching packages	Подходящие пакеты не найдены
+Installed	Установлен
+Copy package name	Скопировать имя пакета
+Search failed	Ошибка поиска
+Package search is not supported on this distribution	Поиск пакетов для этого дистрибутива пока недоступен
+Invalid package search query	Недопустимый поисковый запрос
+Package search query is too long	Слишком длинный запрос
+Package manager is unavailable	Менеджер пакетов недоступен
+Package manager timed out	Менеджер пакетов не ответил вовремя
+Package search failed	Не удалось выполнить поиск пакетов
+Installed package state is unavailable	Не удалось определить установленные пакеты
+AUR search is available only on Arch	Поиск в AUR доступен только на Arch Linux
+AUR search requires at least two characters	Для поиска в AUR введи хотя бы два символа
+AUR search is unavailable	Поиск в AUR недоступен
+AUR returned an invalid response	Не удалось прочитать ответ AUR
+Install	Установить
+View only	Просмотр
+Installing…	Установка…
+Installation complete	Установка завершена
+Confirm installation	Подтверждение установки
+This will install the package and its dependencies.	Будут установлены пакет и его зависимости.
+Changes apply only to this container and are lost when it is recreated.	Программы устанавливаются в этот контейнер. При его пересоздании они удалятся.
+First set a password for demo in the host terminal, then try again.	Сначала задайте пароль demo в терминале хоста. Затем повторите установку.
+Copy command	Скопировать команду
+Authentication required	Требуется пароль
+Authentication method	Способ авторизации
+Fingerprint or system authorization	Отпечаток или системная авторизация
+Uses the active Vetrune polkit agent. A registered fingerprint can approve this action.	Используется активный агент polkit Vetrune. Зарегистрированный отпечаток может подтвердить действие.
+Password via sudo	Пароль через sudo
+Install with polkit	Установить через polkit
+Install with sudo	Установить через sudo
+Enter the demo password for this container.	Введите пароль demo для этого контейнера.
+Enter your Linux password for sudo.	Введите пароль пользователя Linux для sudo.
+Invalid package name	Недопустимое имя пакета или репозитория
+Cannot start sudo	Не удалось запустить sudo
+Cannot start pkexec	Не удалось запустить pkexec
+Polkit agent unavailable	Агент polkit недоступен
+Installation failed	Не удалось установить пакет
+Could not verify installation	Не удалось подтвердить установку
+Preparing…	Подготовка…
+Downloading…	Скачивание…
+Checking packages…	Проверка пакетов…
+Verifying installation…	Проверка установки…
+Download	Скачивание
+Installation	Установка

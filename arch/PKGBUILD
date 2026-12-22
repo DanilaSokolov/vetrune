@@ -1,0 +1,132 @@
+# Local package recipe. Run makepkg from this directory (outputs/desktop/arch).
+# The checkout is intentionally not declared as a source archive: prepare() copies
+# only the Cargo crates and runtime files needed for this package into $srcdir.
+pkgname=vetrune-desktop
+pkgver=0.1.0
+pkgrel=8
+backup=('etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
+pkgdesc='Vetrune Desktop native Linux session'
+arch=('x86_64' 'aarch64')
+license=('MIT')
+depends=(
+    'coreutils'
+    'pam'
+    'fontconfig'
+    'ttf-dejavu'
+    'ttf-liberation'
+    'cage'
+    'dbus'
+    'libdrm'
+    'libinput'
+    'seatd'
+    'gsettings-desktop-schemas'
+    'glib2'
+    'librsvg'
+    'libx11'
+    'libxcursor'
+    'libxi'
+    'libxrandr'
+    'libxkbcommon'
+    'xkeyboard-config'
+    'libxkbcommon-x11'
+    'libxtst'
+    'mesa'
+    'util-linux'
+    'vulkan-icd-loader'
+    'vulkan-swrast'
+    'vulkan-tools'
+    'wayland'
+    'xdotool'
+    'xorg-server-xvfb'
+    'xorg-xauth'
+    'polkit'
+    'networkmanager'
+    'sudo'
+    'alsa-utils'
+)
+makedepends=('base-devel' 'rust')
+optdepends=(
+    'polkit-gnome: graphical authentication agent'
+    'fprintd: fingerprint authentication'
+    'pipewire: audio server'
+    'pipewire-pulse: PulseAudio compatibility'
+    'wireplumber: PipeWire session manager'
+    'bluez: Bluetooth service'
+    'bluez-utils: Bluetooth controls'
+    'brightnessctl: screen backlight'
+    'upower: battery and AC events'
+    'power-profiles-daemon: system power profiles'
+    'libpulse: PulseAudio volume controls'
+    'vulkan-radeon: AMD Vulkan driver'
+    'vulkan-intel: Intel Vulkan driver'
+    'nvidia-utils: proprietary NVIDIA Vulkan driver'
+    'vulkan-nouveau: NVIDIA NVK Vulkan driver'
+    'curl: optional AUR metadata search in the App Store'
+)
+source=()
+sha256sums=()
+
+prepare() {
+    local _checkout="${startdir:?}/.." _tree="${srcdir:?}/vetrune-desktop"
+    # Keep makepkg's srcdir private to this package. In particular, never copy
+    # the neighboring checkout's target/, local-fonts/, or private themes.
+    rm -rf -- "$_tree"
+    mkdir -p "$_tree/linux" "$_tree/arch" "$_tree/compositor" "$_tree/viewer" "$_tree/themes/Iris"
+
+    cp -a "$_checkout/LICENSE" "$_checkout/Cargo.toml" "$_checkout/Cargo.lock" "$_checkout/linux-native.sh" "$_tree/"
+    cp -a "$_checkout/linux/greeter" "$_checkout/linux/session" "$_checkout/linux/fingerprint-login.rs" "$_tree/linux/"
+    cp -a "$_checkout/linux/lock-auth.rs" "$_checkout/linux/pam" "$_tree/linux/"
+    cp -a "$_checkout/locales" "$_tree/locales"
+    cp -a "$_checkout/src" "$_tree/src"
+    cp -a "$_checkout/share" "$_tree/share"
+    cp -a "$_checkout/shared" "$_tree/shared"
+
+    cp -a "$_checkout/compositor/Cargo.toml" "$_checkout/compositor/Cargo.lock" "$_tree/compositor/"
+    cp -a "$_checkout/compositor/src" "$_checkout/compositor/LICENSE-Smithay.txt" "$_tree/compositor/"
+    cp -a "$_checkout/viewer/Cargo.toml" "$_checkout/viewer/Cargo.lock" "$_tree/viewer/"
+    cp -a "$_checkout/viewer/src" "$_tree/viewer/"
+
+    cp -a "$_checkout/arch/vetrune-arch.sh" "$_checkout/arch/vetrune-desktop" "$_tree/arch/"
+    cp -a "$_checkout/themes/Iris/theme.json" "$_tree/themes/Iris/theme.json"
+}
+
+build() {
+    cd "${srcdir:?}/vetrune-desktop"
+    # Reuse matching dependency builds across all three locked Cargo projects.
+    cargo build --release --locked --target-dir target
+    rustc --edition=2024 -O linux/fingerprint-login.rs -o target/release/fingerprint-login
+    rustc --edition=2024 -O linux/lock-auth.rs -o target/release/lock-auth
+    cargo build --release --locked --features drm --manifest-path compositor/Cargo.toml --target-dir target
+    cargo build --release --locked --manifest-path viewer/Cargo.toml --target-dir target
+}
+
+package() {
+    cd "${srcdir:?}/vetrune-desktop"
+    install -Dm755 target/release/fingerprint-login "$pkgdir/usr/lib/vetrune/fingerprint-login"
+    install -Dm755 target/release/lock-auth "$pkgdir/usr/lib/vetrune/lock-auth"
+    install -Dm644 -t "$pkgdir/etc/pam.d/" linux/pam/arch/*
+    install -Dm755 target/release/desktop "$pkgdir/usr/lib/vetrune/bin/desktop"
+    install -Dm755 target/release/vetrune-compositor "$pkgdir/usr/lib/vetrune/bin/vetrune-compositor"
+    install -Dm755 target/release/vetrune-viewer "$pkgdir/usr/lib/vetrune/bin/vetrune-viewer"
+    install -Dm755 linux-native.sh "$pkgdir/usr/lib/vetrune/linux-native.sh"
+    install -Dm755 linux/session "$pkgdir/usr/lib/vetrune/session"
+    install -Dm755 linux/greeter "$pkgdir/usr/lib/vetrune/greeter"
+    install -Dm755 arch/vetrune-arch.sh "$pkgdir/usr/lib/vetrune/arch/vetrune-arch.sh"
+    install -Dm644 themes/Iris/theme.json "$pkgdir/usr/lib/vetrune/themes/Iris/theme.json"
+    install -Dm644 src/vetrune.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/vetrune.svg"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 compositor/LICENSE-Smithay.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE-Smithay.txt"
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/wayland-sessions/vetrune.desktop" <<'SESSION'
+[Desktop Entry]
+Name=Vetrune Desktop
+Comment=Vetrune Linux desktop session
+Exec=/usr/lib/vetrune/session
+TryExec=/usr/lib/vetrune/session
+Type=Application
+DesktopNames=Vetrune
+Icon=vetrune
+SESSION
+    install -Dm644 -t "$pkgdir/usr/lib/vetrune/share/applications" share/applications/*
+    cp -a share/vetrune "$pkgdir/usr/lib/vetrune/share/"
+    install -Dm755 arch/vetrune-desktop "$pkgdir/usr/bin/vetrune-desktop"
+}

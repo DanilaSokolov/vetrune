@@ -1,0 +1,123 @@
+Overview	Обзор
+Appearance	Оформление
+Dock	Dock
+Wallpapers	Обои
+General	Основные
+System Information	Сведения о системе
+Search settings	Поиск настроек
+Window style	Стиль окон
+Vetrune	Vetrune
+Classic	Классический
+24-hour time	24-часовой формат
+Show seconds in menu bar	Показывать секунды в строке меню
+Physical host	Физический хост
+Model	Модель
+Chip	Чип
+Memory	Память
+CPU cores	Ядра CPU
+Linux session	Сеанс Linux
+Distribution	Дистрибутив
+Kernel	Ядро
+Architecture	Архитектура
+CPU	CPU
+vCPUs	вирт. ядер CPU
+VM total	Всего в VM
+VM available	Доступно в VM
+VM	VM
+cgroup limit	Лимит cgroup
+cgroup used	Использовано cgroup
+Container filesystem	Файловая система контейнера
+Disk total	Всего на диске
+Disk free	Свободно на диске
+Used	Использовано
+Disk	Диск
+Unavailable	Недоступно
+Vetrune Desktop   •   Wayland	Рабочий стол Vetrune   •   Wayland
+Desktop theme	Тема рабочего стола
+Reload themes	Обновить темы
+Accent color	Цвет акцента
+Use Mac folder icons when available	Иконки папок с Mac, если доступны
+Use theme and local fonts	Шрифты темы и локальные шрифты
+Theme unavailable. Using Vetrune.	Тема недоступна. Используется Vetrune.
+Select the theme again to restore its defaults.	Выбери тему повторно, чтобы сбросить её настройки.
+Brightness	Яркость экрана
+Volume	Громкость
+Device unavailable	Устройство недоступно
+Checking…	Проверка…
+The container has no access to this device. Use a native Linux session.	У контейнера нет доступа к устройству. Управление доступно при запуске на Linux.
+On	Включено
+Off	Выключено
+Mute	Выключить звук
+Networks	Сети
+Devices	Устройства
+Scan	Найти
+No devices found. Try scanning.	Список пуст. Нажми «Найти».
+Disconnect	Отключить
+Connect	Подключить
+Brightness control is unavailable	Не найден brightnessctl или экран с регулируемой подсветкой.
+Brightness control command failed	Не удалось изменить или прочитать яркость. Проверь доступ к подсветке.
+Could not read brightness level	Не удалось прочитать уровень яркости.
+Audio control is unavailable	Нет доступа к звуку через PipeWire или PulseAudio.
+Audio control command failed	Аудиослужба не смогла выполнить команду.
+Could not read audio level	Не удалось прочитать уровень громкости.
+Level control command timed out	Устройство не ответило вовремя.
+Level must be between 0 and 100 percent	Допустимый диапазон от 0 до 100 процентов.
+Mute is available only for audio	Отключать можно только звук.
+Default output	Основной аудиовыход
+Wi-Fi service is unavailable.	Служба Wi-Fi недоступна. Проверь NetworkManager и nmcli.
+Bluetooth service is unavailable.	Служба Bluetooth недоступна. Проверь BlueZ и bluetoothctl.
+Wi-Fi operation timed out.	Истекло время ожидания Wi-Fi.
+Bluetooth operation timed out.	Истекло время ожидания Bluetooth.
+Wi-Fi command failed.	Не удалось выполнить команду Wi-Fi. Проверь сеть, пароль и права доступа.
+Bluetooth command failed.	Не удалось выполнить команду Bluetooth.
+Invalid radio target.	Некорректный идентификатор устройства.
+No connected Wi-Fi device.	Нет подключённого устройства Wi-Fi.
+No connected Bluetooth adapter.	Нет адаптера Bluetooth.
+Bluetooth device is not paired.	Устройство Bluetooth не сопряжено.
+Radio operations are disabled in a container.	В контейнере управление беспроводными устройствами отключено.
+Wi-Fi password joining is unavailable.	Введи корректный пароль сети.
+Wi-Fi password	Пароль Wi-Fi
+Join network	Подключиться
+Use saved password	Сохранённый пароль
+Saved network	Сохранённая сеть
+Open network	Открытая сеть
+Signal	Сигнал
+Connected	Подключено
+Discovered	Обнаружено
+Not paired	Нет пары
+Paired	Сопряжено
+Displays	Мониторы
+Desktop resolution	Разрешение рабочего стола
+Current resolution	Сейчас
+Save resolution	Сохранить
+Resolution saved	Разрешение сохранено
+Restart the desktop session to apply the resolution. This changes the desktop canvas, not the monitor refresh rate.	Новое разрешение рабочего стола применится при следующем запуске сеанса. Частота монитора останется прежней.
+VETRUNE_RESOLUTION overrides saved settings at startup.	При запуске задано VETRUNE_RESOLUTION. Оно имеет приоритет над сохранённым разрешением.
+Interface scale	Масштаб интерфейса
+Arrange Displays	Расположение мониторов
+Drag displays to arrange them	Перетащите мониторы, чтобы изменить их расположение
+Main	Основной
+Hz	Гц
+sec	с
+Resolution	Разрешение
+Refresh rate	Частота обновления
+Active refresh rate	Сейчас
+Primary display	Основной монитор
+Main display	Основной монитор
+Set as main display	Сделать основным
+Reset arrangement	Сбросить расположение
+Apply	Применить
+Keep Changes	Сохранить изменения
+Revert	Вернуть
+Reverting in	Откат через
+Could not apply display changes.	Не удалось применить изменения мониторов.
+Could not save display arrangement.	Не удалось сохранить расположение мониторов.
+The display service is busy.	Служба мониторов занята.
+Display changes reverted.	Изменения мониторов отменены.
+A display was disconnected.	Монитор отключён.
+Display state changed. Review the new arrangement.	Состояние мониторов изменилось. Проверьте расположение.
+Detecting connected displays…	Определение подключённых мониторов…
+display.live	Размер рабочего стола изменится сразу. Разрешение монитора хоста останется прежним.
+display.applied	Новое разрешение применено и сохранено.
+display.not_saved	Разрешение применено, но не сохранено
+display.failed	Композитор не подтвердил смену разрешения.

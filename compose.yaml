@@ -1,0 +1,10 @@
+services:
+  desktop:
+    build: .
+    environment: [VETRUNE_LANGUAGE, VETRUNE_RESOLUTION]
+    ports: ["127.0.0.1:6080:6080"]
+    shm_size: 256mb
+    init: true
+    volumes: ["home:/home/demo"]
+volumes:
+  home:

@@ -1,0 +1,59 @@
+Processes	Процессы
+Processor	Процессор
+Disk activity	Активность диска
+Network	Сеть
+Read	Чтение
+Write	Запись
+Received	Получено
+Sent	Отправлено
+CPU capacity	Доступно ядер
+Last 60 seconds	Последние 60 секунд
+Container	Контейнер
+Linux system	Система Linux
+Process name	Название процесса
+PID	PID
+User	Пользователь
+State	Состояние
+CPU %	ЦП %
+Search by name, user or PID	Поиск по имени, пользователю или PID
+Running	Выполняется
+Sleeping	Ожидание
+Stopped	Остановлен
+Disk sleep	Ожидание ввода-вывода
+Zombie	Зомби
+Idle	Бездействие
+No matching processes	Процессы не найдены
+100% CPU equals one core	100% ЦП соответствует одному ядру
+Sampling system activity…	Сбор данных о системе…
+System data unavailable	Данные системы недоступны
+B	Б
+KiB	КиБ
+MiB	МиБ
+GiB	ГиБ
+TiB	ТиБ
+/s	/с
+CPU graph	График ЦП
+Overall utilization	Общая загрузка
+Logical processors	Логические процессоры
+Linux VM CPUs	Процессоры Linux-ВМ
+Show all resources	Все ресурсы
+Expand CPU graph	Развернуть график ЦП
+Could not save graph mode	Не удалось сохранить вид графика
+CPU data unavailable	Нет данных о процессорах
+Force quit	Завершить принудительно
+End process	Завершить
+Process exited	Процесс завершён
+Process is still present	Процесс пока остаётся в списке
+Still running. You can force quit.	Процесс работает. Можно завершить принудительно.
+This process is protected or belongs to another user.	Процесс защищён или принадлежит другому пользователю.
+Select a process first.	Сначала выберите процесс.
+Force quit this process?	Принудительно завершить процесс?
+End this process?	Завершить процесс?
+The process exited or changed. Select it again.	Процесс завершён или изменился. Выберите его заново.
+The process will be killed immediately. Unsaved changes may be lost.	Процесс не сможет сохранить данные перед выходом. Несохранённые изменения могут быть потеряны.
+The process will receive a request to exit. Save your work first.	Сначала сохраните изменения. Процесс получит запрос на завершение работы.
+Kill signal sent	Отправлен сигнал принудительного завершения
+Exit requested	Отправлен запрос на завершение
+Permission denied	Недостаточно прав
+Process control is unavailable on this kernel.	Ядро не поддерживает управление процессами.
+Could not send the signal	Не удалось отправить сигнал
