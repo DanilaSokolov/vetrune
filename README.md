@@ -4,7 +4,7 @@
 
 **Vetrune is an experimental Linux desktop environment written in Rust.** Its Wayland compositor uses Smithay for window management and input. The desktop includes a Dock, file manager, terminal, text editor and system monitor.
 
-[**Download v0.1.0**](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.1.0) · [Nightly](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Demo video · 38s](docs/media/vetrune-demo.mp4) · [Try in Docker](#try-vetrune) · [Screenshots](#screenshots) · [Install on Linux](#install-on-linux) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Русский](README.ru.md)
+[**Download v0.2.0**](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.2.0) · [Nightly](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Demo video · 38s](docs/media/vetrune-demo.mp4) · [Try in Docker](#try-vetrune) · [Screenshots](#screenshots) · [Install on Linux](#install-on-linux) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Русский](README.ru.md)
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
@@ -116,7 +116,7 @@ The installer appears in Applications and starts automatically on the Vetrune Ar
 - **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT or Arch pacman metadata. Arch users can opt into AUR search. The [Popular page](docs/platform.md#popular-applications) ranks available applications using public distribution statistics and caches results for 24 hours.
 - **Language and input** — Choose English or Russian in Settings. In **Settings → Keyboard**, select the US or Russian layout, change the Caps Lock action, adjust key repeat or turn it off, and reassign or disable system shortcuts. Choose **Apply** to save your profile in `~/.config/vetrune/keyboard.json` and update the Vetrune Wayland session. The Help menu lists active shortcuts. The defaults include `Ctrl+Space` for layout switching and `Super+,` for Settings.
 
-**Unreleased display features** — In a native `--drm` session, move windows between monitors connected to different GPUs, mirror the main display, or request variable refresh on supported outputs in **Settings → Displays**. Cross-GPU composition uses system memory. See the [graphics guide](GPU.md) for driver requirements and limitations. These changes are outside v0.1.0.
+**New in v0.2.0** — In a native `--drm` session, move windows between monitors connected to different GPUs, mirror the main display, or request variable refresh on supported outputs in **Settings → Displays**. Cross-GPU composition uses system memory. See the [graphics guide](GPU.md) for driver requirements and limitations.
 
 User settings live under `$XDG_CONFIG_HOME/vetrune`, normally `~/.config/vetrune`. Terminal settings are stored in `terminal.json`. For a custom theme, copy [Iris](themes/Iris/theme.json) into a new theme directory and follow the [theme guide](THEMES.md).
 
@@ -165,8 +165,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.1.0 8 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.1.0 8 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.2.0 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.2.0 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -194,24 +194,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.1.0-8`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.2.0-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.1.0-8_amd64.deb
+sudo apt install ./vetrune-desktop_0.2.0-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.1.0-8.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.2.0-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.1.0-8-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.2.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -220,7 +220,7 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.1.0-8-x86_64.run
+installer=./Vetrune-Debian-0.2.0-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
@@ -256,7 +256,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.1.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.1.0 -m "Vetrune 0.1.0"` followed by `git push origin v0.1.0`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.2.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.2.0 -m "Vetrune 0.1.0"` followed by `git push origin v0.2.0`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 
