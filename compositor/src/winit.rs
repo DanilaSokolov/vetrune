@@ -1,17 +1,40 @@
 use std::time::Duration;
 
 use smithay::{
+    backend::winit::{self, WinitEvent},
     backend::{
         allocator::Fourcc,
-        renderer::{Bind, Frame, Offscreen, Renderer, Texture, gles::GlesTexture},
+        renderer::{gles::GlesTexture, Bind, Frame, Offscreen, Renderer, Texture},
     },
-    backend::winit::{self, WinitEvent},
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::calloop::EventLoop,
     utils::{Buffer as BufferCoord, Size, Transform},
 };
 
 use crate::{CalloopData, Smallvil};
+
+fn capture(
+    state: &mut Smallvil,
+    output: &Output,
+    renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
+    fb: &smithay::backend::renderer::gles::GlesTarget<'_>,
+    size: Size<i32, smithay::utils::Physical>,
+) {
+    use smithay::backend::renderer::ExportMem;
+    if state.capture.wants(output) {
+        let rect =
+            smithay::utils::Rectangle::<i32, BufferCoord>::from_size((size.w, size.h).into());
+        if let Ok(map) = renderer.copy_framebuffer(fb, rect, Fourcc::Abgr8888) {
+            if let Ok(pixels) = renderer.map_texture(&map) {
+                // Preserve GL row order. The output already advertises
+                // Flipped180, which clients apply when assembling the image.
+                state
+                    .capture
+                    .submit(output, pixels, size.w as usize * 4, true, false);
+            }
+        }
+    }
+}
 
 pub fn init_winit(
     event_loop: &mut EventLoop<CalloopData>,
@@ -102,6 +125,7 @@ pub fn init_winit(
             return Ok(false);
         }
         state.space.refresh();
+        state.reflow_layers();
         let (logical_width, logical_height) = state.output_size();
         let logical_size: Size<i32, smithay::utils::Physical> =
             (logical_width.max(1), logical_height.max(1)).into();
@@ -110,11 +134,7 @@ pub fn init_winit(
             scene = None;
             logical_target = None;
             if let Some(viewer) = &state.viewer {
-                viewer.publish(lock.frame(
-                    logical_size.w as u32,
-                    logical_size.h as u32,
-                    eco_glass,
-                ));
+                viewer.publish(lock.frame(logical_size.w as u32, logical_size.h as u32, eco_glass));
             } else {
                 // In a Cage session the outer viewer is the display. Keep
                 // its private X input window blank even if it disconnects.
@@ -128,11 +148,7 @@ pub fn init_winit(
                     let _ = frame.finish()?;
                 }
                 backend.submit(Some(&[rect]))?;
-                let _ = lock.frame(
-                    logical_size.w as u32,
-                    logical_size.h as u32,
-                    eco_glass,
-                );
+                let _ = lock.frame(logical_size.w as u32, logical_size.h as u32, eco_glass);
             }
             state.force_redraw = false;
             return Ok(false);
@@ -147,6 +163,7 @@ pub fn init_winit(
             false
         } else {
             exporter = None;
+            state.force_redraw |= state.capture.pending();
             if logical_size == physical_size {
                 logical_target = None;
                 if scene.is_none() {
@@ -158,7 +175,18 @@ pub fn init_winit(
                 let age = backend.buffer_age().unwrap_or_default();
                 let changed = {
                     let (renderer, mut framebuffer) = backend.bind()?;
-                    scene.render(state, renderer, &mut framebuffer, age, logical_size)?
+                    let damage =
+                        scene.render(state, renderer, &mut framebuffer, age, logical_size)?;
+                    if state.capture.wants(&output) {
+                        capture(state, &output, renderer, &framebuffer, logical_size);
+                        // map_texture makes a surfaceless EGL context current.
+                        // Restore the window surface before swap_buffers. bind()
+                        // alone only creates a GlesTarget and does not bind EGL.
+                        let _ = renderer
+                            .render(&mut framebuffer, logical_size, Transform::Flipped180)?
+                            .finish()?;
+                    }
+                    damage
                 };
                 if let Some(damage) = changed {
                     backend.submit(Some(&[damage]))?;
@@ -182,7 +210,9 @@ pub fn init_winit(
                 let changed = {
                     let renderer = backend.renderer();
                     let mut target = renderer.bind(logical_target.as_mut().unwrap())?;
-                    scene.render(state, renderer, &mut target, 0, logical_size)?
+                    let damage = scene.render(state, renderer, &mut target, 0, logical_size)?;
+                    capture(state, &output, renderer, &target, logical_size);
+                    damage
                 };
                 if changed.is_some() {
                     let rect = smithay::utils::Rectangle::from_size(physical_size);
@@ -224,6 +254,13 @@ pub fn init_winit(
                     Some(output.clone())
                 });
             }
+        }
+        for layer in state.layers.mapped_layers() {
+            layer
+                .surface
+                .send_frame(&layer.output, time, Some(Duration::ZERO), |_, _| {
+                    Some(layer.output.clone())
+                });
         }
         state.popups.cleanup();
         Ok(animating)

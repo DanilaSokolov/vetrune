@@ -25,6 +25,8 @@ pub fn dock_offset(kind: u8) -> f32 {
     (index as f32 - 5.0) * 68. + if index >= 9 { 7. } else { -7. }
 }
 
+/// A third-party layer-shell panel, without window chrome or motion.
+pub const PANEL: u8 = 12;
 const MAGIC: u32 = u32::from_le_bytes(*b"THL1");
 // The first layer's kind occupies only the low byte. Old THL1 readers
 // truncate it to u8, so frame hints don't change the stream layout.

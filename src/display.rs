@@ -22,7 +22,32 @@ pub fn scale() -> f32 {
 }
 
 pub fn window([w, h]: [f32; 2]) -> [f32; 2] {
-    [(w * scale()).round(), (h * scale()).round()]
+    // `eframe` creates the native window before the app-creator callback runs;
+    // `theme::init` therefore cannot set egui's zoom before this size is
+    // consumed. Pre-scale the bootstrap size once so a 4K/5K window does not
+    // start at half (or less) of its intended content width. egui-winit will
+    // account for the zoom on later viewport commands, so callers must pass
+    // logical design points here and must not multiply them again.
+    let zoom = scale();
+    [
+        (w.max(1.) * zoom).round(),
+        (h.max(1.) * zoom).round(),
+    ]
+}
+
+/// Round a logical coordinate to a physical pixel boundary and convert it
+/// back to points. This keeps thin strokes stable at fractional scale factors.
+pub fn snap(value: f32, pixels_per_point: f32) -> f32 {
+    if pixels_per_point.is_finite() && pixels_per_point > 0.0 {
+        (value * pixels_per_point).round() / pixels_per_point
+    } else {
+        value
+    }
+}
+
+pub fn snap_pos(ctx: &Context, position: Pos2) -> Pos2 {
+    let ppp = ctx.pixels_per_point();
+    pos2(snap(position.x, ppp), snap(position.y, ppp))
 }
 
 /// Include headroom for the Dock hover wave. Decode once per size class.

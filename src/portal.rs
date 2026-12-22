@@ -1,6 +1,17 @@
 //! FileChooser backend. The session portal alone mediates access to the selected files.
 //! Each active request has a private dialog process, pipe pair and cancellation channel.
 mod chooser;
+mod share;
+pub fn share_display() -> eframe::Result {
+    share::run()
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Consent {
+    subtitle: String,
+    body: String,
+    deny: String,
+}
 use async_process::{Command, Stdio};
 use futures_lite::{AsyncWriteExt, future};
 use serde::{Deserialize, Serialize};
@@ -26,6 +37,7 @@ enum Mode {
 }
 #[derive(Serialize, Deserialize)]
 struct Options {
+    consent: Option<Consent>,
     app: String,
     title: String,
     mode: Mode,
@@ -68,6 +80,7 @@ impl Options {
             }
         }
         Self {
+            consent: None,
             app,
             title,
             mode,
@@ -88,8 +101,12 @@ impl Options {
 pub fn start() {
     static CONNECTION: OnceLock<zbus::blocking::Connection> = OnceLock::new();
     std::thread::spawn(|| {
-        let result = zbus::blocking::connection::Builder::session()
-            .and_then(|b| b.name(NAME)?.serve_at(ROOT, Backend)?.build());
+        let result = zbus::blocking::connection::Builder::session().and_then(|b| {
+            b.name(NAME)?
+                .serve_at(ROOT, Backend)?
+                .serve_at(ROOT, Access)?
+                .build()
+        });
         match result {
             Ok(conn) => {
                 let _ = CONNECTION.set(conn);
@@ -101,6 +118,7 @@ pub fn start() {
                     "XDG_CURRENT_DESKTOP",
                     "XDG_SESSION_TYPE",
                     "XDG_RUNTIME_DIR",
+                    "PIPEWIRE_RUNTIME_DIR",
                 ]
                 .into_iter()
                 .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_owned(), v)))
@@ -118,6 +136,36 @@ pub fn start() {
             Err(e) => eprintln!("Vetrune Desktop Portal: {e}"),
         }
     });
+}
+
+struct Access;
+#[zbus::interface(name = "org.freedesktop.impl.portal.Access")]
+impl Access {
+    #[allow(clippy::too_many_arguments)]
+    #[zbus(out_args("response", "results"))]
+    async fn access_dialog(
+        &self,
+        handle: OwnedObjectPath,
+        app_id: String,
+        _parent_window: String,
+        title: String,
+        subtitle: String,
+        body: String,
+        mut options: Dict,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> fdo::Result<(u32, Dict)> {
+        let deny = take(&mut options, "deny_label");
+        let grant = take(&mut options, "grant_label");
+        let mut opt = Options::new(Mode::Open, app_id, title, options);
+        opt.accept = grant;
+        opt.consent = Some(Consent {
+            subtitle,
+            body,
+            deny,
+        });
+        serve(conn, hdr, handle, opt).await
+    }
 }
 
 struct Backend;
@@ -290,7 +338,9 @@ async fn invoke(
     }
     let selected: Selection = serde_json::from_slice(&out.stdout)?;
     let mut result = Dict::new();
-    result.insert("uris".into(), Value::from(selected.uris).try_into()?);
+    if options.consent.is_none() {
+        result.insert("uris".into(), Value::from(selected.uris).try_into()?);
+    }
     if let Some(filter) = selected.filter {
         result.insert("current_filter".into(), Value::from(filter).try_into()?);
     }

@@ -7,7 +7,7 @@
 ## Сборка
 
 ```sh
-sudo ./build.sh /абсолютный/путь/vetrune-desktop_0.3.0-1_amd64.deb /абсолютный/каталог/вывода
+sudo ./build.sh /абсолютный/путь/vetrune-desktop_0.4.0-1_amd64.deb /абсолютный/каталог/вывода
 ```
 
 Скрипт проверяет `.deb`, собирает `vetrune-install-helper` командой
@@ -24,10 +24,11 @@ ISO на этапе `live-build`.
 
 ## Live и нативная установка
 
-Live-сеанс запускается через LightDM, Openbox и Xorg. `live-config` создаёт
-временную учётную запись `vetrune` и разрешает ей запуск привилегированного
-помощника через `sudo`. Openbox запускает `/usr/lib/vetrune/bin/desktop
---live-install`.
+Live-сеанс запускается через `greetd` и собственный Vetrune greeter. В ISO
+есть только временная `initial_session`: она проверяет marker
+`/run/live/medium/live/filesystem.squashfs`, запускает Vetrune Wayland session
+и передаёт `VETRUNE_LIVE_INSTALL=1`, чтобы оболочка открыла мастер установки.
+`live-config` создаёт временную учётную запись `vetrune`.
 
 Мастер Vetrune показывает шаги языка, сети Wi-Fi, ядра, графических драйверов,
 дополнительных пакетов, разметки диска, файловой системы, учётной записи,
@@ -43,7 +44,9 @@ GRUB в UEFI-режиме без Secure Boot и формирует initramfs. П
 аргументы, окружение или лог. Прогресс сообщает этапы `preflight`, `partition`,
 `format`, `packages`, `configure`, `bootloader` и `cleanup`.
 
-После перезагрузки LightDM запускает сеанс `Vetrune Desktop` без Live-автологина.
+Перед установкой live-only `initial_session` удаляется, а в целевой системе
+записывается только обычный `greetd` default session с собственным Vetrune
+greeter. Поэтому Live-автологин и marker не переносятся на диск.
 Первый вход открывает полноэкранный тур. Пакеты и прошивки ядра берутся из
 подключённых Debian-репозиториев, поэтому выбор дополнительных пакетов требует
 сети.

@@ -46,7 +46,7 @@ Copy command	Copy command
 Authentication required	Authentication required
 Authentication method	Authentication method
 Fingerprint or system authorization	Fingerprint or system authorization
-Uses the active Vetrune polkit agent. A registered fingerprint can approve this action.	Uses the active Vetrune polkit agent. A registered fingerprint can approve this action.
+The system authentication dialog offers the methods configured by your administrator.	The system authentication dialog offers the methods configured by your administrator.
 Password via sudo	Password via sudo
 Install with polkit	Install with polkit
 Install with sudo	Install with sudo

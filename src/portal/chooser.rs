@@ -297,30 +297,7 @@ impl Chooser {
         if self.opt.filter != previous {
             self.refresh();
         }
-        for (id, title, items, value) in &mut self.opt.choices {
-            if items.is_empty() {
-                let mut checked = value == "true";
-                if ui.checkbox(&mut checked, title.as_str()).changed() {
-                    *value = checked.to_string();
-                }
-            } else {
-                ComboBox::from_id_salt(id.as_str())
-                    .selected_text(
-                        items
-                            .iter()
-                            .find(|(k, _)| k == value)
-                            .map(|v| v.1.as_str())
-                            .unwrap_or_default(),
-                    )
-                    .show_ui(ui, |ui| {
-                        for (k, v) in items {
-                            ui.selectable_value(value, k.clone(), v.as_str());
-                        }
-                    })
-                    .response
-                    .on_hover_text(title.as_str());
-            }
-        }
+        self.choices(ui);
         ui.separator();
         ScrollArea::vertical()
             .id_salt(&self.folder)
@@ -366,6 +343,87 @@ impl Chooser {
         }
     }
 }
+impl Chooser {
+    fn choices(&mut self, ui: &mut Ui) {
+        for (id, title, items, value) in &mut self.opt.choices {
+            if items.is_empty() {
+                let mut checked = value == "true";
+                if ui.checkbox(&mut checked, title.as_str()).changed() {
+                    *value = checked.to_string();
+                }
+            } else {
+                ComboBox::from_id_salt(id.as_str())
+                    .selected_text(
+                        items
+                            .iter()
+                            .find(|(k, _)| k == value)
+                            .map(|v| v.1.as_str())
+                            .unwrap_or_default(),
+                    )
+                    .show_ui(ui, |ui| {
+                        for (k, v) in items {
+                            ui.selectable_value(value, k.clone(), v.as_str());
+                        }
+                    })
+                    .response
+                    .on_hover_text(title.as_str());
+            }
+        }
+    }
+    fn consent(&mut self, ui: &mut Ui) {
+        let Some(c) = self.opt.consent.clone() else {
+            return;
+        };
+        let ru = crate::i18n::ru();
+        let deny = if c.deny.is_empty() {
+            if ru { "Отказать" } else { "Deny" }
+        } else {
+            &c.deny
+        };
+        let grant = if self.opt.accept.is_empty() {
+            if ru { "Разрешить" } else { "Allow" }
+        } else {
+            &self.opt.accept
+        }
+        .to_owned();
+        ui.add_space(12.);
+        if !self.opt.app.is_empty() {
+            ui.strong(&self.opt.app);
+        }
+        let mut allowed = false;
+        ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
+            ui.horizontal(|ui| {
+                if ui.button(deny).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                    ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                } else if ui.button(grant).clicked() {
+                    allowed = true;
+                }
+            });
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                ScrollArea::vertical().show(ui, |ui| {
+                    ui.heading(&c.subtitle);
+                    ui.label(&c.body);
+                    self.choices(ui);
+                });
+            });
+        });
+        if allowed {
+            finish(
+                ui,
+                Selection {
+                    uris: vec![],
+                    filter: None,
+                    choices: self
+                        .opt
+                        .choices
+                        .iter()
+                        .map(|(id, _, _, v)| (id.clone(), v.clone()))
+                        .collect(),
+                },
+            );
+        }
+    }
+}
 fn finish(ui: &Ui, selected: Selection) {
     if serde_json::to_writer(std::io::stdout().lock(), &selected).is_err() {
         std::process::exit(2);
@@ -398,6 +456,10 @@ impl eframe::App for Chooser {
                     FontId::proportional(18.),
                     theme::rgb(0x1e3050),
                 );
+                if self.opt.consent.is_some() {
+                    self.consent(ui);
+                    return;
+                }
                 ui.label(format!(
                     "{}  ·  {}",
                     if self.opt.app.is_empty() {
@@ -456,7 +518,9 @@ impl eframe::App for Chooser {
                         if ui.button(tr("Cancel")).clicked() {
                             self.confirming = None;
                         }
-                        if ui.add(theme::palette().destructive(tr("portal.replace"))).clicked()
+                        if ui
+                            .add(theme::palette().destructive(tr("portal.replace")))
+                            .clicked()
                             && let Some(value) = self.confirming.take()
                         {
                             finish(ui, value);

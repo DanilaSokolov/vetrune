@@ -12,6 +12,7 @@ mod input;
 #[path = "../../shared/keyboard.rs"]
 #[allow(dead_code)]
 mod keyboard;
+mod layers;
 mod layout;
 mod lock;
 mod lock_art;
@@ -29,6 +30,7 @@ mod rearrange;
 #[path = "../../viewer/src/render.rs"]
 mod render;
 mod scene;
+mod screencopy;
 mod state;
 mod title_pixels;
 #[path = "../../ui/src/window_style.rs"]
@@ -121,6 +123,72 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     control::listen(tx.clone())?;
     if !direct {
         bridge::listen(tx.clone())?;
+    }
+    #[cfg(target_os = "linux")]
+    let (xwayland_tx, xwayland_events) = channel::channel::<xwayland::Event>();
+    #[cfg(target_os = "linux")]
+    {
+        let retry_tx = xwayland_tx.clone();
+        let mut restart_attempt = 0u32;
+        event_loop
+            .handle()
+            .insert_source(xwayland_events, move |event, _, data| match event {
+                channel::Event::Msg(xwayland::Event::Exited { pid }) => {
+                    let current = data
+                        .state
+                        .xwayland
+                        .as_ref()
+                        .is_some_and(|bridge| bridge.is_pid(pid));
+                    if !current {
+                        return;
+                    }
+                    let stopped = data
+                        .state
+                        .xwayland
+                        .as_mut()
+                        .is_some_and(|bridge| bridge.mark_exited(pid));
+                    if stopped {
+                        eprintln!("xwayland-satellite exited; scheduling an automatic restart");
+                        data.state.pending_frame = true;
+                        xwayland::schedule_retry(retry_tx.clone(), restart_attempt);
+                        restart_attempt = restart_attempt.saturating_add(1);
+                    }
+                }
+                channel::Event::Msg(xwayland::Event::Retry) => {
+                    let socket_name = data.state.socket_name.clone();
+                    let resolution = data.state.output_size();
+                    let result = data.state.xwayland.as_mut().map(|bridge| {
+                        bridge.restart(socket_name.as_os_str(), resolution, retry_tx.clone())
+                    });
+                    match result {
+                        Some(Ok(())) => {
+                            eprintln!("xwayland-satellite restarted");
+                            if let Some(bridge) = data.state.xwayland.as_ref() {
+                                xwayland::schedule_stability(retry_tx.clone(), bridge.pid());
+                            }
+                            data.state.pending_frame = true;
+                        }
+                        Some(Err(error)) => {
+                            eprintln!("xwayland-satellite restart failed: {error}");
+                            xwayland::schedule_retry(retry_tx.clone(), restart_attempt);
+                            restart_attempt = restart_attempt.saturating_add(1);
+                        }
+                        None => {}
+                    }
+                }
+                channel::Event::Msg(xwayland::Event::Stable { pid }) => {
+                    if data
+                        .state
+                        .xwayland
+                        .as_ref()
+                        .is_some_and(|bridge| bridge.is_alive(pid))
+                    {
+                        eprintln!("xwayland-satellite stable; resetting restart backoff");
+                        restart_attempt = 0;
+                    }
+                }
+                channel::Event::Closed => return,
+            })?;
     }
     event_loop
         .handle()
@@ -220,7 +288,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     println!("Wayland socket: {:?}", data.state.socket_name);
     #[cfg(target_os = "linux")]
-    match xwayland::Bridge::start(&data.state) {
+    match xwayland::Bridge::start(&data.state, xwayland_tx.clone()) {
         Ok(bridge) => data.state.xwayland = bridge,
         Err(e) => eprintln!("Wayland-only session: {e}"),
     }
@@ -264,15 +332,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .min();
         event_loop.dispatch(timeout, &mut data)?;
         data.state.dispatch_clipboard(&event_loop.handle());
-        #[cfg(target_os = "linux")]
-        if data
-            .state
-            .xwayland
-            .as_mut()
-            .is_some_and(xwayland::Bridge::exited)
-        {
-            data.state.xwayland = None;
-        }
         data.state.tick_lock();
         #[cfg(all(target_os = "linux", feature = "drm"))]
         if data
@@ -287,6 +346,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if data.state.pending_frame && now >= next {
             next = now + frame_interval(data.state.power_hz);
             data.state.pending_frame = draw(&mut data.state)?;
+            // Output removed, presentation failed or the seat was locked.
+            // Never defer a capture into another session or mode.
+            data.state.capture.fail();
             if data.state.lock.is_none() {
                 data.subscribers.publish(&mut data.state);
             }

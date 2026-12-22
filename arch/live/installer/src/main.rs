@@ -73,7 +73,6 @@ const BOOTSTRAP: &[&str] = &[
     "fontconfig",
     "ttf-dejavu",
     "ttf-liberation",
-    "gsettings-desktop-schemas",
     "glib2",
     "librsvg",
     "btrfs-progs",
@@ -88,7 +87,12 @@ const BOOTSTRAP: &[&str] = &[
     "brightnessctl",
     "upower",
     "power-profiles-daemon",
-    "xdg-desktop-portal-gtk",
+    "xdg-desktop-portal-wlr",
+    "grim",
+    "slurp",
+    "wayland-utils",
+    "xorg-xdpyinfo",
+    "noto-fonts-cjk",
     "noto-fonts",
     "noto-fonts-emoji",
     "pacman-contrib",
@@ -96,7 +100,6 @@ const BOOTSTRAP: &[&str] = &[
     "alsa-utils",
     "polkit",
     "fprintd",
-    "polkit-gnome",
 ];
 
 #[derive(Serialize)]

@@ -78,13 +78,13 @@ pacstrap_packages=(
     coreutils util-linux xorg-server-xvfb xorg-xauth xdotool
     wayland libxkbcommon libxkbcommon-x11 libx11 libxcursor libxi libxrandr libxtst
     mesa libglvnd vulkan-icd-loader vulkan-swrast vulkan-tools mesa-utils
-    fontconfig ttf-dejavu ttf-liberation gsettings-desktop-schemas glib2 librsvg
+    fontconfig ttf-dejavu ttf-liberation glib2 librsvg
     btrfs-progs e2fsprogs dosfstools
     pipewire pipewire-pulse wireplumber libpulse alsa-utils
     bluez bluez-utils brightnessctl upower power-profiles-daemon
-    xdg-desktop-portal-gtk noto-fonts noto-fonts-emoji
+    xdg-desktop-portal-wlr grim slurp wayland-utils xorg-xdpyinfo noto-fonts noto-fonts-emoji noto-fonts-cjk
     xorg-xwayland xwayland-satellite pacman-contrib fakeroot
-    polkit fprintd polkit-gnome
+    polkit fprintd
 )
 pacstrap_packages+=("${extra_packages[@]}")
 pacstrap -K "$target" "${pacstrap_packages[@]}"

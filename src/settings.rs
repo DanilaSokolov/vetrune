@@ -2,6 +2,7 @@ use eframe::egui::{self, *};
 use std::path::PathBuf;
 use std::{collections::HashMap, fs};
 
+mod panels;
 mod wallpapers;
 
 /// Settings persisted by the Vetrune shell and its standalone Settings app.
@@ -15,6 +16,7 @@ pub struct Config {
     pub theme_epoch: u64,
     pub classic: bool,
     pub magnify: bool,
+    pub(crate) panels: panels::Panels,
     pub wallpaper: usize,
     pub clock24: bool,
     pub seconds: bool,
@@ -31,6 +33,7 @@ impl Default for Config {
             theme_epoch: 0,
             classic: false,
             magnify: true,
+            panels: Default::default(),
             wallpaper: 0,
             clock24: true,
             seconds: false,
@@ -61,6 +64,8 @@ impl Config {
             self.clock24 as u8,
             self.seconds as u8,
         );
+        let panels = serde_json::to_string(&self.panels).expect("panel settings contain only integers and flags");
+        let text = format!("{text}panels={panels}\n");
         let flags = |v: Option<bool>| v.map(|b| if b { "1" } else { "0" }).unwrap_or("auto");
         let accent = self
             .accent
@@ -104,6 +109,7 @@ fn parse_config(text: &str) -> Config {
         };
         match key.trim() {
             "theme" if crate::theme::valid_name(value.trim()) => config.theme = value.trim().into(),
+            "panels" => config.panels = panels::Panels::parse(value.trim()),
             "accent" => config.accent = crate::theme::parse_color(value.trim()),
             "window_buttons" => {
                 let mut values = value.trim().split(',');
@@ -780,6 +786,7 @@ fn appearance(
                             Color32::from_gray(35),
                         );
                         if h.on_hover_text(label).clicked() {
+                            cfg.panels = Default::default();
                             cfg.theme = t.name.clone();
                             cfg.accent = None;
                             cfg.window_buttons = None;
@@ -873,6 +880,11 @@ fn appearance(
                 }
                 palette.toggle(ui, scale, tr("Classic appearance"), &mut cfg.classic);
                 palette.toggle(ui, scale, tr("Dock magnification"), &mut cfg.magnify);
+            });
+            ui.add_space(8.);
+            card.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                cfg.panels.show(ui);
             });
             ui.add_space(8.);
             ui.small(tr("Select the theme again to restore its defaults."));

@@ -60,7 +60,17 @@ impl Smallvil {
                 let time = Event::time_msec(&event);
                 let keycode = event.key_code();
                 let key_state = event.state();
+                let exclusive = self.layers.exclusive_keyboard(self);
                 let keyboard = self.seat.get_keyboard().unwrap();
+
+                // An exclusive layer keeps keyboard focus while it has a
+                // real buffer. This is intentionally skipped while locked by
+                // LayerManager::exclusive_keyboard.
+                if let Some(surface) = exclusive {
+                    if keyboard.current_focus().as_ref() != Some(&surface) {
+                        keyboard.set_focus(self, Some(surface), serial);
+                    }
+                }
 
                 // Feed XKB exactly once. Remember intercepted physical keys even
                 // if the modifier or keyboard group changes before key-up.
@@ -186,7 +196,14 @@ impl Smallvil {
                     return;
                 }
                 if ButtonState::Pressed == button_state && !pointer.is_grabbed() {
-                    if self.overlay_at(pointer.current_location()) {
+                    if let Some(surface) = self.layers.exclusive_keyboard(self) {
+                        keyboard.set_focus(self, Some(surface), serial);
+                    } else if let Some(surface) = self
+                        .layers
+                        .focusable_under(self, pointer.current_location())
+                    {
+                        keyboard.set_focus(self, Some(surface), serial);
+                    } else if self.overlay_at(pointer.current_location()) {
                         keyboard.set_focus(self, self.shell.clone(), serial);
                     } else if let Some((window, _loc)) = self
                         .space

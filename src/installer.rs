@@ -3,7 +3,6 @@
 use crate::packages::{Distro, Package};
 use eframe::egui::Context;
 use std::{
-    fs,
     io::{BufRead, BufReader, Write},
     path::Path,
     process::{Command, Stdio},
@@ -26,31 +25,20 @@ pub enum Method {
 
 const PACMAN: &str = "/usr/bin/pacman";
 const PKEXEC: &str = "/usr/bin/pkexec";
-const POLKIT_PAM: &str = "/etc/pam.d/polkit-1";
-const FINGERPRINT_POLKIT_BEGIN: &str = "# Vetrune fingerprint polkit begin";
-const FINGERPRINT_POLKIT_END: &str = "# Vetrune fingerprint polkit end";
-const POLKIT_AGENTS: &[&str] = &[
-    "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1",
-    "/usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1",
-    "/usr/libexec/polkit-gnome-authentication-agent-1",
-];
-
-/// Detect the native Vetrune Arch session where the fingerprint polkit policy
-/// and its authentication agent are available. The greeter is intentionally
-/// excluded because it is not a package-installation session.
+// The system PAM policy chooses the available credentials. A password-only
+// setup is just as valid as one with an enrolled fingerprint.
 pub fn pkexec_available(distro: Distro) -> bool {
-    if distro != Distro::Arch
-        || std::env::var_os("VETRUNE_SOCKET").is_none()
-        || std::env::var_os("GREETD_SOCK").is_some()
-        || !Path::new(PKEXEC).is_file()
-        || !Path::new(PACMAN).is_file()
-        || !POLKIT_AGENTS.iter().any(|path| Path::new(path).is_file())
-    {
-        return false;
-    }
-    fs::read_to_string(POLKIT_PAM).is_ok_and(|text| {
-        text.contains(FINGERPRINT_POLKIT_BEGIN) && text.contains(FINGERPRINT_POLKIT_END)
-    })
+    let manager = match distro {
+        Distro::Arch => PACMAN,
+        Distro::Debian => "/usr/bin/apt-get",
+        _ => return false,
+    };
+    Path::new(manager).is_file()
+        && Path::new(PKEXEC).is_file()
+        && !demo()
+        && std::env::var_os("VETRUNE_SOCKET").is_some()
+        && std::env::var_os("GREETD_SOCK").is_none()
+        && Path::new("/run/dbus/system_bus_socket").exists()
 }
 
 pub fn preferred_method(distro: Distro) -> Method {
@@ -133,7 +121,7 @@ fn install(
     let mut command;
     let stdin;
     match (distro, method) {
-        (Distro::Debian, Method::Sudo)
+        (Distro::Debian, Method::Sudo | Method::Pkexec)
             if pkg.source == "APT"
                 && name.len() >= 2
                 && name.as_bytes()[0].is_ascii_alphanumeric()
@@ -142,10 +130,18 @@ fn install(
                     b.is_ascii_lowercase() || b.is_ascii_digit() || b"+-.".contains(&b)
                 }) =>
         {
-            command = Command::new("/usr/bin/sudo");
-            // Send a password only if sudo actually asks for it. In particular,
-            // passwordless policies must never pass a secret on to a package script.
-            command.args(["-k", "-S", "-p", "vetrune-store-auth\n", "--"]);
+            if method == Method::Pkexec {
+                if !pkexec_available(distro) {
+                    return Err(("Polkit agent unavailable", String::new()));
+                }
+                command = Command::new(PKEXEC);
+                command.arg("--disable-internal-agent");
+                stdin = Stdio::null();
+            } else {
+                command = Command::new("/usr/bin/sudo");
+                command.args(["-k", "-S", "-p", "vetrune-store-auth\n", "--"]);
+                stdin = Stdio::piped();
+            }
             command.args([
                 "/usr/bin/apt-get",
                 "-y",
@@ -157,7 +153,6 @@ fn install(
                 "--",
                 name,
             ]);
-            stdin = Stdio::piped();
         }
         (Distro::Arch, Method::Sudo | Method::Pkexec)
             if !pkg.source.is_empty()
@@ -191,9 +186,6 @@ fn install(
                 command.arg(package);
                 stdin = Stdio::piped();
             }
-        }
-        (Distro::Debian, Method::Pkexec) => {
-            return Err(("Polkit agent unavailable", String::new()));
         }
         _ => return Err(invalid()),
     }

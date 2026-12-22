@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+# This wrapper is added to the Live ISO only. Never start the installer if
+# Fedora's initramfs Live marker is absent.
+[ -d /run/initramfs/live ] || exit 1
+grep -Eq '(^|[[:space:]])rd\.live\.image(=1)?([[:space:]]|$)|(^|[[:space:]])root=live:' \
+    /proc/cmdline || exit 1
+[ -x /usr/lib/vetrune/session ] || exit 1
+export VETRUNE_LIVE_STARTED=1
+export VETRUNE_LIVE_INSTALL=1
+exec /usr/lib/vetrune/session

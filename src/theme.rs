@@ -1,5 +1,6 @@
 //! A theme is data. Only fixed asset names are resolved inside a theme directory.
 use crate::settings::Config;
+use ab_glyph::{Font, FontRef};
 use eframe::egui::*;
 use std::{
     cell::RefCell,
@@ -31,6 +32,132 @@ pub struct Theme {
     pub local_fonts: bool,
     pub dir: Option<PathBuf>,
     epoch: u64,
+}
+
+/// Font bytes plus the face selected from a TTF/TTC collection.
+///
+/// `egui` supports a face index, but silently assuming face zero makes Apple
+/// and CJK `.ttc` files unreliable. Keep the validated index with the bytes.
+#[derive(Clone, Debug)]
+pub struct FontAsset {
+    pub bytes: Vec<u8>,
+    pub index: u32,
+}
+
+const MAX_FONT_BYTES: u64 = 32 * 1024 * 1024;
+
+fn face_matches(bytes: &[u8], index: u32, required: &[char]) -> bool {
+    let Ok(font) = FontRef::try_from_slice_and_index(bytes, index) else {
+        return false;
+    };
+    required.iter().all(|&character| {
+        let glyph = font.glyph_id(character);
+        glyph.0 != 0 && font.outline(glyph).is_some()
+    })
+}
+
+fn load_asset(path: &Path, required: &[char]) -> Option<FontAsset> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_FONT_BYTES {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    // A normal TTF/OTF has one face. TTC/OTC collections are bounded here so
+    // a malformed file cannot turn font discovery into an unbounded scan.
+    let max_faces = if bytes.get(..4) == Some(b"ttcf") {
+        64
+    } else {
+        1
+    };
+    let index = (0..max_faces).find(|&i| face_matches(&bytes, i, required))?;
+    Some(FontAsset { bytes, index })
+}
+
+fn font_path_candidates(name: &str) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let mut roots = Vec::new();
+    if let Some(root) = assets() {
+        roots.push(root.join("fonts"));
+    }
+    roots.push(
+        std::env::var_os("VETRUNE_FONT_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| "/usr/local/share/fonts/custom".into()),
+    );
+    for root in roots {
+        for extension in ["ttf", "otf", "ttc", "otc"] {
+            paths.push(root.join(format!("{name}.{extension}")));
+        }
+    }
+    paths
+}
+
+fn system_font_paths(kind: &str) -> Vec<PathBuf> {
+    let names: &[&str] = match kind {
+        "CJK" => &[
+            "NotoSansCJK-Regular.ttc",
+            "NotoSansCJK-Regular.otf",
+            "Hiragino Sans GB.ttc",
+            "AppleSDGothicNeo.ttc",
+            "ヒラギノ角ゴシック W8.ttc",
+            "STHeiti Medium.ttc",
+        ],
+        // These are outline fonts. Apple Color Emoji and other bitmap/color
+        // faces are intentionally excluded because egui's glyph atlas is
+        // monochrome and cannot preserve their color layers.
+        "Emoji" => &[
+            "NotoSansSymbols2-Regular.ttf",
+            "NotoEmoji-Regular.ttf",
+            "Apple Symbols.ttf",
+            "Symbol.ttf",
+            "Symbola_hint.ttf",
+        ],
+        _ => &[],
+    };
+    let roots = [
+        "/usr/share/fonts",
+        "/usr/share/fonts/noto",
+        "/usr/share/fonts/noto-cjk",
+        "/usr/share/fonts/opentype/noto",
+        "/usr/share/fonts/truetype/noto",
+        "/usr/local/share/fonts",
+        // Fedora's google-noto-sans-cjk-fonts package keeps the TTC in a
+        // vendor-specific directory rather than /usr/share/fonts/noto-cjk.
+        "/usr/share/fonts/google-noto-cjk",
+        "/usr/share/fonts/google-noto-sans-cjk",
+        "/usr/share/fonts/opentype/noto-cjk",
+        "/System/Library/Fonts",
+        "/System/Library/Fonts/Supplemental",
+        "/Library/Fonts",
+    ];
+    let mut paths = Vec::new();
+    if let Some(root) = assets().map(|p| p.join("fonts")) {
+        for name in names {
+            paths.push(root.join(name));
+        }
+    }
+    if let Some(root) = std::env::var_os("VETRUNE_FONT_DIR").map(PathBuf::from) {
+        for name in names {
+            paths.push(root.join(name));
+        }
+    }
+    for root in roots {
+        for name in names {
+            paths.push(Path::new(root).join(name));
+        }
+    }
+    if kind == "Emoji" {
+        // Debian's fonts-symbola package uses both locations across releases.
+        // Symbola_hint.ttf is an outline font, unlike color emoji faces, and
+        // is therefore compatible with egui's monochrome atlas.
+        paths.extend([
+            PathBuf::from("/usr/share/fonts/truetype/ancient-scripts/Symbola_hint.ttf"),
+            PathBuf::from("/usr/share/fonts/truetype/misc/Symbola_hint.ttf"),
+            PathBuf::from("/usr/share/fonts/truetype/symbola/Symbola_hint.ttf"),
+            PathBuf::from("/usr/share/fonts/opentype/symbola/Symbola_hint.ttf"),
+        ]);
+    }
+    paths
 }
 impl Default for Theme {
     fn default() -> Self {
@@ -186,6 +313,7 @@ fn resolve(cfg: &Config) -> Theme {
     t.classic = cfg.classic;
     t.mac_icons = cfg.mac_icons.unwrap_or(t.mac_icons);
     t.local_fonts = cfg.local_fonts.unwrap_or(t.local_fonts);
+    cfg.panels.apply(&mut t);
     t.epoch = cfg.theme_epoch;
     t
 }
@@ -250,34 +378,25 @@ pub fn refresh(ctx: &Context) {
     }
 }
 
-pub fn font(name: &str, system_file: &str) -> Option<Vec<u8>> {
+pub fn font(name: &str, system_file: &str) -> Option<FontAsset> {
     let mut candidates = Vec::new();
     if inspect(|t| t.local_fonts) {
-        if let Some(root) = assets() {
-            candidates.push(root.join("fonts"));
-        }
-        candidates.push(
-            std::env::var_os("VETRUNE_FONT_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| "/usr/local/share/fonts/custom".into()),
-        );
+        candidates.extend(font_path_candidates(name));
     }
-    let system = fs::read_to_string(system_file)
-        .ok()
-        .map(|s| PathBuf::from(s.trim()));
+    if let Ok(path) = fs::read_to_string(system_file) {
+        candidates.push(PathBuf::from(path.trim()));
+    }
     candidates
         .into_iter()
-        .map(|dir| dir.join(format!("{name}.ttf")))
-        .chain(system)
-        .find_map(|path| {
-            let meta = path.metadata().ok()?;
-            if !meta.is_file() || meta.len() > 32 * 1024 * 1024 {
-                return None;
-            }
-            let data = fs::read(path).ok()?;
-            ab_glyph::FontRef::try_from_slice(&data).ok()?;
-            Some(data)
-        })
+        .find_map(|path| load_asset(&path, &['A', 'a', 'Я', 'я']))
+}
+
+/// Find a validated monochrome fallback. Required characters are checked with
+/// real outlines, so a color-only or bitmap emoji face is never installed.
+pub fn fallback(kind: &str, required: &[char]) -> Option<FontAsset> {
+    system_font_paths(kind)
+        .into_iter()
+        .find_map(|path| load_asset(&path, required))
 }
 
 /// Fixed names and decode limits keep malformed optional artwork from replacing

@@ -266,7 +266,7 @@ impl Store {
                     ui.add_space(8.);
                     ui.label(tr("First set a password for demo in the host terminal, then try again."));
                     ui.monospace(cmd);
-                } else if self.distro == Distro::Arch {
+                } else if self.distro == Distro::Arch || installer::pkexec_available(self.distro) {
                     ui.add_space(8.);
                     ui.strong(tr("Authentication method"));
                     let polkit = installer::pkexec_available(self.distro);
@@ -280,7 +280,7 @@ impl Store {
                             tr("Fingerprint or system authorization"),
                         );
                         ui.small(tr(
-                            "Uses the active Vetrune polkit agent. A registered fingerprint can approve this action.",
+                            "The system authentication dialog offers the methods configured by your administrator.",
                         ));
                     }
                     ui.radio_value(

@@ -1,5 +1,5 @@
 //! Linux seat, Wayland output and in-process Vulkan composition on a physical VT.
-mod buffers;
+pub(crate) mod buffers;
 mod bypass;
 mod cursor;
 mod devices;
@@ -152,8 +152,19 @@ fn viewport(
 
 // Smithay imports the existing Wayland client buffers into our layer cache.
 // No window system or host relay is involved in this offscreen EGL context.
-fn importer(path: &Path) -> Result<GlesRenderer> {
-    let device = EGLDevice::enumerate()?.find(|d| d.drm_device_path().is_ok_and(|p| p == path));
+fn importer(path: &Path) -> Result<(GlesRenderer, Option<smithay::backend::drm::DrmNode>)> {
+    use smithay::backend::drm::{DrmNode, NodeType};
+    let render = DrmNode::from_path(path)
+        .ok()
+        .and_then(|n| n.node_with_type(NodeType::Render)?.ok());
+    let device = EGLDevice::enumerate()?.find(|d| {
+        !d.is_software()
+            && (d.drm_device_path().is_ok_and(|p| p == path)
+                || render.is_some_and(|node| d.try_get_render_node().ok().flatten() == Some(node)))
+    });
+    let node = device
+        .as_ref()
+        .and_then(|d| d.try_get_render_node().ok().flatten());
     // SAFETY: EGLDisplay retains the selected native display, and the new
     // context is owned exclusively by the compositor's calloop thread.
     let display = unsafe {
@@ -163,11 +174,17 @@ fn importer(path: &Path) -> Result<GlesRenderer> {
         }?
     };
     let context = EGLContext::new(&display)?;
-    Ok(unsafe { GlesRenderer::new(context) }?)
+    Ok((unsafe { GlesRenderer::new(context) }?, node))
 }
 
 fn finish_frame(state: &mut Smallvil, waylands: &[Output]) {
     let time = state.start_time.elapsed();
+    for layer in state.layers.mapped_layers() {
+        let out = &layer.output;
+        layer
+            .surface
+            .send_frame(out, time, Some(Duration::ZERO), |_, _| Some(out.clone()));
+    }
     for window in state.space.elements() {
         if !state.is_visible_window(window) && !state.is_shell_window(window) {
             continue;
@@ -228,7 +245,7 @@ struct SeatOutput {
 }
 
 pub(super) fn init(
-    event_loop: &mut EventLoop<CalloopData>,
+    event_loop: &mut EventLoop<'static, CalloopData>,
     data: &mut CalloopData,
 ) -> Result<Draw> {
     if env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some() {
@@ -248,6 +265,8 @@ pub(super) fn init(
         let mut input = input_events.borrow_mut();
         match event {
             Event::PauseSession => {
+                data.state.screens.wake_dpms();
+                data.state.capture.fail();
                 data.state.screens.suspended = true;
                 if let Some(input) = input.as_mut() {
                     input.suspend();
@@ -283,22 +302,33 @@ pub(super) fn init(
     let modes = devices.scan(true)?;
     let origin = devices.get(&modes[0]);
     let importer_card = Rc::downgrade(&origin.card.0);
-    let gl = Rc::new(RefCell::new(importer(&origin.path)?));
+    let (renderer, node) = importer(&origin.path)?;
+    let gl = Rc::new(RefCell::new(renderer));
     handle.insert_source(monitor, move |_, _, data| {
         // An idle GPU may gain its first external monitor, so listen to
         // changes across the entire seat, including previously unused cards.
+        data.state.screens.wake_dpms();
         data.state.screens.rescan(Duration::from_millis(120));
     })?;
     let formats = gl.borrow().dmabuf_formats();
-    if formats.iter().next().is_some() {
+    if let Some(node) = node.filter(|_| formats.iter().next().is_some()) {
         let mut protocols = DmabufState::new();
-        let device = smithay::reexports::rustix::fs::fstat(origin.card.as_fd())?.st_rdev;
-        let feedback = DmabufFeedbackBuilder::new(device, formats).build()?;
+        let feedback = DmabufFeedbackBuilder::new(node.dev_id(), formats).build()?;
         protocols.create_global_with_default_feedback::<Smallvil>(&data.display_handle, &feedback);
+        let sync = buffers::explicit_sync(&data.display_handle, node);
+        eprintln!(
+            "Vetrune DMA-BUF: {:?}, explicit sync = {}",
+            node.dev_path(),
+            sync.is_some()
+        );
         data.state.native_buffers = Some(ClientBuffers {
             protocols,
             gl: gl.clone(),
+            handle: handle.clone(),
+            sync,
         });
+    } else {
+        eprintln!("Vetrune: no matching EGL device or DMA-BUF formats, using shared memory");
     }
     let mut displays = outputs::Outputs::default();
     let mut layers = Exporter::default();
@@ -352,9 +382,15 @@ pub(super) fn init(
         let bounds = state.desktop_rect().size;
         let size = (bounds.w, bounds.h).into();
         state.space.refresh();
+        state.reflow_layers();
         // A locked frame never imports a Wayland layer, reuses a desktop
         // background, or presents an application's DMA-BUF directly.
         let eco_glass = state.eco_glass();
+        if state.lock.is_none() {
+            // Unlock paths can come from an authentication worker as well as
+            // libinput. Restore connector power before the first desktop frame.
+            state.screens.wake_dpms();
+        }
         if let Some(lock) = &mut state.lock {
             cursors.clear();
             previous = None;
@@ -367,13 +403,20 @@ pub(super) fn init(
                 |_, mode, gpu, presentation| {
                     let (w, h) = mode.mode.size();
                     let local = lock.frame(w.into(), h.into(), eco_glass);
-                    presentation.draw(gpu, &local, None)
+                    presentation.draw(gpu, &local, None, None)
                 },
             );
             match result {
                 Ok((retry, count)) => {
                     if count == modes.len() as u64 {
+                        displays.consecutive_failures = 0;
                         state.screens.record_vrr(target.as_ref().unwrap());
+                        // Arm DPMS only after every connector accepted a
+                        // complete lock frame. If the deadline has arrived,
+                        // this freshly committed frame is the final visible
+                        // one before the connector power-down.
+                        state.screens.arm_dpms();
+                        state.screens.suspend_dpms();
                     }
                     state.presented += count;
                     state.force_redraw = false;
@@ -389,6 +432,8 @@ pub(super) fn init(
             cursors.update(&devices, modes, None);
         }
         if zero_copy
+            && !state.capture.pending()
+            && state.layers.mapped_layers().is_empty()
             && local_import
             && modes.len() == 1
             && match target.as_mut().unwrap()[0].try_scanout(state, &mut gl.borrow_mut()) {
@@ -407,6 +452,7 @@ pub(super) fn init(
             previous = None;
             animating = false;
             state.screens.record_vrr(target.as_ref().unwrap());
+            displays.consecutive_failures = 0;
             state.presented += 1;
             finish_frame(state, waylands);
             return Ok(false);
@@ -432,7 +478,7 @@ pub(super) fn init(
             .as_ref()
             .is_none_or(|(old, pos)| !frame.same_scene(old) || *pos != cursor);
         let mut ready = !frame.layers.is_empty();
-        if ready && (animating || changed || state.force_redraw) {
+        if ready && (animating || changed || state.force_redraw || state.capture.pending()) {
             let result = present(
                 &devices,
                 modes,
@@ -449,7 +495,11 @@ pub(super) fn init(
                             .then_some([p.x as f32 - x as f32, p.y as f32 - y as f32])
                     });
                     presentation.prepare(gpu, &local, &layers);
-                    presentation.draw(gpu, &local, local_cursor)
+                    let capture = waylands
+                        .iter()
+                        .find(|o| o.name() == source.name && state.capture.wants(o))
+                        .map(|o| (&mut state.capture, o));
+                    presentation.draw(gpu, &local, local_cursor, capture)
                 },
             );
             match result {
@@ -457,6 +507,7 @@ pub(super) fn init(
                     animating = retry;
                     ready = count == modes.len() as u64;
                     if ready {
+                        displays.consecutive_failures = 0;
                         state.screens.record_vrr(target.as_ref().unwrap());
                     }
                     state.presented += count;

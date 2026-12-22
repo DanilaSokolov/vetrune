@@ -46,7 +46,7 @@ Copy command	Скопировать команду
 Authentication required	Требуется пароль
 Authentication method	Способ авторизации
 Fingerprint or system authorization	Отпечаток или системная авторизация
-Uses the active Vetrune polkit agent. A registered fingerprint can approve this action.	Используется активный агент polkit Vetrune. Зарегистрированный отпечаток может подтвердить действие.
+The system authentication dialog offers the methods configured by your administrator.	В системном окне доступны способы подтверждения, настроенные администратором.
 Password via sudo	Пароль через sudo
 Install with polkit	Установить через polkit
 Install with sudo	Установить через sudo

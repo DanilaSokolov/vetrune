@@ -21,6 +21,7 @@ use smithay::{
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
         selection::primary_selection::PrimarySelectionState,
+        shell::wlr_layer::WlrLayerShellState,
         shell::xdg::XdgShellState,
         shm::ShmState,
         socket::ListeningSocketSource,
@@ -31,6 +32,7 @@ use smithay::{
 use crate::CalloopData;
 
 pub struct Smallvil {
+    pub(crate) capture: crate::screencopy::Capture,
     pub(crate) lock: Option<crate::lock::Lock>,
     pub start_time: std::time::Instant,
     #[cfg(target_os = "linux")]
@@ -57,6 +59,7 @@ pub struct Smallvil {
     pub chrome: crate::decoration::Interaction,
     _decorations: smithay::wayland::shell::xdg::decoration::XdgDecorationState,
     pub xdg_shell_state: XdgShellState,
+    pub(crate) layer_shell_state: WlrLayerShellState,
     pub shm_state: ShmState,
     _viewporter: ViewporterState,
     pub output_manager_state: OutputManagerState,
@@ -88,6 +91,7 @@ pub struct Smallvil {
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
     pub(crate) clipboard: crate::clipboard::Clipboard,
+    pub(crate) layers: crate::layers::LayerManager,
     pub popups: PopupManager,
 
     pub seat: Seat<Self>,
@@ -124,6 +128,7 @@ impl Smallvil {
 
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
+        let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
         let decorations =
             smithay::wayland::shell::xdg::decoration::XdgDecorationState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
@@ -173,6 +178,7 @@ impl Smallvil {
         let socket_name = Self::init_wayland_listener(display, event_loop);
 
         let mut state = Self {
+            capture: crate::screencopy::Capture::new(&dh),
             lock: None,
             dock_tooltip_rows: 0,
             dock_bounds: None,
@@ -215,6 +221,7 @@ impl Smallvil {
             chrome: Default::default(),
             _decorations: decorations,
             xdg_shell_state,
+            layer_shell_state,
             shm_state,
             _viewporter: viewporter,
             output_manager_state,
@@ -222,6 +229,7 @@ impl Smallvil {
             data_device_state,
             primary_selection_state,
             clipboard: Default::default(),
+            layers: Default::default(),
             popups,
             seat,
         };
@@ -246,12 +254,16 @@ impl Smallvil {
 
         loop_handle
             .insert_source(listening_socket, move |client_stream, _, state| {
-                // Inside the callback, you should insert the client into the display.
-                //
-                // You may also associate some data with the client when inserting the client.
+                let can_capture = crate::screencopy::can_capture_peer(&client_stream);
                 state
                     .display_handle
-                    .insert_client(client_stream, Arc::new(ClientState::default()))
+                    .insert_client(
+                        client_stream,
+                        Arc::new(ClientState {
+                            can_capture,
+                            ..Default::default()
+                        }),
+                    )
                     .unwrap();
             })
             .expect("Failed to init the wayland event source.");
@@ -300,6 +312,9 @@ impl Smallvil {
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if let Some(surface) = self.layers.under(self, pos) {
+            return Some(surface);
+        }
         if self.overlay_at(pos) {
             return self.shell.clone().map(|s| (s, (0., 0.).into()));
         }
@@ -323,6 +338,7 @@ impl Smallvil {
 
 #[derive(Default)]
 pub struct ClientState {
+    pub(crate) can_capture: bool,
     pub compositor_state: CompositorClientState,
 }
 

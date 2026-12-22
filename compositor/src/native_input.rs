@@ -36,6 +36,9 @@ pub fn init<'a>(
     let control = context.clone();
     let backend = LibinputInputBackend::new(context);
     handle.insert_source(backend, move |event, _, data| {
+        // Any input is a wake request for a connector suspended by DPMS.
+        // Restore power before the next lock/application frame is rendered.
+        data.state.screens.wake_dpms();
         let _ = handle_vt_switch(&event, &data.state, &mut vt_session);
         if data.state.lock.is_some() || !handle_relative_motion(&event, &mut data.state) {
             data.state.process_input_event(event);

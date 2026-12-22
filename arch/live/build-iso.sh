@@ -139,8 +139,8 @@ required_packages=(
     libxkbcommon-x11 vulkan-swrast vulkan-intel vulkan-radeon vulkan-nouveau vulkan-tools mesa-utils fontconfig
     pipewire pipewire-pulse wireplumber libpulse
     bluez bluez-utils brightnessctl upower power-profiles-daemon
-    xdg-desktop-portal-gtk noto-fonts noto-fonts-emoji
-    pacman-contrib fakeroot gsettings-desktop-schemas glib2
+    xdg-desktop-portal-wlr grim slurp wayland-utils xorg-xdpyinfo noto-fonts noto-fonts-emoji noto-fonts-cjk
+    pacman-contrib fakeroot glib2
 )
 for package in "${required_packages[@]}"; do
     if ! awk -v wanted="$package" '$1 == wanted { found=1 } END { exit !found }' "$packages_file"; then

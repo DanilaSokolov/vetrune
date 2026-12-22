@@ -152,30 +152,3 @@ impl Access {
         }
     }
 }
-
-// Run the distribution agent only in a Vetrune session. A desktop with an
-// existing polkit agent keeps it, since polkit only accepts one per session.
-pub(crate) struct Agent(std::process::Child);
-impl Agent {
-    pub(crate) fn start() -> Option<Self> {
-        if std::env::var_os("VETRUNE_SOCKET").is_none() || std::env::var_os("GREETD_SOCK").is_some()
-        {
-            return None;
-        }
-        [
-            "/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1",
-            "/usr/lib/policykit-1-gnome/polkit-gnome-authentication-agent-1",
-            "/usr/libexec/polkit-gnome-authentication-agent-1",
-        ]
-        .iter()
-        .find(|path| Path::new(path).is_file())
-        .and_then(|path| Command::new(path).stdin(Stdio::null()).spawn().ok())
-        .map(Self)
-    }
-}
-impl Drop for Agent {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}

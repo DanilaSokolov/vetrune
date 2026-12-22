@@ -208,6 +208,81 @@ impl Exporter {
                 damage: None,
             });
         }
+        // Render layer-shell trees separately from xdg windows. Keep panels
+        // above the desktop wallpaper and below or above windows by role.
+        use smithay::wayland::shell::wlr_layer::Layer;
+        let mut bottom = usize::from(layers.first().is_some_and(|l| l.kind == 1));
+        for panel in state.layers.mapped_layers() {
+            let mut hash = DefaultHasher::new();
+            "layer-shell".hash(&mut hash);
+            panel.surface.wl_surface().hash(&mut hash);
+            let id = hash.finish();
+            let size: Size<i32, Physical> = (panel.geometry.size.w, panel.geometry.size.h).into();
+            if size.is_empty()
+                || size.w > 16384
+                || size.h > 16384
+                || i64::from(size.w) * i64::from(size.h) > 34_000_000
+            {
+                continue;
+            }
+            let parts: Vec<Surface> =
+                panel
+                    .surface
+                    .render_elements(renderer, (0, 0).into(), 1.0.into(), 1.);
+            if parts.is_empty() {
+                continue;
+            }
+            let commits: Vec<_> = parts
+                .iter()
+                .map(|p| (p.id().clone(), p.current_commit(), p.geometry(1.0.into())))
+                .collect();
+            let (width, height) = (size.w as u32, size.h as u32);
+            let (x, y) = (panel.geometry.loc.x, panel.geometry.loc.y);
+            if self
+                .cache
+                .get(&id)
+                .is_none_or(|c| c.commits != commits || (c.width, c.height) != (width, height))
+            {
+                let pixels = Arc::new(render_window(renderer, &parts, size, &mut None)?);
+                self.next_revision = self.next_revision.wrapping_add(1).max(1);
+                self.cache.insert(
+                    id,
+                    Cached {
+                        caption_pixels: Vec::new(),
+                        caption: None,
+                        commits,
+                        revision: self.next_revision,
+                        x,
+                        y,
+                        width,
+                        height,
+                        kind: wire::PANEL,
+                        pixels,
+                        #[cfg(all(target_os = "linux", feature = "drm"))]
+                        native: None,
+                    },
+                );
+            }
+            seen.insert(id);
+            let c = &self.cache[&id];
+            let layer = wire::Layer {
+                id,
+                x,
+                y,
+                width,
+                height,
+                revision: c.revision,
+                kind: wire::PANEL,
+                pixels: c.pixels.clone(),
+                ..Default::default()
+            };
+            if matches!(panel.layer, Layer::Background | Layer::Bottom) {
+                layers.insert(bottom, layer);
+                bottom += 1;
+            } else {
+                layers.push(layer);
+            }
+        }
         self.cache.retain(|id, _| seen.contains(id));
         let overlay = state
             .overlay

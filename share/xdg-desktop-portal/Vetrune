@@ -1,0 +1,5 @@
+# Require a selection for every new stream, even on a single display.
+[screencast]
+max_fps=60
+chooser_type=dmenu
+chooser_cmd=/usr/lib/vetrune/bin/desktop --share-display

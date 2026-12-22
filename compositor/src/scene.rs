@@ -19,7 +19,7 @@ use smithay::{
     utils::{Buffer as BufferCoord, Physical, Rectangle, Size, Transform},
     wayland::{
         compositor::{get_children, with_states},
-        shell::xdg::XdgToplevelSurfaceData,
+        shell::{wlr_layer::Layer as WlrLayer, xdg::XdgToplevelSurfaceData},
     },
 };
 use std::time::Instant;
@@ -172,6 +172,13 @@ struct Layer {
     dock: bool,
     hidden: bool,
     popup_ids: Vec<Id>,
+}
+
+struct ExternalLayer {
+    surface: smithay::desktop::LayerSurface,
+    parts: Vec<Surface>,
+    bounds: Rect,
+    layer: WlrLayer,
 }
 impl Layer {
     fn start(&mut self, mode: Motion) {
@@ -413,6 +420,7 @@ impl Layer {
 pub struct Scene {
     material: Material,
     layers: Vec<Layer>,
+    external: Vec<ExternalLayer>,
     // Cache the stable desktop including shadows and glass, excluding the Dock.
     cache: Option<GlesTexture>,
     cache_dirty: bool,
@@ -427,6 +435,7 @@ impl Scene {
         Ok(Self {
             material: Material::new(r, size)?,
             layers: vec![],
+            external: vec![],
             cache: None,
             cache_dirty: true,
             dock_frames: 0,
@@ -607,6 +616,50 @@ impl Scene {
             }
             self.layers.push(layer);
         }
+        let old_external = std::mem::take(&mut self.external);
+        let mut external = Vec::new();
+        let layer_scale = smithay::utils::Scale::from(1.0f64);
+        for info in state.layers.mapped_layers() {
+            let bounds = Rect::new(
+                info.geometry.loc.to_physical_precise_round(layer_scale),
+                info.geometry.size.to_physical_precise_round(layer_scale),
+            );
+            if bounds.size.is_empty() {
+                continue;
+            }
+            let parts: Vec<Surface> = info.surface.render_elements(r, bounds.loc, 1.0.into(), 1.0);
+            if parts.is_empty() {
+                continue;
+            }
+            let changed = old_external
+                .iter()
+                .find(|old| old.surface.wl_surface() == info.surface.wl_surface())
+                .map_or(true, |old| {
+                    old.bounds != bounds
+                        || old.layer != info.layer
+                        || old.parts.len() != parts.len()
+                        || old.parts.iter().zip(&parts).any(|(a, b)| {
+                            a.id() != b.id()
+                                || a.current_commit() != b.current_commit()
+                                || a.geometry(1.0.into()) != b.geometry(1.0.into())
+                        })
+                });
+            if changed {
+                self.dirty = true;
+                self.cache_dirty = true;
+            }
+            external.push(ExternalLayer {
+                surface: info.surface,
+                parts,
+                bounds,
+                layer: info.layer,
+            });
+        }
+        if old_external.len() != external.len() {
+            self.dirty = true;
+            self.cache_dirty = true;
+        }
+        self.external = external;
         for mut l in old {
             if l.hidden || l.desktop || l.dock {
                 self.dirty = true;
@@ -658,7 +711,8 @@ impl Scene {
         // The strip already includes the wave, tooltip and all Dock shadows.
         // Keep normal stacking if a client (including its shadow or a popup)
         // can cover the strip. Do not cache in-flight genie/resize animations.
-        let cacheable = self.overlay.is_none()
+        let cacheable = self.external.is_empty()
+            && self.overlay.is_none()
             && !self.animating()
             && dock_bounds.is_some_and(|dock| {
                 self.layers
@@ -676,6 +730,10 @@ impl Scene {
             self.dock_frames = 0;
             let mut f = r.render(target, size, Transform::Flipped180)?;
             f.clear([0.04, 0.09, 0.19, 1.].into(), &[Rectangle::from_size(size)])?;
+            let mut lower = !self.layers.iter().any(|l| l.desktop && !l.hidden);
+            if lower {
+                draw_external(&mut f, &self.external, false)?;
+            }
             let active = self.layers.iter().rposition(|l| !l.hidden && !l.dock);
             let mut tooltip = None;
             for (i, l) in self.layers.iter_mut().enumerate() {
@@ -686,12 +744,17 @@ impl Scene {
                     tooltip = Some((i, y));
                 } else {
                     l.draw(&mut f, &self.material, Some(i) == active)?;
+                    if l.desktop && !l.hidden && !lower {
+                        draw_external(&mut f, &self.external, false)?;
+                        lower = true;
+                    }
                 }
             }
             if let Some((i, y)) = tooltip {
                 let dock = &self.layers[i];
                 draw_dock_band(&mut f, dock, dock.bounds.loc.y, y)?;
             }
+            draw_external(&mut f, &self.external, true)?;
             if let Some(rect) = self.overlay {
                 if let Some(shell) = self.layers.iter().find(|l| l.desktop) {
                     if !state.flat_overlay {
@@ -744,6 +807,7 @@ impl Scene {
         for l in self.layers.iter_mut().filter(|l| l.dock) {
             l.draw(&mut f, &self.material, false)?;
         }
+        draw_external(&mut f, &self.external, true)?;
         let _ = f.finish()?;
         self.dirty = false;
         Ok(Some(damage))
@@ -792,6 +856,28 @@ fn collect_surface_tree_ids(surface: &WlSurface, ids: &mut Vec<Id>) {
     for child in get_children(surface) {
         collect_surface_tree_ids(&child, ids);
     }
+}
+
+fn draw_external(
+    f: &mut GlesFrame<'_, '_>,
+    layers: &[ExternalLayer],
+    upper: bool,
+) -> Result<(), GlesError> {
+    for layer in layers.iter().filter(|layer| {
+        matches!(
+            (upper, layer.layer),
+            (false, WlrLayer::Background | WlrLayer::Bottom)
+                | (true, WlrLayer::Top | WlrLayer::Overlay)
+        )
+    }) {
+        for part in layer.parts.iter().rev() {
+            let dst = part.geometry(1.0.into());
+            if !dst.is_empty() {
+                part.draw(f, part.src(), dst, &[Rect::from_size(dst.size)], &[])?;
+            }
+        }
+    }
+    Ok(())
 }
 
 // The Dock never has a window animation or decorations. Clip using damage

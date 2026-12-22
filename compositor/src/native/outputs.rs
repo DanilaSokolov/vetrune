@@ -21,7 +21,9 @@ pub(crate) struct Screens {
     pending: Option<(Change, Sender<String>)>,
     scan: Option<Instant>,
     rollback: Option<Instant>,
-    pub(super) suspended: bool,
+    pub(crate) suspended: bool,
+    dpms: Option<kms::Dpms>,
+    dpms_at: Option<Instant>,
 }
 impl Screens {
     pub(super) fn record_vrr(&mut self, targets: &[Presentation]) {
@@ -34,7 +36,82 @@ impl Screens {
         if self.suspended {
             return None;
         }
-        self.scan.into_iter().chain(self.rollback).min()
+        self.scan
+            .into_iter()
+            .chain(self.rollback)
+            .chain(self.dpms_at)
+            .min()
+    }
+
+    fn dpms_timeout() -> Option<Duration> {
+        let seconds = std::env::var("VETRUNE_LOCK_DPMS_SECONDS")
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .unwrap_or(60);
+        (seconds > 0).then(|| Duration::from_secs(seconds.min(3600)))
+    }
+
+    fn set_dpms(&mut self, dpms: Option<kms::Dpms>) {
+        if self.dpms.as_ref().is_some_and(kms::Dpms::active) {
+            if let Some(current) = self.dpms.as_mut() {
+                let _ = current.on();
+            }
+        }
+        self.dpms = dpms;
+        self.dpms_at = None;
+    }
+
+    pub(crate) fn arm_dpms(&mut self) {
+        if self.suspended
+            || self.dpms_at.is_some()
+            || self.dpms.as_ref().is_none_or(kms::Dpms::active)
+        {
+            return;
+        }
+        if let Some(timeout) = Self::dpms_timeout() {
+            self.dpms_at = Some(Instant::now() + timeout);
+        }
+    }
+
+    pub(crate) fn dpms_due(&self) -> bool {
+        !self.suspended
+            && self
+                .dpms_at
+                .is_some_and(|deadline| deadline <= Instant::now())
+    }
+
+    pub(crate) fn suspend_dpms(&mut self) -> bool {
+        if !self.dpms_due() {
+            return false;
+        }
+        self.dpms_at = None;
+        let Some(dpms) = self.dpms.as_mut() else {
+            return false;
+        };
+        match dpms.off() {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("Vetrune DRM: DPMS suspend unavailable: {error}");
+                false
+            }
+        }
+    }
+
+    pub(crate) fn wake_dpms(&mut self) -> bool {
+        let Some(dpms) = self.dpms.as_mut() else {
+            return false;
+        };
+        if !dpms.active() {
+            return false;
+        }
+        self.dpms_at = None;
+        match dpms.on() {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("Vetrune DRM: DPMS wake restore failed: {error}");
+                true
+            }
+        }
     }
     pub(super) fn rescan(&mut self, delay: Duration) {
         self.scan = Some(Instant::now() + delay);
@@ -153,6 +230,7 @@ pub(super) struct Outputs {
     confirmed: Vec<Monitor>,
     previous: Option<Vec<kms::Output>>,
     recovery: bool,
+    pub(super) consecutive_failures: u8,
     // Evaluate only on a profile/layout change, never on a motion event.
     adaptive_profile: Option<u32>,
 }
@@ -174,6 +252,21 @@ fn create(devices: &Devices, modes: &[kms::Output]) -> Result<Vec<Presentation>>
     Ok(targets)
 }
 impl Outputs {
+    fn sync_dpms(&self, state: &mut Smallvil, devices: &Devices) {
+        let entries = self
+            .modes
+            .iter()
+            .map(|mode| {
+                (
+                    devices.get(mode).card.clone(),
+                    mode.connector,
+                    mode.name.clone(),
+                )
+            })
+            .collect();
+        state.screens.set_dpms(kms::Dpms::new(entries));
+    }
+
     fn apply_adaptive(
         &mut self,
         state: &mut Smallvil,
@@ -348,6 +441,7 @@ impl Outputs {
         self.adaptive_profile = recovering.then_some(state.power_hz);
         let recovered = self.recovery;
         self.publish(state, modes);
+        self.sync_dpms(state, devices);
         if !self.modes.is_empty() {
             self.confirmed = self.last.clone();
         }
@@ -399,6 +493,7 @@ impl Outputs {
             }
         }
         self.publish(state, modes);
+        self.sync_dpms(state, devices);
         Ok(())
     }
     fn revert(
@@ -466,6 +561,9 @@ impl Outputs {
         devices: &mut Devices,
         target: &mut Targets,
     ) -> Result<()> {
+        // Display settings and hotplug notifications are also valid wake
+        // sources when the connector was powered down by the lock timeout.
+        state.screens.wake_dpms();
         let now = Instant::now();
         if state.screens.scan.is_some_and(|t| t <= now) {
             state.screens.scan = None;
@@ -517,6 +615,12 @@ impl Outputs {
         }
         self.recovery = self.previous.is_none();
         state.screens.rollback = None;
-        state.screens.rescan(Duration::from_millis(400));
+        // Bound retries for a disconnected GPU or persistent modeset error.
+        // A fresh hotplug event can still bring the deadline forward.
+        let delay = 400u64 << self.consecutive_failures.min(5);
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        state
+            .screens
+            .rescan(Duration::from_millis(delay.min(10_000)));
     }
 }

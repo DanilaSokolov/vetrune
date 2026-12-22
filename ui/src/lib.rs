@@ -3,7 +3,7 @@
 //! to widgets in the normal egui update loop.
 
 pub use egui;
-use egui::{Color32, Context, CornerRadius, Stroke, Visuals};
+use egui::{Color32, Context, CornerRadius, FontDefinitions, FontFamily, Stroke, Visuals};
 
 pub mod frames;
 pub mod glyph;
@@ -15,6 +15,27 @@ mod window_style;
 /// Convert a packed `0xRRGGBB` value to an opaque color.
 pub fn rgb(n: u32) -> Color32 {
     Color32::from_rgb((n >> 16) as u8, (n >> 8) as u8, n as u8)
+}
+
+/// Add a validated fallback after every existing family font.
+///
+/// Keeping the fallback at the end is important: when a theme font is absent,
+/// egui's built-in Latin face must remain the primary face instead of a CJK
+/// or symbol font becoming the default for all text. Subsequent Vetrune
+/// fallbacks are appended in discovery order.
+pub fn append_font_fallback(fonts: &mut FontDefinitions, name: impl Into<String>) {
+    let name = name.into();
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        let list = fonts.families.entry(family).or_default();
+        if list.iter().any(|font| font == &name) {
+            continue;
+        }
+        let position = list
+            .iter()
+            .rposition(|font| font.starts_with("Vetrune-"))
+            .map_or(list.len(), |index| index + 1);
+        list.insert(position, name.clone());
+    }
 }
 
 /// Colors shared by window decorations and application widgets.

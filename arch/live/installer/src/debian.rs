@@ -364,16 +364,19 @@ fn configure(
     fs::create_dir_all(target.join("var/lib/dbus")).map_err(io_error)?;
     symlink("/etc/machine-id", target.join("var/lib/dbus/machine-id")).map_err(io_error)?;
     for p in [
-        "etc/lightdm/lightdm.conf.d/50-vetrune-live.conf",
         "usr/share/applications/vetrune-live-installer.desktop",
         "usr/local/lib/vetrune-live/vetrune-install-helper",
-        "etc/xdg/openbox/autostart",
+        "usr/local/lib/vetrune-live/greetd.toml",
+        "usr/local/lib/vetrune-live/session",
+        "etc/systemd/system/greetd.service.d/vetrune-live.conf",
     ] {
         remove(target.join(p))?;
     }
+    remove(target.join("etc/greetd/config.toml"))?;
+    fs::create_dir_all(target.join("etc/greetd")).map_err(io_error)?;
     write(
-        target.join("etc/lightdm/lightdm.conf.d/90-vetrune.conf"),
-        "[Seat:*]\nuser-session=vetrune\ngreeter-session=lightdm-gtk-greeter\n",
+        target.join("etc/greetd/config.toml"),
+        "[terminal]\nvt = 1\n\n[default_session]\ncommand = \"/usr/lib/vetrune/greeter\"\nuser = \"greeter\"\n",
     )?;
     // Debian's Live tools divert update-initramfs. Purge them before building the installed initramfs.
     execute(
@@ -406,6 +409,27 @@ fn configure(
         None,
     )?;
     execute(log, &["chroot", root, "dpkg", "--configure", "-a"], None)?;
+    let has_greeter = fs::read_to_string(target.join("etc/passwd"))
+        .map(|passwd| passwd.lines().any(|line| line.starts_with("greeter:")))
+        .unwrap_or(false);
+    if !has_greeter {
+        execute(
+            log,
+            &[
+                "chroot",
+                root,
+                "useradd",
+                "--system",
+                "--home-dir",
+                "/var/lib/vetrune-greeter",
+                "--create-home",
+                "--shell",
+                "/usr/sbin/nologin",
+                "greeter",
+            ],
+            None,
+        )?;
+    }
     if !add.is_empty() {
         remove(target.join("etc/resolv.conf"))?;
         fs::copy("/etc/resolv.conf", target.join("etc/resolv.conf")).map_err(io_error)?;
@@ -502,7 +526,7 @@ fn configure(
             "systemctl",
             "enable",
             "NetworkManager.service",
-            "lightdm.service",
+            "greetd.service",
         ],
         None,
     )?;

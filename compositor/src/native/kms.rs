@@ -74,9 +74,9 @@ fn current_property<T: ResourceHandle>(
     result
 }
 
-fn write_property(
+fn write_property<T: ResourceHandle>(
     card: &Card,
-    handle: crtc::Handle,
+    handle: T,
     id: property::Handle,
     info: &property::Info,
     value: u64,
@@ -195,6 +195,143 @@ impl Drop for Vrr {
             self.original,
         ) {
             eprintln!("Vetrune DRM: cannot restore VRR state: {error}");
+        }
+    }
+}
+
+struct DpmsEntry {
+    card: Card,
+    connector: connector::Handle,
+    name: String,
+    property: property::Handle,
+    info: property::Info,
+    original: u64,
+}
+
+/// A connector-level DPMS lease. The property is optional on modern drivers,
+/// so lack of support remains a recoverable feature failure. Every value is
+/// restored on wake and on Drop, including partial failures during suspend.
+pub(super) struct Dpms {
+    entries: Vec<DpmsEntry>,
+    active: bool,
+}
+
+impl Dpms {
+    pub(super) fn new(outputs: Vec<(Card, connector::Handle, String)>) -> Option<Self> {
+        if outputs.is_empty() {
+            return None;
+        }
+        let mut entries = Vec::with_capacity(outputs.len());
+        for (card, connector, name) in outputs {
+            let Some((property, original, info)) = property(&card, connector, b"DPMS") else {
+                eprintln!("Vetrune DRM: DPMS is unavailable on {name}");
+                return None;
+            };
+            if !info.mutable() {
+                eprintln!("Vetrune DRM: DPMS is read-only on {name}");
+                return None;
+            }
+            entries.push(DpmsEntry {
+                card,
+                connector,
+                name,
+                property,
+                info,
+                original,
+            });
+        }
+        Some(Self {
+            entries,
+            active: false,
+        })
+    }
+
+    pub(super) fn active(&self) -> bool {
+        self.active
+    }
+
+    pub(super) fn off(&mut self) -> io::Result<()> {
+        if self.active {
+            return Ok(());
+        }
+        let mut changed = Vec::new();
+        for (index, entry) in self.entries.iter().enumerate() {
+            if current_property(&entry.card, entry.connector, entry.property) == Some(3) {
+                changed.push(index);
+                continue;
+            }
+            if let Err(error) =
+                write_property(&entry.card, entry.connector, entry.property, &entry.info, 3)
+            {
+                for &changed_index in &changed {
+                    let previous = &self.entries[changed_index];
+                    let _ = write_property(
+                        &previous.card,
+                        previous.connector,
+                        previous.property,
+                        &previous.info,
+                        previous.original,
+                    );
+                }
+                return Err(io::Error::other(format!(
+                    "cannot disable {}: {error}",
+                    entry.name
+                )));
+            }
+            if current_property(&entry.card, entry.connector, entry.property) != Some(3) {
+                changed.push(index);
+                for &changed_index in &changed {
+                    let previous = &self.entries[changed_index];
+                    let _ = write_property(
+                        &previous.card,
+                        previous.connector,
+                        previous.property,
+                        &previous.info,
+                        previous.original,
+                    );
+                }
+                return Err(io::Error::other(format!(
+                    "driver did not disable {}",
+                    entry.name
+                )));
+            }
+            changed.push(index);
+        }
+        self.active = true;
+        Ok(())
+    }
+
+    pub(super) fn on(&mut self) -> io::Result<()> {
+        if !self.active {
+            return Ok(());
+        }
+        let mut error = None;
+        for entry in &self.entries {
+            if let Err(err) = write_property(
+                &entry.card,
+                entry.connector,
+                entry.property,
+                &entry.info,
+                entry.original,
+            ) {
+                error.get_or_insert_with(|| {
+                    io::Error::other(format!("cannot restore {}: {err}", entry.name))
+                });
+            }
+        }
+        self.active = false;
+        if let Some(error) = error {
+            Err(error)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl Drop for Dpms {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = self.on();
         }
     }
 }
@@ -721,10 +858,16 @@ impl Scanout {
         }
         self.wait_flip()?;
         let back = 1 - self.front;
+        // A lost DRM device can invalidate the dumb buffers while a page flip
+        // is in flight.  Return to the compositor fallback instead of
+        // panicking the whole VT session.
         let buffer = self.buffers[back]
             .as_mut()
-            .expect("scanout buffer initialized");
-        let dumb = buffer.dumb.as_mut().expect("scanout buffer mapped");
+            .ok_or_else(|| io::Error::other("DRM scanout buffer unavailable"))?;
+        let dumb = buffer
+            .dumb
+            .as_mut()
+            .ok_or_else(|| io::Error::other("DRM scanout mapping unavailable"))?;
         let pitch = dumb.pitch() as usize;
         if pitch < width.saturating_mul(4) {
             return Err("DRM dumb buffer pitch is smaller than the selected mode".into());

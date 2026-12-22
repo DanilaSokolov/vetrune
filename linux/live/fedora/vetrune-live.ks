@@ -51,17 +51,9 @@ grub2-pc
 grub2-pc-modules
 shim-x64
 
-# GDM/GNOME provides the supported Fedora Live login surface.  Vetrune's
-# Wayland session is installed beside it and can be selected from GDM.
-gdm
-gnome-shell
-gnome-session
-gnome-initial-setup
-gnome-settings-daemon
-gnome-control-center
-gnome-backgrounds
-adwaita-icon-theme
-
+greetd
+greetd-selinux
+cage
 anaconda
 anaconda-live
 anaconda-gui
@@ -88,32 +80,53 @@ vetrune-desktop
 -dracut-config-rescue
 %end
 
-# The installer desktop entry is part of the boot ISO, not the Vetrune RPM.
-# Copy it into the Live root while /mnt/sysroot is the target root.
+# These files belong to the Live root, not to the installed target. Keep the
+# copy in --nochroot: /run/vetrune-media is the mounted build media path and
+# must not be assumed to exist inside the installation chroot.
 %post --nochroot --erroronfail
 set -eux
 install -Dm0644 /run/vetrune-media/vetrune-live-install.desktop \
     /mnt/sysroot/usr/share/applications/vetrune-live-install.desktop
-install -Dm0644 /run/vetrune-media/vetrune-live-install-autostart.desktop \
-    /mnt/sysimage/etc/xdg/autostart/vetrune-live-install-autostart.desktop
+install -Dm0644 /run/vetrune-media/vetrune-live-greetd.toml \
+    /mnt/sysroot/etc/greetd/config.toml
+install -Dm0644 /run/vetrune-media/vetrune-target-greetd.toml \
+    /mnt/sysroot/usr/local/lib/vetrune-live/target-greetd.toml
+install -Dm0755 /run/vetrune-media/vetrune-live-session \
+    /mnt/sysroot/usr/local/lib/vetrune-live/session
+install -d -m0755 /mnt/sysroot/etc/systemd/system/greetd.service.d
+cat > /mnt/sysroot/etc/systemd/system/greetd.service.d/vetrune-live.conf <<'DROPIN'
+[Unit]
+After=livesys.service livesys-late.service
+DROPIN
+if ! grep -q '^greeter:' /mnt/sysroot/etc/passwd; then
+    chroot /mnt/sysroot useradd --system --home-dir /var/lib/vetrune-greeter \
+        --create-home --shell /usr/sbin/nologin greeter
+fi
+systemctl --root=/mnt/sysroot enable livesys.service livesys-late.service \
+    greetd.service NetworkManager.service
 %end
 
 %post --erroronfail
 set -eux
 
-# GDM and NetworkManager are enabled for the Live image.  livesys-scripts owns
-# the temporary Live user and Live-only session setup; no autologin or account
-# is configured here and no such state is intended to be copied into a real
-# installation.
-sed -i 's/^livesys_session=.*/livesys_session="gnome"/' /etc/sysconfig/livesys
-systemctl enable livesys.service livesys-late.service gdm.service NetworkManager.service
+# livesys-scripts owns the temporary Live user. greetd's initial session was
+# installed by the --nochroot block above and is confined to the Live marker.
+systemctl enable greetd.service NetworkManager.service
 systemctl set-default graphical.target
 
 # Anaconda loads post-scripts from this directory when the Live installer is
 # launched without a Kickstart.  The percent signs are emitted by printf so
 # the outer Kickstart parser does not treat these lines as its own sections.
 install -d -m0755 /usr/share/anaconda/post-scripts
-printf '%%post --nochroot --erroronfail\n/usr/lib/vetrune/bin/desktop --apply-live-plan /mnt/sysroot\n%%end\n' \
+printf '%s\n' \
+    '%post --nochroot --erroronfail' \
+    '/usr/lib/vetrune/bin/desktop --apply-live-plan /mnt/sysroot' \
+    'install -d -m0755 /mnt/sysroot/etc/greetd' \
+    'install -m0644 /usr/local/lib/vetrune-live/target-greetd.toml /mnt/sysroot/etc/greetd/config.toml' \
+    'rm -f /mnt/sysroot/usr/local/lib/vetrune-live/session /mnt/sysroot/usr/local/lib/vetrune-live/target-greetd.toml /mnt/sysroot/etc/systemd/system/greetd.service.d/vetrune-live.conf' \
+    'if ! grep -q "^greeter:" /mnt/sysroot/etc/passwd; then chroot /mnt/sysroot useradd --system --home-dir /var/lib/vetrune-greeter --create-home --shell /usr/sbin/nologin greeter; fi' \
+    'systemctl --root=/mnt/sysroot enable greetd.service' \
+    '%end' \
     > /usr/share/anaconda/post-scripts/95-vetrune.ks
 chmod 0644 /usr/share/anaconda/post-scripts/95-vetrune.ks
 

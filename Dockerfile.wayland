@@ -45,10 +45,12 @@ COPY --from=satellite /satellite/target/release/xwayland-satellite /usr/local/bi
 COPY --from=compositor /compositor/target/release/vetrune-compositor /usr/local/bin/
 COPY --chmod=0440 docker/vetrune-store.sudoers /etc/sudoers.d/vetrune-store
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo && visudo -c && touch /etc/vetrune-demo
-RUN apt-get update && apt-get install -y --no-install-recommends xdg-desktop-portal curl
+RUN apt-get update && apt-get install -y --no-install-recommends xdg-desktop-portal xdg-desktop-portal-wlr grim slurp pipewire wireplumber fonts-noto-cjk fonts-symbola curl
 COPY --from=build /src/target/release/desktop /usr/local/bin/
 COPY share /usr/local/share/
 COPY share/xdg-desktop-portal /usr/share/xdg-desktop-portal
+COPY share/xdg-desktop-portal/Vetrune /etc/xdg/xdg-desktop-portal-wlr/Vetrune
+RUN sed -i 's|/usr/lib/vetrune/bin/desktop|/usr/local/bin/desktop|' /etc/xdg/xdg-desktop-portal-wlr/Vetrune
 ENV XDG_CURRENT_DESKTOP=Vetrune
 RUN for app in editor files settings terminal apps store monitor calendar notes mail; do ln -s /usr/local/bin/desktop "/usr/local/bin/vetrune-$app" || exit 1; done
 COPY wayland.sh /wayland.sh

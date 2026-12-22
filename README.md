@@ -4,11 +4,11 @@
 
 **Vetrune is an experimental Linux desktop environment written in Rust.** Its Wayland compositor uses Smithay for window management and input. The desktop includes a Dock, file manager, terminal, text editor and system monitor.
 
-[**Download v0.3.0**](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.3.0) · [Nightly](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Arch Linux demo · 40s](https://www.youtube.com/watch?v=odNQ6QhX7G4) · [Desktop video · 38s](docs/media/vetrune-demo.mp4) · [Try in Docker](#try-vetrune) · [Screenshots](#screenshots) · [Install on Linux](#install-on-linux) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Русский](README.ru.md)
+[**Download stable**](https://github.com/DanilaSokolov/vetrune/releases/latest) · [Nightly](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Arch Linux demo · 40s](https://www.youtube.com/watch?v=odNQ6QhX7G4) · [Desktop video · 38s](docs/media/vetrune-demo.mp4) · [Try in Docker](#try-vetrune) · [Screenshots](#screenshots) · [Install on Linux](#install-on-linux) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Русский](README.ru.md)
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
-**New in v0.3.0** — Review [Arch Linux kernel and driver updates](#arch-linux-updates), run [X11 applications](#x11-applications) alongside Wayland clients and customize window button colors in Appearance. Developers can follow the [Vetrune SDK tutorial](docs/sdk.md).
+**Vetrune 0.4.0** adds a system tray, a Vetrune Polkit dialog, configurable panels, automatic XWayland recovery and experimental screen sharing. See [session services](docs/platform.md#session-services) for requirements and limitations.
 
 ## Linux builds
 
@@ -42,7 +42,7 @@ To stop the preview, run `docker compose -f compose.wayland.yaml down`. The name
 
 On Linux, Vetrune can run X11 windows alongside Wayland clients using [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite). The Wayland Docker image includes both programs. For a native session install `xorg-xwayland xwayland-satellite` on Arch, or `xorg-x11-server-Xwayland xwayland-satellite` on Fedora. On Debian 13 install `xwayland` and build the helper [from source](https://github.com/Supreeeme/xwayland-satellite/tree/v0.8.3#building). Both executables must be on the compositor’s PATH at login. Use Xwayland 23.1 or newer and satellite 0.8.3.
 
-The compositor reserves a separate local X display, disables TCP and sets a per-session Xauthority file. Launch apps from the Vetrune session so they inherit the correct display. Set `VETRUNE_XWAYLAND=0` before starting the session to opt out. Missing helpers leave a Wayland-only session. If satellite crashes, restart the session to restore X11 support.
+The compositor reserves a separate local X display, disables TCP and sets a per-session Xauthority file. Launch apps from the Vetrune session so they inherit the correct display. Set `VETRUNE_XWAYLAND=0` before starting the session to opt out. Missing helpers leave a Wayland-only session. If satellite exits, Vetrune restarts it with bounded backoff and reuses the display and authorization file. Reopen affected X11 applications. Existing X11 connections cannot be restored.
 
 The development branch keeps up to 1 MiB of plain UTF-8 clipboard text from the focused X11 bridge in memory after the source closes. A new copy, explicit clear or session lock replaces or clears it. PRIMARY remains separate. Rich content and offers with unknown formats or privacy markers are left with the source. An X11 application that exports a password as ordinary text cannot be distinguished from a normal copy.
 
@@ -140,6 +140,10 @@ The installer appears in Applications and starts automatically on the Vetrune Ar
 
 **Multi-GPU displays** — In a native `--drm` session, move windows between monitors connected to different GPUs, mirror the main display, or request variable refresh on supported outputs in **Settings → Displays**. Cross-GPU composition uses system memory. See the [graphics guide](GPU.md) for driver requirements and limitations.
 
+On the development branch, **System Settings → Appearance → Panels and Dock** controls Dock icon size, panel colors, tint opacity, notification backgrounds and individual menu bar items. Reset panels restores the selected theme’s panel defaults and leaves the wallpaper and window buttons alone.
+
+Vetrune runs its own [tray, authentication agent and permission dialogs](docs/platform.md#session-services). The tray speaks StatusNotifierItem and DBusMenu. Authorization uses the system Polkit service and PAM. Screen capture is experimental and uses the wlr backend and PipeWire.
+
 User settings live under `$XDG_CONFIG_HOME/vetrune`, normally `~/.config/vetrune`. Terminal settings are stored in `terminal.json`. For a custom theme, copy [Iris](themes/Iris/theme.json) into a new theme directory and follow the [theme guide](THEMES.md).
 
 ## Build from source
@@ -187,8 +191,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.3.0 1 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.3.0 1 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.4.0 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.4.0 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -216,24 +220,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.3.0-1`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.4.0-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.3.0-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.4.0-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.3.0-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.4.0-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.3.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.4.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -242,13 +246,13 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.3.0-1-x86_64.run
+installer=./Vetrune-Debian-0.4.0-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
 ```
 
-The wizard needs `pkexec` and a running polkit authentication agent. It checks the distribution and embedded package, then offers kernel, driver and application choices. Review the planned changes before approving the system prompt.
+When launching the wizard from another desktop, the host session needs `pkexec` and an active Polkit authentication agent. Vetrune starts its own agent during login. It checks the distribution and embedded package, then offers kernel, driver and application choices. Review the planned changes before approving the system prompt.
 
 ### Start your first session
 
@@ -278,7 +282,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.3.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.3.0 -m "Vetrune 0.3.0"` followed by `git push origin v0.3.0`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.4.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.4.0 -m "Vetrune 0.4.0"` followed by `git push origin v0.4.0`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 
@@ -310,6 +314,8 @@ cargo check --locked --manifest-path viewer/Cargo.toml
 When reporting a graphics issue, include the launch mode, distribution, GPU, driver and display resolution. Remove identifying details from logs. The [Russian manual](README.ru.md) covers application settings, keyboard shortcuts, fingerprint authentication and known limitations in more detail.
 
 ## TODO
+
+- [ ] Publish `vetrune-desktop-git` and `vetrune-desktop-bin` in the Arch User Repository. Automate source builds from main and checksum updates for stable binary releases, then verify clean installs with yay and paru.
 
 - [ ] Prepare all 35 wallpapers for Full HD, 2K, 2K+, 4K and 5K. Verify cropping and sharpness at each resolution.
 

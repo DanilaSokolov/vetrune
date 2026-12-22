@@ -16,6 +16,8 @@ mod editor;
 mod fileops;
 mod files;
 mod fingerprint;
+#[cfg(target_os="linux")]
+mod polkit;
 mod foldericons;
 mod gallery;
 mod greeter;
@@ -58,6 +60,7 @@ mod theme;
 mod tools;
 mod tour;
 mod tour_art;
+mod tray;
 mod wallpapers;
 mod watch;
 mod windows;
@@ -127,12 +130,13 @@ impl eframe::App for Shell {
                 ctx.request_repaint();
             } else {
                 self.checked_welcome = true;
+                let live = std::env::var_os("VETRUNE_LIVE_INSTALL").is_some_and(|s| s == "1");
                 let welcome = if std::env::var_os("VETRUNE_LIVE_STARTED").is_some()
-                    && arch_install::live_available()
+                    && (live || arch_install::live_available())
                 {
                     std::env::current_exe().and_then(|exe| {
                         let mut child = std::process::Command::new(exe)
-                            .arg("--arch-install")
+                            .arg(if live { "--live-install" } else { "--arch-install" })
                             .spawn()?;
                         std::thread::spawn(move || {
                             let _ = child.wait();
@@ -281,10 +285,10 @@ fn install_fonts(ctx: &Context) {
         ("UI", FontFamily::Proportional, "/etc/vetrune-ui-font"),
         ("Mono", FontFamily::Monospace, "/etc/vetrune-mono-font"),
     ] {
-        if let Some(data) = theme::font(name, file) {
-            fonts
-                .font_data
-                .insert(name.into(), FontData::from_owned(data).into());
+        if let Some(asset) = theme::font(name, file) {
+            let mut data = FontData::from_owned(asset.bytes);
+            data.index = asset.index;
+            fonts.font_data.insert(name.into(), data.into());
             fonts
                 .families
                 .entry(family)
@@ -292,10 +296,42 @@ fn install_fonts(ctx: &Context) {
                 .insert(0, name.into());
         }
     }
+
+    // Keep CJK and emoji as shared fallbacks for both text families. The
+    // required glyphs are validated from outlines in `theme::fallback`, and a
+    // TTC face index is preserved in the FontData instead of assuming face 0.
+    let mut fallbacks = Vec::new();
+    if let Some(asset) = theme::fallback("CJK", &['中', '日', '한']) {
+        fallbacks.push(("Vetrune-CJK", asset));
+    } else {
+        for (name, required) in [
+            ("Vetrune-CJK-ZH", ['中']),
+            ("Vetrune-CJK-JA", ['日']),
+            ("Vetrune-CJK-KO", ['한']),
+        ] {
+            if let Some(asset) = theme::fallback("CJK", &required) {
+                fallbacks.push((name, asset));
+            }
+        }
+    }
+    if let Some(asset) = theme::fallback("Emoji", &['☕', '✓', '⚙']) {
+        fallbacks.push(("Vetrune-Emoji", asset));
+    }
+    for (name, asset) in fallbacks {
+        let mut data = FontData::from_owned(asset.bytes);
+        data.index = asset.index;
+        fonts.font_data.insert(name.into(), data.into());
+        vetrune_ui::append_font_fallback(&mut fonts, name);
+    }
     ctx.set_fonts(fonts);
 }
 
 fn main() -> eframe::Result {
+    #[cfg(target_os="linux")]
+    if std::env::args_os().nth(1).is_some_and(|s| s == "--polkit-dialog") {
+        i18n::refresh();
+        return polkit::run_dialog();
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--power-profile")) {
         let mut args = std::env::args_os().skip(2);
         let value = args.next();
@@ -410,6 +446,9 @@ fn main() -> eframe::Result {
     match std::env::args().nth(1).as_deref() {
         #[cfg(target_os = "linux")]
         Some("--portal-dialog") => return portal::dialog(),
+        #[cfg(target_os = "linux")]
+        Some("--share-display") => return portal::share_display(),
+        Some("--settings") => return settings::run(),
         Some("--tour") => return tour::run(false),
         Some("--welcome") => return tour::run(true),
         #[cfg(target_os = "linux")]
@@ -484,7 +523,7 @@ fn main() -> eframe::Result {
         return browser::run();
     }
     #[cfg(target_os = "linux")]
-    let _polkit_agent = fingerprint::access::Agent::start();
+    polkit::start();
     #[cfg(target_os = "linux")]
     accessibility::autostart();
     #[cfg(target_os = "linux")]
@@ -501,7 +540,9 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             crate::theme::init(&cc.egui_ctx);
-            Ok(Box::new(Shell::default()))
+            let mut shell = Shell::default();
+            shell.status.tray = tray::Tray::new(cc.egui_ctx.clone());
+            Ok(Box::new(shell))
         }),
     )
 }

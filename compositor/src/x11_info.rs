@@ -62,6 +62,22 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         _ => "unknown (driver did not report acceleration)",
     };
     println!("XWayland {display}\nOpenGL renderer: {renderer}\nAcceleration: {acceleration}");
+    let query = |args: &[&str]| {
+        Command::new("timeout").args(["-k","1","5"]).args(args)
+            .env("LC_ALL","C").output().ok().filter(|v| v.status.success())
+            .map(|v| String::from_utf8_lossy(&v.stdout).into_owned())
+    };
+    let extensions = query(&["xdpyinfo","-queryExtensions"]);
+    let globals = query(&["wayland-info"]);
+    for (what, list) in [("DRI3", &extensions), ("Present",&extensions),
+        ("zwp_linux_dmabuf_v1",&globals), ("wp_linux_drm_syncobj_manager_v1",&globals)] {
+        let status = match list {
+            None => "unknown (install xdpyinfo and wayland-info)",
+            Some(s) if s.split(|c:char| !c.is_ascii_alphanumeric() && c!='_').any(|x| x==what) => "advertised",
+            Some(_) => "absent",
+        };
+        println!("{what}: {status}");
+    }
     if let Some(version) = field("OpenGL version string:") {
         println!("OpenGL: {version}");
     }

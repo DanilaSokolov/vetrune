@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+# This file is shipped only in the read-only Debian Live filesystem.  Do not
+# start an installer session if the marker is absent (for example after the
+# filesystem has been copied to an installed root).
+[ -f /run/live/medium/live/filesystem.squashfs ] || exit 1
+[ -x /usr/lib/vetrune/session ] || exit 1
+export VETRUNE_LIVE_STARTED=1
+export VETRUNE_LIVE_INSTALL=1
+exec /usr/lib/vetrune/session

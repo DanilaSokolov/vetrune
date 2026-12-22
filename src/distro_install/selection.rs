@@ -21,7 +21,9 @@ const DEBIAN_RECOMMENDED: &[&str] = &[
     "pipewire",
     "wireplumber",
     "xdg-desktop-portal",
-    "xdg-desktop-portal-gtk",
+    "xdg-desktop-portal-wlr",
+    "grim",
+    "slurp",
     "fonts-dejavu",
 ];
 const FEDORA_RECOMMENDED: &[&str] = &[
@@ -30,7 +32,9 @@ const FEDORA_RECOMMENDED: &[&str] = &[
     "pipewire",
     "wireplumber",
     "xdg-desktop-portal",
-    "xdg-desktop-portal-gtk",
+    "xdg-desktop-portal-wlr",
+    "grim",
+    "slurp",
     "dejavu-sans-fonts",
 ];
 

@@ -521,11 +521,11 @@ impl Grid {
         let font = FontId::monospace(f32::from(config.font_size));
         let scale = ui.ctx().pixels_per_point();
         let cell = ui.fonts(|fonts| {
-            let width = fonts.glyph_width(&font, 'M').max(1.);
+            let width = crate::display::snap(fonts.glyph_width(&font, 'M').max(1.), scale);
             let height = fonts
                 .row_height(&font)
                 .max(font.size * f32::from(config.line_height) / 100.);
-            Vec2::new(width, (height * scale).ceil() / scale)
+            Vec2::new(width, crate::display::snap(height, scale))
         });
         let cols = (text.width() / cell.x).floor().max(2.) as u16;
         let rows = (text.height() / cell.y).floor().max(2.) as u16;
@@ -548,7 +548,7 @@ fn draw_title_bar(
     exit_code: Option<u32>,
 ) {
     p.text(
-        rect.left_center() + Vec2::new(91., 0.),
+        crate::display::snap_pos(p.ctx(), rect.left_center() + Vec2::new(91., 0.)),
         Align2::LEFT_CENTER,
         tr(if upgrade {
             "terminal.upgrade.title"
@@ -569,7 +569,7 @@ fn draw_title_bar(
         } else {
             format!("{}   ·   {} × {}", shell.name(), size.cols, size.rows)
         };
-        let center = rect.center() + Vec2::new(5., 0.);
+        let center = crate::display::snap_pos(p.ctx(), rect.center() + Vec2::new(5., 0.));
         let label_rect = p.text(
             center,
             Align2::CENTER_CENTER,

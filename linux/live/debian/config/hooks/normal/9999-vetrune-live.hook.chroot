@@ -1,9 +1,8 @@
 #!/bin/sh
 set -eu
 
-# The native Rust installer is started by the Openbox autostart file.  Keep
-# only the Live-session setup here, because the same binary owns all target
-# changes after the user selects the disk and account.
+# greetd owns the Live seat. The initial session wrapper checks the read-only
+# Live marker before starting the Vetrune compositor and installer.
 if command -v locale-gen >/dev/null 2>&1; then
     printf '%s\n' 'en_US.UTF-8 UTF-8' 'ru_RU.UTF-8 UTF-8' > /etc/locale.gen
     locale-gen
@@ -11,6 +10,18 @@ fi
 
 if command -v systemctl >/dev/null 2>&1; then
     systemctl enable NetworkManager.service >/dev/null 2>&1 || true
-    systemctl enable lightdm.service >/dev/null 2>&1 || true
+    systemctl enable greetd.service >/dev/null 2>&1 || true
     systemctl set-default graphical.target >/dev/null 2>&1 || true
 fi
+
+if ! id greeter >/dev/null 2>&1; then
+    useradd --system --home-dir /var/lib/vetrune-greeter \
+        --create-home --shell /usr/sbin/nologin greeter
+fi
+install -d -m 0755 /etc/greetd /etc/systemd/system/greetd.service.d
+install -m 0644 /usr/local/lib/vetrune-live/greetd.toml /etc/greetd/config.toml
+chmod 0755 /usr/local/lib/vetrune-live/session
+cat > /etc/systemd/system/greetd.service.d/vetrune-live.conf <<'DROPIN'
+[Unit]
+After=live-config.service
+DROPIN

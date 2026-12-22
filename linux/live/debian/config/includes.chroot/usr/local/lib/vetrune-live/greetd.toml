@@ -1,0 +1,13 @@
+[terminal]
+vt = 1
+
+# The default path is the native Vetrune greeter. The initial session is
+# present only in the Live image and is removed by the Debian installer before
+# the target's greetd configuration is written.
+[default_session]
+command = "/usr/lib/vetrune/greeter"
+user = "greeter"
+
+[initial_session]
+command = "/usr/local/lib/vetrune-live/session"
+user = "vetrune"

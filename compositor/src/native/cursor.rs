@@ -110,8 +110,17 @@ impl CursorSurface {
             if self.position.is_none() {
                 self.card
                     .set_cursor2(self.crtc, Some(&self.buffer), (0, 0))?;
-                // A failed move must still hide the newly enabled plane on drop.
+                // Do not leave the plane marked active when the first move is
+                // rejected.  The caller may immediately fall back to the
+                // software cursor and drop this surface.
+                if let Err(error) = self.card.move_cursor(self.crtc, position) {
+                    let _ = self
+                        .card
+                        .set_cursor2(self.crtc, None::<&DumbBuffer>, (0, 0));
+                    return Err(error);
+                }
                 self.position = next;
+                return Ok(());
             }
             self.card.move_cursor(self.crtc, position)?;
         } else {

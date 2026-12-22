@@ -40,8 +40,10 @@ rpm_name=$(rpm -qp --qf '%{NAME}' "$rpm_path") || die 'cannot inspect RPM name'
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 ks_path=$script_dir/vetrune-live.ks
 desktop_path=$script_dir/vetrune-live-install.desktop
-autostart_path=$script_dir/vetrune-live-install-autostart.desktop
-[[ -r $ks_path && -r $desktop_path && -r $autostart_path ]] || die 'profile files are missing'
+greetd_path=$script_dir/vetrune-live-greetd.toml
+target_greetd_path=$script_dir/vetrune-target-greetd.toml
+session_path=$script_dir/vetrune-live-session
+[[ -r $ks_path && -r $desktop_path && -r $greetd_path && -r $target_greetd_path && -x $session_path ]] || die 'profile files are missing'
 ksvalidator -v F44 "$ks_path" >/dev/null || die 'Kickstart validation failed'
 
 mkdir -p -- "$output_dir"
@@ -73,11 +75,12 @@ mkdir -p -- "$local_repo" "$work/tmp"
 install -m0644 -- "$rpm_path" "$local_repo/vetrune-desktop.rpm"
 createrepo_c --update "$local_repo" >/dev/null
 
-# mkksiso places both the local repository and the translated desktop entry at
+# mkksiso places the local repository and Vetrune Live configuration files at
 # the root of the installer media mounted by the builder at /run/vetrune-media.
 # The Kickstart is passed only to livemedia-creator below; it is deliberately
 # not embedded a second time in this boot ISO.
-mkksiso --add "$local_repo" --add "$desktop_path" --add "$autostart_path" --volid VETRUNE-F44 \
+mkksiso --add "$local_repo" --add "$desktop_path" --add "$greetd_path" \
+    --add "$target_greetd_path" --add "$session_path" --volid VETRUNE-F44 \
     "$boot_iso" "$custom_boot_iso"
 
 printf 'Building Fedora 44 x86_64 Live ISO with livemedia-creator\n'

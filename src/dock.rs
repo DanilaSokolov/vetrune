@@ -25,7 +25,7 @@ const PINS: [(&str, &str, &str); 9] = [
 pub(crate) fn fixed(id: &str) -> bool {
     PINS.iter().any(|&(_, _, app)| app == id)
 }
-const PITCH: f32 = 68.;
+const MAX_PITCH: f32 = 80.;
 const DIVIDER: f32 = 14.;
 #[derive(Default)]
 pub struct Dock {
@@ -326,7 +326,7 @@ impl Dock {
         }
         let screen = ui.max_rect().size();
         let count = items(clients, &shelf.pinned).len();
-        let width = (count as f32 * PITCH + 320.).min(screen.x);
+        let width = (count as f32 * MAX_PITCH + 320.).min(screen.x);
         let height = 204.;
         drop(shelf);
         let layer = self.layer.clone();
@@ -388,11 +388,14 @@ impl Shelf {
         origin: Option<Vec2>,
     ) {
         let r = ui.max_rect();
-        let center = pos2(r.center().x, r.bottom() - 51.);
+
         let pointer = ui.ctx().pointer_hover_pos();
         let items = items(clients, &self.pinned);
         let extra = items.iter().filter(|it| it.divider).count() as f32 * DIVIDER;
-        let pitch = PITCH.min((r.width() - extra - 144.) / items.len() as f32);
+        let pitch = f32::from(cfg.panels.dock_size)
+            .min((r.width() - extra - 144.) / items.len().max(1) as f32).max(1.);
+        let height = pitch.clamp(40., MAX_PITCH) + 14.;
+        let center = pos2(r.center().x, r.bottom() - height * 0.5 - 10.);
         let base = pitch * items.len() as f32 + extra + 22.;
         let mut ref_x = center.x - base * 0.5 + 11. + pitch * 0.5;
         let mut width = base;
@@ -416,9 +419,9 @@ impl Shelf {
             width += grow;
             ref_x += pitch;
         }
-        let dock = Rect::from_center_size(center, vec2(width, 82.));
+        let dock = Rect::from_center_size(center, vec2(width, height));
         let static_dock =
-            Rect::from_center_size(center, vec2(base, 82.)).translate(origin.unwrap_or_default());
+            Rect::from_center_size(center, vec2(base, height)).translate(origin.unwrap_or_default());
         if self.dock_bounds != Some(static_dock) {
             self.dock_bounds = Some(static_dock);
             windows::dock_bounds(static_dock, ui.ctx().pixels_per_point());
@@ -443,8 +446,8 @@ impl Shelf {
                 ] {
                     p.line_segment(
                         [
-                            pos2(x + offset, center.y - 26.),
-                            pos2(x + offset, center.y + 26.),
+                            pos2(x + offset, center.y - (height - 30.) * 0.5),
+                            pos2(x + offset, center.y + (height - 30.) * 0.5),
                         ],
                         Stroke::new(1_f32, color),
                     );

@@ -156,3 +156,13 @@ VRR enabled by driver	Драйвер включил переменную час�
 Driver kept fixed refresh	Драйвер оставил фиксированную частоту
 Window buttons	Кнопки окна
 Use theme colors	Цвета темы
+panels.title	Панели и Dock
+panels.reset	Сбросить панели
+panels.size	Размер значков Dock
+panels.menu	Цвет верхней панели
+panels.dock	Цвет Dock
+panels.notifications	Фон уведомлений
+panels.items	Показывать в верхней панели
+panels.tray	Системный трей
+panels.layout	Раскладка
+panels.search	Поиск

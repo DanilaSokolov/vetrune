@@ -31,4 +31,10 @@ MONO_FONT="JetBrains Mono"
 if test -f /usr/local/share/fonts/custom/Mono.ttf; then MONO_FONT=$(fc-scan --format "%{family[0]}\n" /usr/local/share/fonts/custom/Mono.ttf | sed -n '1p'); fi
 test -e .config/foot/foot.ini || printf "[main]\nfont=%s:size=11\n" "$MONO_FONT" > .config/foot/foot.ini
 (xdotool search --sync --name "Vetrune Wayland" windowfocus) &
-exec sh /usr/local/share/vetrune/gtk/session.sh dbus-run-session -- vetrune-compositor
+exec sh /usr/local/share/vetrune/gtk/session.sh dbus-run-session -- sh -c '
+    if [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ] && command -v pipewire >/dev/null; then
+        pipewire &
+        if command -v wireplumber >/dev/null; then wireplumber & fi
+    fi
+    exec vetrune-compositor
+'

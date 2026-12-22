@@ -272,11 +272,22 @@ impl Smallvil {
         &self,
         mut screen: Rectangle<i32, Logical>,
     ) -> Rectangle<i32, Logical> {
+        let layer_zone = self.layers.non_exclusive_zone(self, screen);
+        // The built-in menubar and dock are regular shell windows on the
+        // primary output. Keep their reserved strip out of client geometry.
         if screen.loc == self.primary_rect().loc {
             screen.loc.y += self.points(32);
             screen.size.h = (screen.size.h - self.points(140)).max(1);
         }
-        screen
+        // Layer-shell exclusive zones are output-local rectangles. Intersect
+        // them with the shell-free physical area so a panel cannot be covered
+        // by a maximized or newly placed client on any output.
+        match layer_zone {
+            Some(zone) => screen
+                .intersection(zone)
+                .unwrap_or_else(|| Rectangle::new(screen.loc, (1, 1).into())),
+            None => screen,
+        }
     }
 
     pub(crate) fn points(&self, n: i32) -> i32 {
@@ -285,8 +296,8 @@ impl Smallvil {
     }
 
     pub(crate) fn work_area(&self) -> (i32, i32) {
-        let (w, h) = self.output_size();
-        (w, (h - self.points(140)).max(1))
+        let area = self.available_on(self.primary_rect());
+        (area.size.w.max(1), area.size.h.max(1))
     }
 
     // Some clients restore a saved size even when it exceeds xdg bounds.

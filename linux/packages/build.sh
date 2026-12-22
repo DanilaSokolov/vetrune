@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Build distribution packages from already-linked target binaries.
 # Usage from the repository root:
-#   linux/packages/build.sh /tmp/bin /tmp/dist 0.3.0 1 [deb|rpm|both]
+#   linux/packages/build.sh /tmp/bin /tmp/dist 0.4.0 1 [deb|rpm|both]
 # This script only creates packages and standalone installers. It never invokes a package manager,
 # enables a display manager, edits host PAM policy, or strips executables.
 
@@ -67,6 +67,7 @@ install_runtime() {
     install -m 0644 "$root/themes/Iris/theme.json" "$staging/usr/lib/vetrune/themes/Iris/theme.json"
     install -m 0644 "$root/src/vetrune.svg" "$staging/usr/share/icons/hicolor/scalable/apps/vetrune.svg"
     cp -a "$root/share/xdg-desktop-portal" "$staging/usr/share/"
+    install -Dm644 "$root/share/xdg-desktop-portal/Vetrune" "$staging/etc/xdg/xdg-desktop-portal-wlr/Vetrune"
     cp -a "$root/share/vetrune/." "$staging/usr/lib/vetrune/share/vetrune/"
     find "$root/share/applications" -maxdepth 1 -type f -name '*.desktop' -exec \
         install -m 0644 {} "$staging/usr/share/applications/" \;
@@ -123,8 +124,9 @@ Section: x11
 Priority: optional
 Architecture: amd64
 Maintainer: Vetrune Desktop contributors
-Depends: coreutils, curl, ca-certificates, dbus-daemon, at-spi2-core, xdg-desktop-portal, cage, libdrm2, libinput10, libseat1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6, xkb-data, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xauth, xdotool, xserver-xorg-core, xvfb, fonts-dejavu-core, util-linux, libglib2.0-0t64, libgtk-3-0t64, gsettings-desktop-schemas, libpam0g, libpam-modules, libpam-modules-bin
-Suggests: xwayland, orca, fprintd, libpam-fprintd, pipewire, wireplumber, upower, power-profiles-daemon
+Depends: coreutils, curl, ca-certificates, dbus-daemon, at-spi2-core, xdg-desktop-portal, cage, libdrm2, libinput10, libseat1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6, xkb-data, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xauth, xdotool, xserver-xorg-core, xvfb, fonts-dejavu-core, util-linux, libglib2.0-0t64, libpam0g, libpam-modules, libpam-modules-bin, polkitd, pkexec, libpolkit-agent-1-0
+Recommends: xdg-desktop-portal-wlr, pipewire, wireplumber, grim, slurp
+Suggests: mesa-utils, wayland-utils, x11-utils, fonts-noto-cjk, fonts-symbola, xwayland, orca, fprintd, libpam-fprintd, upower, power-profiles-daemon
 Description: Vetrune native Linux desktop session
  A Rust-based Wayland desktop session with a DRM/KMS compositor,
  native applications and selectable monitor configuration.
@@ -164,6 +166,14 @@ Requires:       coreutils
 Requires:       dbus-daemon
 Requires:       at-spi2-core
 Requires:       xdg-desktop-portal
+Requires:       polkit
+Requires:       polkit-libs
+Recommends:     xdg-desktop-portal-wlr
+Recommends:     grim
+Recommends:     slurp
+Suggests:       wayland-utils
+Suggests:       glx-utils
+Suggests:       xdpyinfo
 Suggests:       xwayland-satellite
 Suggests:       xorg-x11-server-Xwayland
 Suggests:       orca
@@ -196,8 +206,6 @@ Requires:       dejavu-sans-fonts
 Requires:       xdotool
 Requires:       util-linux
 Requires:       glib2
-Requires:       gtk3
-Requires:       gsettings-desktop-schemas
 Requires:       pam
 Requires:       libpam.so.0()(64bit)
 Suggests:       fprintd
@@ -229,6 +237,8 @@ cp -a payload/. %{buildroot}/
 /usr/lib/vetrune
 /usr/share/applications/*
 /usr/share/wayland-sessions/vetrune.desktop
+%config(noreplace) /etc/xdg/xdg-desktop-portal-wlr/Vetrune
+/usr/share/xdg-desktop-portal/Vetrune
 /usr/share/xdg-desktop-portal/portals/vetrune.portal
 /usr/share/xdg-desktop-portal/vetrune-portals.conf
 /usr/share/icons/hicolor/scalable/apps/vetrune.svg

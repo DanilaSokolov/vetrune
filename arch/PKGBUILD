@@ -2,9 +2,9 @@
 # The checkout is intentionally not declared as a source archive: prepare() copies
 # only the Cargo crates and runtime files needed for this package into $srcdir.
 pkgname=vetrune-desktop
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
-backup=('etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
+backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
 arch=('x86_64' 'aarch64')
 license=('MIT')
@@ -28,7 +28,6 @@ depends=(
     'libdrm'
     'libinput'
     'seatd'
-    'gsettings-desktop-schemas'
     'glib2'
     'librsvg'
     'libx11'
@@ -49,6 +48,9 @@ depends=(
     'xorg-server-xvfb'
     'xorg-xauth'
     'polkit'
+    'xdg-desktop-portal-wlr'
+    'grim'
+    'slurp'
     'networkmanager'
     'sudo'
     'alsa-utils'
@@ -58,10 +60,11 @@ optdepends=(
     'xorg-xwayland: X11 clients via xwayland-satellite'
     'xwayland-satellite: rootless X11 integration'
     'mesa-utils: check XWayland OpenGL acceleration'
-    'xdg-desktop-portal-gtk: fallback desktop portals'
+    'xorg-xdpyinfo: inspect DRI3 and Present support'
+    'wayland-utils: inspect DMA-BUF and explicit sync support'
+    'noto-fonts-cjk: Chinese, Japanese and Korean glyphs'
     'noto-fonts-emoji: emoji fonts'
     'orca: screen reader for the Vetrune session'
-    'polkit-gnome: graphical authentication agent'
     'fprintd: fingerprint authentication'
     'pipewire: audio server'
     'pipewire-pulse: PulseAudio compatibility'
@@ -143,6 +146,7 @@ Icon=vetrune
 SESSION
     install -Dm644 -t "$pkgdir/usr/lib/vetrune/share/applications" share/applications/*
     cp -a share/xdg-desktop-portal "$pkgdir/usr/share/"
+    install -Dm644 share/xdg-desktop-portal/Vetrune "$pkgdir/etc/xdg/xdg-desktop-portal-wlr/Vetrune"
     cp -a share/vetrune "$pkgdir/usr/lib/vetrune/share/"
     install -Dm755 arch/vetrune-desktop "$pkgdir/usr/bin/vetrune-desktop"
 }

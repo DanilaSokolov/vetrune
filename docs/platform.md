@@ -57,9 +57,22 @@ On Linux, open **Settings → Accessibility** to query or enable the accessibili
 
 Check keyboard navigation by moving focus through the gallery with Tab and Shift+Tab. Toggle a switch with Space and verify the name, role and new state with a screen reader. An AccessKit tree check can verify the state change independently of speech. Further work includes auditing custom-painted views across all applications and checking announcements with Orca on a Linux session.
 
+## Session services
+
+The shell owns the panel, tray, launcher and permission windows. It uses Linux services for device access, authentication and media transport. The session does not require a GNOME or Plasma shell. Applications can still use their own toolkit and decorations.
+
+- [Tray](../src/tray.rs) implements a StatusNotifierWatcher and host via zbus. The D-Bus names `org.kde.StatusNotifierItem` and `com.canonical.dbusmenu` are wire interfaces. The host handles activation, secondary activation, scrolling and top-level application menu entries. Nested menus and legacy XEmbed icons are outside this implementation.
+- [Authentication](../src/polkit.rs) registers on the system bus for the login session that owns the shell. The agent checks the daemon's unique sender, accepts one challenge at a time and offers the Unix identities supplied by Polkit. A separate Wayland dialog uses libpolkit-agent-1 for the PAM conversation. The demo container skips registration. Full verification needs logind, a system bus, polkitd, a configured PAM stack and an interactive login.
+- [Layer surfaces](../compositor/src/layers.rs) use wlr-layer-shell. Output selection, reserved space, pointer input and keyboard focus are separate from normal window management.
+- [Fonts](../src/theme.rs) use outline fallbacks after the primary family, including compatible TTC faces. Install Noto Sans CJK and an outline emoji or symbol face for broader coverage. Fractional zoom is applied when sizing the window and its contents. The egui atlas is monochrome. Color emoji, LCD subpixel rendering and platform-specific hinting are still open work.
+
 ## Desktop Portal
 
 [The Linux session backend](../src/portal.rs) owns `org.freedesktop.impl.portal.desktop.vetrune` while the shell runs. Third-party applications should call `org.freedesktop.portal.FileChooser` on `org.freedesktop.portal.Desktop`. The session requires D-Bus, `xdg-desktop-portal` and the [Vetrune descriptors](../share/xdg-desktop-portal/) installed under `/usr/share/xdg-desktop-portal`. Select the session with `XDG_CURRENT_DESKTOP=Vetrune`. Restart the session after installing descriptors.
+
+Vetrune also provides the Access interface for permission prompts. The ScreenCast and Screenshot interfaces use [xdg-desktop-portal-wlr](https://man.archlinux.org/man/xdg-desktop-portal-wlr.5.en) with PipeWire, WirePlumber and grim. The installed chooser command runs the [Vetrune display picker](../src/portal/share.rs). Files under `/etc/xdg/xdg-desktop-portal-wlr` configure the backend. Existing per-user portal configurations can override the packaged defaults.
+
+Output capture uses a shared-memory copy. It is unavailable on the lock screen, in the remote layer viewer and on outputs without readback support. The compositor limits the screencopy global to recognized local backend executables. This check cannot isolate programs running under the same user. Set `VETRUNE_SCREENCOPY=0` before login to disable the global. OBS, browser streaming, cursor capture and mixed GPU layouts need further validation.
 
 Each request starts a separate [Rust dialog](../src/portal/chooser.rs). The backend checks the portal caller, tracks cancellation by request path and passes options and results over private pipes. OpenFile supports multiple files and directories. SaveFile and SaveFiles return destinations after confirmation. The calling application writes the files. Filters, choices and local file URIs are supported. The portal frontend handles sandbox permissions.
 

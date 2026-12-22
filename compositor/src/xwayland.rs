@@ -1,4 +1,5 @@
 //! Rootless X11 clients get a private display, never the parent X server.
+use smithay::reexports::calloop::channel;
 use std::{
     env,
     fs::{self, File, OpenOptions},
@@ -13,14 +14,52 @@ use std::{
         },
     },
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread,
+    time::Duration,
 };
+
+pub(crate) enum Event {
+    Exited { pid: u32 },
+    Retry,
+    Stable { pid: u32 },
+}
+
+/// Wait in a dedicated thread instead of polling the child from the compositor
+/// loop. The loop is woken only after the child has actually exited, or after a
+/// delayed retry requested by the backoff policy.
+pub(crate) fn schedule_retry(sender: channel::Sender<Event>, attempt: u32) {
+    let shift = attempt.min(7);
+    let delay = Duration::from_millis(250u64.saturating_mul(1u64 << shift).min(30_000));
+    eprintln!("Retrying xwayland-satellite in {} ms", delay.as_millis());
+    thread::spawn(move || {
+        thread::sleep(delay);
+        let _ = sender.send(Event::Retry);
+    });
+}
+
+pub(crate) fn schedule_stability(sender: channel::Sender<Event>, pid: u32) {
+    thread::spawn(move || {
+        // Do not reset backoff just because a process managed to spawn. A
+        // satellite that crashes immediately must still back off exponentially.
+        thread::sleep(Duration::from_secs(10));
+        let _ = sender.send(Event::Stable { pid });
+    });
+}
 
 pub(crate) struct Bridge {
     display: String,
     authority: OwnedPath,
     _socket: OwnedPath,
-    process: Child,
+    // Keep both listener fds open in the compositor so a crashed satellite can
+    // be replaced without changing DISPLAY or invalidating Xauthority.
+    _listeners: [UnixListener; 2],
+    pid: Option<u32>,
+    alive: Arc<AtomicBool>,
 }
 
 // Only unlink the inode we created, including on partial startup failure.
@@ -99,7 +138,10 @@ fn sockets() -> io::Result<(u16, OwnedPath, [UnixListener; 2])> {
 }
 
 impl Bridge {
-    pub(crate) fn start(state: &crate::Smallvil) -> io::Result<Option<Self>> {
+    pub(crate) fn start(
+        state: &crate::Smallvil,
+        sender: channel::Sender<Event>,
+    ) -> io::Result<Option<Self>> {
         if matches!(
             env::var("VETRUNE_XWAYLAND").as_deref(),
             Ok("0" | "off" | "false")
@@ -123,17 +165,49 @@ impl Bridge {
         let (number, socket, listeners) = sockets()?;
         let authority = authority(number)?;
         let display = format!(":{number}");
-        let mut cmd = state.client("xwayland-satellite");
-        cmd.process_group(0)
-            .arg(&display)
+        let mut bridge = Self {
+            display,
+            authority,
+            _socket: socket,
+            _listeners: listeners,
+            pid: None,
+            alive: Arc::new(AtomicBool::new(false)),
+        };
+        bridge.spawn(state.socket_name.as_os_str(), state.output_size(), sender)?;
+        eprintln!("Xwayland via satellite on {}", bridge.display);
+        Ok(Some(bridge))
+    }
+
+    pub(crate) fn pid(&self) -> u32 {
+        self.pid.unwrap_or(0)
+    }
+
+    fn spawn(
+        &mut self,
+        wayland_display: &std::ffi::OsStr,
+        resolution: (i32, i32),
+        sender: channel::Sender<Event>,
+    ) -> io::Result<()> {
+        let Some((width, height)) = (resolution.0 > 0 && resolution.1 > 0).then_some(resolution)
+        else {
+            return Err(io::Error::other("invalid compositor output size"));
+        };
+        let mut cmd = Command::new("xwayland-satellite");
+        cmd.env_remove("DISPLAY")
+            .env_remove("XAUTHORITY")
+            .env("WAYLAND_DISPLAY", wayland_display)
+            .env("VETRUNE_RESOLUTION", format!("{width}x{height}"))
+            .env("GDK_BACKEND", "wayland,x11")
+            .process_group(0)
+            .arg(&self.display)
             .args(["-nolisten", "tcp", "-auth"])
-            .arg(&authority.0);
-        let fds = listeners.each_ref().map(AsRawFd::as_raw_fd);
+            .arg(&self.authority.0);
+        let fds = self._listeners.each_ref().map(AsRawFd::as_raw_fd);
         for fd in fds {
             cmd.arg("-listenfd").arg(fd.to_string());
         }
-        // The listeners stay open until spawn returns. Only the child clears
-        // CLOEXEC, using async-signal-safe fcntl without allocating in pre_exec.
+        // The parent retains the listeners for a later restart. Only the child
+        // clears CLOEXEC, using async-signal-safe fcntl in pre_exec.
         unsafe {
             cmd.pre_exec(move || {
                 for fd in fds {
@@ -144,18 +218,60 @@ impl Bridge {
                 Ok(())
             });
         }
-        let process = cmd.spawn()?;
-        eprintln!("Xwayland via satellite on {display}");
-        Ok(Some(Self {
-            display,
-            authority,
-            _socket: socket,
-            process,
-        }))
+        let mut child = cmd.spawn()?;
+        let pid = child.id();
+        let alive = Arc::new(AtomicBool::new(true));
+        self.alive = alive.clone();
+        self.pid = Some(pid);
+        thread::Builder::new()
+            .name("vetrune-xwayland-watch".into())
+            .spawn(move || {
+                let _status = child.wait();
+                // satellite owns the Xwayland child in this process group. If
+                // satellite dies first, terminate the group before notifying
+                // the compositor so the next instance can reuse the display.
+                unsafe {
+                    libc::kill(-(pid as i32), libc::SIGTERM);
+                }
+                alive.store(false, Ordering::Release);
+                let _ = sender.send(Event::Exited { pid });
+            })
+            .map(|_| ())
+            .map_err(|error| {
+                // The child must not be left running when a watcher cannot be
+                // created. This path is exceptionally rare, but deterministic.
+                unsafe { libc::kill(-(pid as i32), libc::SIGTERM) };
+                io::Error::other(format!("unable to watch xwayland-satellite: {error}"))
+            })
     }
 
-    pub(crate) fn pid(&self) -> u32 {
-        self.process.id()
+    pub(crate) fn is_pid(&self, pid: u32) -> bool {
+        self.pid == Some(pid)
+    }
+
+    pub(crate) fn is_alive(&self, pid: u32) -> bool {
+        self.pid == Some(pid) && self.alive.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn mark_exited(&mut self, pid: u32) -> bool {
+        if self.pid == Some(pid) && !self.alive.load(Ordering::Acquire) {
+            self.pid = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn restart(
+        &mut self,
+        wayland_display: &std::ffi::OsStr,
+        resolution: (i32, i32),
+        sender: channel::Sender<Event>,
+    ) -> io::Result<()> {
+        if self.pid.is_some() {
+            return Ok(());
+        }
+        self.spawn(wayland_display, resolution, sender)
     }
 
     pub(crate) fn configure(&self, cmd: &mut Command) {
@@ -163,22 +279,16 @@ impl Bridge {
             .env("XAUTHORITY", &self.authority.0)
             .env("GDK_BACKEND", "wayland,x11");
     }
-    pub(crate) fn exited(&mut self) -> bool {
-        if let Ok(Some(status)) = self.process.try_wait() {
-            eprintln!("xwayland-satellite exited ({status}), disabling X11 for new clients");
-            return true;
-        }
-        false
-    }
 }
 impl Drop for Bridge {
     fn drop(&mut self) {
-        if matches!(self.process.try_wait(), Ok(None)) {
-            // Satellite and its Xwayland child have their own process group.
-            unsafe {
-                libc::kill(-(self.process.id() as i32), libc::SIGTERM);
+        if let Some(pid) = self.pid.take() {
+            if self.alive.load(Ordering::Acquire) {
+                // Satellite and its Xwayland child have their own process group.
+                unsafe {
+                    libc::kill(-(pid as i32), libc::SIGTERM);
+                }
             }
-            let _ = self.process.wait();
         }
     }
 }

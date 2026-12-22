@@ -19,6 +19,11 @@ use smithay::{
 use super::xdg_shell;
 
 impl CompositorHandler for Smallvil {
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    fn new_surface(&mut self, surface: &WlSurface) {
+        crate::native::buffers::attach(surface);
+    }
+
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor_state
     }
@@ -34,6 +39,12 @@ impl CompositorHandler for Smallvil {
     fn commit(&mut self, surface: &WlSurface) {
         self.pending_frame = true;
         on_commit_buffer_handler::<Self>(surface);
+        // wlr-layer-shell needs its first configure in response to the
+        // initial wl_surface commit. Keep layer surfaces outside the xdg
+        // window list and let Smithay arrange their exclusive zones.
+        let mut layers = std::mem::take(&mut self.layers);
+        layers.handle_commit(self, surface);
+        self.layers = layers;
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {

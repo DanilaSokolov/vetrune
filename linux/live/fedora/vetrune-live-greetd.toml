@@ -1,0 +1,12 @@
+[terminal]
+vt = 1
+
+# The initial session exists only on the Live medium. The installed target is
+# rewritten to contain only the default Vetrune greeter session.
+[default_session]
+command = "/usr/lib/vetrune/greeter"
+user = "greeter"
+
+[initial_session]
+command = "/usr/local/lib/vetrune-live/session"
+user = "liveuser"

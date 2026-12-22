@@ -16,6 +16,7 @@ pub struct StatusArea {
     pub notifications: crate::notifications::Center,
     controls: crate::controls::Controls,
     power: crate::power::Indicator,
+    pub(crate) tray: crate::tray::Tray,
 }
 
 /// Draw Vetrune's transparent 32px menu bar inside the parent desktop UI.
@@ -32,7 +33,9 @@ pub fn show(
         controls,
         notifications,
         power,
+        tray,
     } = status;
+    tray.poll(ui.ctx());
     let screen = ui.max_rect();
     let bar = Rect::from_min_size(screen.min, vec2(screen.width(), 32.0));
     let (battery, profiles) = power.current(ui.ctx());
@@ -272,12 +275,17 @@ pub fn show(
                 if let Some(supply) = battery {
                     crate::power::indicator_button(ui, supply, profiles, wide, popup_frame(), prepare_popup);
                 }
-                if !layout.is_empty() {
+                if cfg.panels.layout && !layout.is_empty() {
                     layout_badge(ui, layout, keyboard);
                 }
-                search_button(ui, clients);
+                if cfg.panels.search { search_button(ui, clients); }
                 control_button(ui, cfg, profiles);
+                if cfg.panels.tray { tray.show(ui); }
                 for kind in crate::controls::ALL.into_iter().rev() {
+                    if !cfg.panels.controls[kind as usize] {
+                        controls.hide(kind);
+                        continue;
+                    }
                     let (r,h)=ui.allocate_exact_size(vec2(25.,28.),Sense::click());
                     if h.hovered(){ui.painter().rect_filled(r,7,Color32::from_white_alpha(38));}
                     glyph::draw(ui.painter(),r.center(),19.,kind.icon(),INK);

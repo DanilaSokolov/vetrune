@@ -392,7 +392,7 @@ impl Renderer {
             .layers
             .iter()
             .rev()
-            .find(|l| !l.hidden && l.kind != 1)
+            .find(|l| !l.hidden && !matches!(l.kind, 1 | crate::wire::PANEL))
             .map(|l| l.id);
         let mut animating = false;
         let mut ops = Vec::new();
@@ -426,7 +426,7 @@ impl Renderer {
                 kind: layer.kind,
                 from: dest,
                 to: dest,
-                phase: if layer.kind == 1 || layer.hidden {
+                phase: if matches!(layer.kind, 1 | crate::wire::PANEL) || layer.hidden {
                     Phase::Stable
                 } else {
                     Phase::Open
@@ -444,7 +444,7 @@ impl Renderer {
             } else if motion.to != dest {
                 if (motion.to[2] == fw as f32 || dest[2] == fw as f32)
                     && motion.to[2] != dest[2]
-                    && layer.kind != 1
+                    && !matches!(layer.kind, 1 | crate::wire::PANEL)
                 {
                     motion.from = motion.to;
                     motion.started = now;
@@ -464,7 +464,7 @@ impl Renderer {
             if live.contains(id) {
                 return true;
             }
-            if m.hidden || m.kind == 1 {
+            if m.hidden || matches!(m.kind, 1 | crate::wire::PANEL) {
                 return false;
             }
             if m.phase != Phase::Close {
@@ -562,7 +562,7 @@ impl Renderer {
             // Third-party server-decorated windows use a physical radius;
             // built-ins retain the display-scaled radius used by the UI.
             // Fullscreen surfaces must stay square and cover the output.
-            let window = m.kind != 1 && !m.fullscreen;
+            let window = !matches!(m.kind, 1 | crate::wire::PANEL) && !m.fullscreen;
             let radius = if m.kind == 0 {
                 18.
             } else {

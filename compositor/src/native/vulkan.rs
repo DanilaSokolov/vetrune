@@ -343,6 +343,9 @@ impl Gpu {
             config.format = *fmt;
         }
         config.present_mode = wgpu::PresentMode::Fifo;
+        if caps.usages.contains(wgpu::TextureUsages::COPY_SRC) {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             surface.configure(&self.device, &config)
         }))
@@ -785,6 +788,7 @@ impl Presentation {
         gpu: &Gpu,
         frame: &Frame,
         cursor: Option<[f32; 2]>,
+        capture: Option<(&mut crate::screencopy::Capture, &smithay::output::Output)>,
     ) -> Result<(bool, bool)> {
         let (width, height) = (frame.width, frame.height);
         let scale = crate::display::scale(width, height);
@@ -808,6 +812,33 @@ impl Presentation {
                 let more = self
                     .renderer
                     .draw(device, queue, &view, width, height, frame);
+                if let Some((capture, out)) = capture {
+                    let fmt = direct.config.format.remove_srgb_suffix();
+                    if direct.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
+                        && matches!(
+                            fmt,
+                            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+                        )
+                    {
+                        let stride =
+                            (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+                        let staging = device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some("Portal readback"),
+                            size: u64::from(stride) * u64::from(height),
+                            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                            mapped_at_creation: false,
+                        });
+                        if let Ok(read) = MirrorFrame::read(gpu, &image.texture, &staging, stride) {
+                            capture.submit(
+                                out,
+                                &read.staging.slice(..).get_mapped_range(),
+                                read.stride,
+                                fmt == wgpu::TextureFormat::Rgba8Unorm,
+                                false,
+                            );
+                        }
+                    }
+                }
                 image.present();
                 Ok((more, true))
             }
@@ -823,6 +854,15 @@ impl Presentation {
                     .draw(device, queue, view, width, height, frame);
                 let frame = MirrorFrame::read(gpu, texture, staging, *stride)?;
                 scanout.present(&frame.staging.slice(..).get_mapped_range(), frame.stride)?;
+                if let Some((capture, out)) = capture {
+                    capture.submit(
+                        out,
+                        &frame.staging.slice(..).get_mapped_range(),
+                        frame.stride,
+                        false,
+                        false,
+                    );
+                }
                 if self.capture_readback {
                     self.readback = Some(frame);
                 }

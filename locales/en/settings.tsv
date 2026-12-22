@@ -156,3 +156,13 @@ VRR enabled by driver	VRR enabled by driver
 Driver kept fixed refresh	Driver kept fixed refresh
 Window buttons	Window buttons
 Use theme colors	Use theme colors
+panels.title	Panels and Dock
+panels.reset	Reset panels
+panels.size	Dock icon size
+panels.menu	Top bar tint
+panels.dock	Dock tint
+panels.notifications	Notification opacity
+panels.items	Show in the top bar
+panels.tray	System tray
+panels.layout	Keyboard layout
+panels.search	Search
