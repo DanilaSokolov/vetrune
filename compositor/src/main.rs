@@ -8,6 +8,9 @@ mod export;
 mod grabs;
 mod handlers;
 mod input;
+#[path = "../../shared/keyboard.rs"]
+#[allow(dead_code)]
+mod keyboard;
 mod layout;
 mod lock;
 mod lock_art;
@@ -129,6 +132,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     if data.state.lock.is_some() {
                         let _ = reply.send(String::new());
+                        return;
+                    }
+                    if line.trim() == "keyboard-reload" {
+                        let result = match data.state.reload_keyboard() {
+                            Ok(()) => "ok".to_owned(),
+                            Err(error) => format!("error {error}"),
+                        };
+                        let _ = reply.send(result);
+                        return;
+                    }
+                    if let Some(value) = line.trim().strip_prefix("layout-set ") {
+                        let name = value.trim().to_ascii_uppercase();
+                        let result = data.state.set_layout(&name).unwrap_or("invalid");
+                        data.state.pending_frame = true;
+                        let _ = reply.send(result.into());
                         return;
                     }
                     if !direct && (line.trim() == "resolution" || line.starts_with("resolution ")) {

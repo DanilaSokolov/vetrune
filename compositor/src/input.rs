@@ -4,16 +4,49 @@ use smithay::{
         KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
     },
     input::{
-        keyboard::{FilterResult, ModifiersState, keysyms},
+        keyboard::{FilterResult, Layout, XkbConfig},
         pointer::{AxisFrame, ButtonEvent, MotionEvent},
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::SERIAL_COUNTER,
 };
 
-use crate::state::Smallvil;
+use crate::{
+    keyboard::{Action, Keyboard},
+    state::Smallvil,
+};
 
 impl Smallvil {
+    pub(crate) fn reload_keyboard(&mut self) -> Result<(), String> {
+        let next = Keyboard::load()?;
+        let layout = if self.layout_name() == "RU" { 1 } else { 0 };
+        let old_options = self.keyboard.caps_lock.xkb_options();
+        let new_options = next.caps_lock.xkb_options();
+        let keyboard = self
+            .seat
+            .get_keyboard()
+            .ok_or_else(|| "keyboard is unavailable".to_owned())?;
+
+        if old_options != new_options {
+            keyboard
+                .set_xkb_config(
+                    self,
+                    XkbConfig {
+                        layout: "us,ru",
+                        options: new_options,
+                        ..Default::default()
+                    },
+                )
+                .map_err(|error| format!("cannot apply keyboard map: {error:?}"))?;
+            keyboard.with_xkb_state(self, |mut state| state.set_layout(Layout(layout)));
+        }
+        keyboard.change_repeat_info(next.rate, next.delay);
+        self.alt_tab_cycle.clear();
+        self.keyboard = next;
+        self.pending_frame = true;
+        Ok(())
+    }
+
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         if let Some(lock) = &mut self.lock {
             if let InputEvent::Keyboard { event } = event {
@@ -39,7 +72,15 @@ impl Smallvil {
                     time,
                     |state, mods, key| {
                         let code = keycode.raw();
-                        if !mods.alt {
+                        // Keep the snapshot while a configured cycling chord is held.
+                        // Changing Shift can reverse the direction without ending the cycle.
+                        if !state.alt_tab_cycle.is_empty()
+                            && ![Action::Next, Action::Previous].iter().any(|a| {
+                                state.keyboard.bindings.get(a).is_some_and(|b| {
+                                    (mods.ctrl, mods.alt, mods.logo) == (b.ctrl, b.alt, b.logo)
+                                })
+                            })
+                        {
                             state.alt_tab_cycle.clear();
                         }
                         if key_state == KeyState::Released {
@@ -56,7 +97,13 @@ impl Smallvil {
                             .raw_latin_sym_or_raw_current_sym()
                             .unwrap_or_else(|| key.modified_sym())
                             .raw();
-                        if let Some(action) = shortcut(sym, *mods) {
+                        let action = state
+                            .keyboard
+                            .resolve(sym, mods.ctrl, mods.alt, mods.shift, mods.logo);
+                        let action = action.filter(|action| {
+                            !matches!(action, Action::Lock) || crate::lock::available()
+                        });
+                        if let Some(action) = action {
                             state.swallowed.insert(code);
                             FilterResult::Intercept(Some(action))
                         } else {
@@ -70,7 +117,8 @@ impl Smallvil {
                             self.lock_session();
                         }
                         Action::Layout => self.toggle_layout(),
-                        Action::Cycle(back) => self.cycle_focus(back),
+                        Action::Next => self.cycle_focus(false),
+                        Action::Previous => self.cycle_focus(true),
                         Action::Desktop => self.toggle_desktop(),
                         Action::Zoom => self.toggle_zoom(),
                         Action::Minimize => {
@@ -83,7 +131,10 @@ impl Smallvil {
                                 self.close_window(&w);
                             }
                         }
-                        Action::Launch(command) => self.launch(command),
+                        Action::Apps => self.launch("vetrune-apps"),
+                        Action::Files => self.launch("vetrune-files"),
+                        Action::Terminal => self.launch("vetrune-terminal"),
+                        Action::Settings => self.launch("vetrune-settings"),
                     }
                 }
             }
@@ -218,13 +269,20 @@ impl Smallvil {
     }
 
     fn launch(&mut self, command: &str) {
-        if command == "vetrune-apps" {
+        if matches!(command, "vetrune-apps" | "vetrune-settings") {
             let list = self.control("list");
             for line in list.lines() {
                 let mut fields = line.split('\t');
-                if let (Some(id), Some("vetrune-apps")) = (fields.next(), fields.next()) {
+                if let (Some(id), Some(class)) = (fields.next(), fields.next()) {
+                    if class != command {
+                        continue;
+                    }
                     let active = fields.nth(1) == Some("active");
-                    let action = if active { "close" } else { "activate" };
+                    let action = if active && command == "vetrune-apps" {
+                        "close"
+                    } else {
+                        "activate"
+                    };
                     self.control(&format!("{action} {id}"));
                     return;
                 }
@@ -233,6 +291,11 @@ impl Smallvil {
         let mut process = self.client(command);
         if command == "vetrune-apps" {
             process.arg("--search");
+        } else if command == "vetrune-settings" {
+            process.env_remove("VETRUNE_CAN_LOCK");
+            if crate::lock::available() {
+                process.env("VETRUNE_CAN_LOCK", "1");
+            }
         }
         match process.spawn() {
             Ok(mut child) => {
@@ -280,50 +343,32 @@ impl Smallvil {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Action {
-    Lock,
-    Layout,
-    Cycle(bool),
-    Desktop,
-    Zoom,
-    Minimize,
-    Close,
-    Launch(&'static str),
-}
-
-#[allow(non_upper_case_globals)] // XKB keysym names distinguish lower/uppercase.
-fn shortcut(key: u32, mods: ModifiersState) -> Option<Action> {
-    use keysyms::*;
-    Some(match (mods.logo, mods.ctrl, mods.alt, key) {
-        (false, true, false, KEY_space) => Action::Layout,
-        (false, false, true, KEY_Tab | KEY_ISO_Left_Tab) => Action::Cycle(mods.shift),
-        (false, false, true, KEY_F4) => Action::Close,
-        (true, false, false, KEY_d) => Action::Desktop,
-        (true, false, false, KEY_l) if crate::lock::available() => Action::Lock,
-        (true, false, false, KEY_m) => Action::Minimize,
-        (true, false, false, KEY_Up) => Action::Zoom,
-        (true, false, false, KEY_space) => Action::Launch("vetrune-apps"),
-        (true, false, false, KEY_e) => Action::Launch("vetrune-files"),
-        (false, true, true, KEY_t) => Action::Launch("vetrune-terminal"),
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::Action;
+    use smithay::input::keyboard::keysyms;
     #[test]
     fn shortcuts_preserve_regular_input() {
-        let mut mods = ModifiersState::default();
-        assert_eq!(shortcut(keysyms::KEY_Tab, mods), None);
-        mods.alt = true;
-        mods.shift = true;
-        assert_eq!(shortcut(keysyms::KEY_Tab, mods), Some(Action::Cycle(true)));
-        mods.ctrl = true;
-        assert_eq!(shortcut(keysyms::KEY_space, mods), None);
-        mods.alt = false;
-        assert_eq!(shortcut(keysyms::KEY_space, mods), Some(Action::Layout));
-        assert_eq!(shortcut(keysyms::KEY_d, mods), None);
+        let keyboard = crate::keyboard::Keyboard::default();
+        assert_eq!(
+            keyboard.resolve(keysyms::KEY_Tab, false, false, false, false),
+            None
+        );
+        assert_eq!(
+            keyboard.resolve(keysyms::KEY_Tab, false, true, true, false),
+            Some(Action::Previous)
+        );
+        assert_eq!(
+            keyboard.resolve(keysyms::KEY_space, true, true, true, false),
+            None
+        );
+        assert_eq!(
+            keyboard.resolve(keysyms::KEY_space, true, false, true, false),
+            Some(Action::Layout)
+        );
+        assert_eq!(
+            keyboard.resolve(keysyms::KEY_d, false, false, false, false),
+            None
+        );
     }
 }

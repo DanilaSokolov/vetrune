@@ -258,6 +258,30 @@ pub fn toggle_desktop() {
     }
 }
 
+pub fn keyboard_command(command: &str) -> Result<String, String> {
+    let expected = match command {
+        "layout-set EN" => "EN",
+        "layout-set RU" => "RU",
+        "keyboard-reload" => "ok",
+        _ => return Err("Unknown keyboard command".into()),
+    };
+    let socket = vetrune_socket().ok_or("Vetrune Wayland session unavailable")?;
+    let request = || -> std::io::Result<String> {
+        let mut stream = UnixStream::connect(socket)?;
+        stream.set_read_timeout(Some(Duration::from_millis(350)))?;
+        writeln!(stream, "{command}")?;
+        let mut answer = String::new();
+        stream.take(512).read_to_string(&mut answer)?;
+        Ok(answer.trim().to_owned())
+    };
+    let reply = request().map_err(|e| e.to_string())?;
+    if reply == expected {
+        Ok(reply)
+    } else {
+        Err(reply)
+    }
+}
+
 pub fn toggle_layout() {
     if let Some(socket) = vetrune_socket() {
         send_wayland_command(&socket, "toggle-layout", "");

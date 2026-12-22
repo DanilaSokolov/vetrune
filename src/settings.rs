@@ -130,12 +130,14 @@ enum Page {
     General,
     System,
     Fingerprint,
+    Keyboard,
     Power,
 }
 
 impl Page {
     fn title(self) -> &'static str {
         match self {
+            Self::Keyboard => "keyboard.title",
             Self::Display => "Displays",
             Self::Overview => "Overview",
             Self::Appearance => "Appearance",
@@ -151,6 +153,7 @@ impl Page {
 
     fn icon(self) -> &'static str {
         match self {
+            Self::Keyboard => "keyboard",
             Self::Display => "gallery",
             Self::Overview => "eye",
             Self::Appearance => "gallery",
@@ -166,6 +169,7 @@ impl Page {
 }
 
 struct SettingsApp {
+    keyboard: crate::keyboard_settings::Settings,
     display: crate::display::Settings,
     watch: crate::watch::Watch,
     info: crate::sysinfo::SystemInfo,
@@ -199,6 +203,7 @@ pub fn run() -> eframe::Result {
             crate::install_fonts(&cc.egui_ctx);
             cc.egui_ctx.set_visuals(Visuals::light());
             Ok(Box::new(SettingsApp {
+                keyboard: Default::default(),
                 display: Default::default(),
                 watch: Default::default(),
                 info: Default::default(),
@@ -312,6 +317,7 @@ impl eframe::App for SettingsApp {
                                 Page::Appearance,
                                 Page::Display,
                                 Page::Power,
+                                Page::Keyboard,
                                 Page::Dock,
                                 Page::Wallpaper,
                                 Page::Device(crate::controls::Kind::Wifi),
@@ -373,6 +379,7 @@ impl eframe::App for SettingsApp {
                                         Page::General => 0x858797,
                                         Page::Appearance => 0x252b3d,
                                         Page::Display => 0x5254db,
+                                        Page::Keyboard => 0x59657a,
                                         Page::Power => 0x17975b,
                                         Page::Dock => 0x367fed,
                                         Page::Wallpaper => 0x16a0b9,
@@ -443,6 +450,10 @@ impl eframe::App for SettingsApp {
                                 ui.set_width(ui.available_width());
                                 self.controls.show(ui, k, false);
                             });
+                            return;
+                        }
+                        if self.page == Page::Keyboard {
+                            self.keyboard.show(ui, card, scale);
                             return;
                         }
                         if self.page == Page::Power {

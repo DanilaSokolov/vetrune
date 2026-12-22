@@ -22,6 +22,24 @@ pub fn draw(p: &Painter, c: Pos2, size: f32, key: &str, color: Color32) {
             p.line_segment([q(23., 10.), q(23., 14.)], stroke);
             p.rect_filled(Rect::from_min_max(q(4., 9.), q(14., 15.)), 1, color);
         }
+        "keyboard" => {
+            p.rect_stroke(
+                Rect::from_min_max(q(0.5, 4.), q(23.5, 20.)),
+                2,
+                stroke,
+                StrokeKind::Inside,
+            );
+            for row in [8., 12.] {
+                for x in [4., 8., 12., 16., 20.] {
+                    p.rect_filled(
+                        Rect::from_min_max(q(x - 1., row - 1.), q(x + 1., row + 1.)),
+                        0.4,
+                        color,
+                    );
+                }
+            }
+            p.line_segment([q(7., 16.), q(17., 16.)], stroke);
+        }
         "fingerprint" => {
             for (radius, start, end) in [(10., 3.64, 5.84), (7.4, 2.95, 6.61), (4.65, 2.78, 6.76)] {
                 let mut points: Vec<_> = (0..=25)

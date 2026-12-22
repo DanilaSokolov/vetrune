@@ -5,10 +5,13 @@ Make room for your work	Управление окнами
 Control your desktop	Быстрые настройки
 Ready to explore	Всё готово к работе
 The top bar shows your active app. Your favorite apps and open windows live in the Dock below.	В верхней панели видно активное приложение. В Dock внизу экрана находятся избранные приложения и открытые окна.
-Open Applications in the Dock or press Super + Space. Type a name, then press Enter to open the result.	Откройте «Приложения» в Dock или нажмите Super + Пробел. Введите название и нажмите Enter, чтобы открыть результат.
-Use the three buttons on the left to close, minimize or expand a window. Alt + Tab switches between open windows.	Три кнопки слева закрывают, сворачивают и разворачивают окно. Нажмите Alt + Tab для переключения между окнами.
+tour.apps	Откройте «Приложения» в Dock или нажмите {key}. Введите название и нажмите Enter, чтобы открыть результат.
+tour.apps.mouse	Откройте «Приложения» в Dock. Введите название и нажмите Enter, чтобы открыть результат.
+tour.windows	Три кнопки слева закрывают, сворачивают и разворачивают окно. Нажмите {key} для переключения между окнами.
+tour.windows.mouse	Три кнопки слева закрывают, сворачивают и разворачивают окно. Переключайтесь между окнами через Dock.
 Use the top right corner for Wi-Fi, Bluetooth, brightness and volume. Choose a wallpaper and display resolution in Settings.	Справа вверху можно настроить Wi-Fi, Bluetooth, яркость и громкость. Обои и разрешение экрана выбираются в настройках.
-Open Help and choose Desktop Tour to come back anytime. Use Ctrl + Space to switch between English and Russian input.	Тур можно повторить в меню «Справка» (пункт «Знакомство с Vetrune»). Чтобы сменить раскладку, нажмите Ctrl+Пробел.
+tour.layout	Тур можно повторить в меню «Справка». Чтобы сменить раскладку, нажмите {key}.
+tour.layout.mouse	Тур можно повторить в меню «Справка». Чтобы сменить раскладку, нажмите EN или RU на верхней панели.
 Skip tour	Пропустить
 Start tour	Начать тур
 Get started	К работе

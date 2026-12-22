@@ -49,6 +49,7 @@ pub struct Smallvil {
 
     // Smithay State
     pub compositor_state: CompositorState,
+    pub(crate) keyboard: crate::keyboard::Keyboard,
     pub chrome: crate::decoration::Interaction,
     _decorations: smithay::wayland::shell::xdg::decoration::XdgDecorationState,
     pub xdg_shell_state: XdgShellState,
@@ -123,15 +124,25 @@ impl Smallvil {
         // A seat typically has a pointer and maintains a keyboard focus and a pointer focus.
         let mut seat: Seat<Self> = seat_state.new_wl_seat(&dh, seat_name);
 
+        let keyboard = match crate::keyboard::Keyboard::load() {
+            Ok(keyboard) => keyboard,
+            Err(error) => {
+                eprintln!("Keyboard settings could not be loaded: {error}");
+                crate::keyboard::Keyboard::default()
+            }
+        };
+        let keyboard_options = keyboard.caps_lock.xkb_options();
+
         // Notify clients that we have a keyboard, for the sake of the example we assume that keyboard is always present.
         // You may want to track keyboard hot-plug in real compositor.
         seat.add_keyboard(
             smithay::input::keyboard::XkbConfig {
                 layout: "us,ru",
+                options: keyboard_options,
                 ..Default::default()
             },
-            200,
-            25,
+            keyboard.delay,
+            keyboard.rate,
         )
         .map_err(|e|format!("Cannot initialize the US/RU keyboard map: {e:?}. Install xkb-data or xkeyboard-config."))?;
 
@@ -184,6 +195,7 @@ impl Smallvil {
             socket_name,
 
             compositor_state,
+            keyboard,
             chrome: Default::default(),
             _decorations: decorations,
             xdg_shell_state,

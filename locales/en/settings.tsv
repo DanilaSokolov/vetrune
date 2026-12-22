@@ -118,6 +118,30 @@ A display was disconnected.	A display was disconnected.
 Display state changed. Review the new arrangement.	Display state changed. Review the new arrangement.
 Detecting connected displays…	Detecting connected displays…
 display.live	The desktop resizes immediately. The host monitor keeps its resolution.
+keyboard.title	Keyboard
+keyboard.layout	Layout
+keyboard.english	English
+keyboard.russian	Russian
+keyboard.caps_lock	Caps Lock behavior
+keyboard.repeat	Key repeat
+keyboard.delay	Repeat delay
+keyboard.hz	Hz
+keyboard.ms	ms
+keyboard.shortcuts	Shortcuts
+keyboard.disable	Disable
+keyboard.enable	Enable
+keyboard.reset	Reset
+keyboard.reset_all	Reset all
+keyboard.disabled	Disabled
+keyboard.unsaved	Unsaved changes
+keyboard.lock_unavailable	Screen locking is available only in an installed session.
+keyboard.conflict	Already assigned
 display.applied	Resolution applied and saved.
 display.not_saved	Resolution applied but could not be saved
 display.failed	The compositor did not confirm the new resolution.
+keyboard.subtitle	Select a modifier and a key. Set repeat to zero to turn it off.
+keyboard.invalid	Use Ctrl, Alt or Super. Ctrl+Alt+F1–F12 are reserved.
+keyboard.read_failed	Unable to read keyboard.json. Reset all to replace it.
+keyboard.save_failed	Could not save keyboard settings.
+keyboard.reload_failed	Saved. Sign in to Vetrune Wayland to apply.
+keyboard.no_layout	Layout switching requires Vetrune Wayland.

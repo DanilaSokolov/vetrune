@@ -1,4 +1,5 @@
 use crate::i18n::{self, tr};
+use crate::keyboard::{Action, Keyboard};
 use crate::{glyph, windows};
 use chrono::{Datelike, Local};
 use eframe::egui::*;
@@ -11,6 +12,7 @@ const DARK_INK: Color32 = Color32::from_rgb(29, 37, 51);
 
 #[derive(Default)]
 pub struct StatusArea {
+    pub keyboard: Keyboard,
     pub notifications: crate::notifications::Center,
     controls: crate::controls::Controls,
     power: crate::power::Indicator,
@@ -26,6 +28,7 @@ pub fn show(
     status: &mut StatusArea,
 ) {
     let StatusArea {
+        keyboard,
         controls,
         notifications,
         power,
@@ -94,7 +97,9 @@ pub fn show(
                         menu.close();
                     }
                     menu.separator();
-                    if windows::can_lock() && menu.button(tr("Lock screen    Super+L")).clicked() {
+                    if windows::can_lock()
+                        && menu.button(shortcut_hint(tr(Action::Lock.title()), keyboard, Action::Lock)).clicked()
+                    {
                         menu.close();
                         windows::lock();
                     }
@@ -238,16 +243,13 @@ pub fn show(
                     if windows::wayland() {
                         menu.label(RichText::new(tr("Keyboard Shortcuts")).strong());
                         Grid::new("shortcuts").spacing(vec2(24., 7.)).show(menu, |ui| {
-                            for (name, key) in [
-                                (tr("Search"), "Super + Space"), (tr("Files"), "Super + E"),
-                                (tr("Terminal"), "Ctrl + Alt + T"), (tr("English / Russian"), "Ctrl + Space"),
-                                (tr("Next window"), "Alt + Tab"), (tr("Previous window"), "Alt + Shift + Tab"),
-                                (tr("Minimize"), "Super + M"), (tr("Zoom / Restore"), "Super + ↑"),
-                                (tr("Show / Restore Desktop"), "Super + D"), (tr("Close window"), "Alt + F4"),
-                            ] {
-                                ui.label(name);
-                                ui.strong(key);
-                                ui.end_row();
+                            for action in Action::ALL {
+                                if action == Action::Lock && !windows::can_lock() { continue; }
+                                if let Some(binding) = keyboard.bindings.get(&action) {
+                                    ui.label(tr(action.title()));
+                                    ui.strong(binding.to_string());
+                                    ui.end_row();
+                                }
                             }
                         });
                     }
@@ -263,7 +265,7 @@ pub fn show(
                     crate::power::indicator_button(ui, supply, profiles, wide, popup_frame(), prepare_popup);
                 }
                 if !layout.is_empty() {
-                    layout_badge(ui, layout);
+                    layout_badge(ui, layout, keyboard);
                 }
                 search_button(ui, clients);
                 control_button(ui, cfg, profiles);
@@ -512,7 +514,14 @@ fn clock_widget(ui: &mut Ui, clock24: bool, seconds: bool, clients: &[windows::W
     );
 }
 
-fn layout_badge(ui: &mut Ui, layout: &str) {
+fn shortcut_hint(label: &str, keyboard: &Keyboard, action: Action) -> String {
+    match keyboard.bindings.get(&action) {
+        Some(binding) => format!("{label}    {binding}"),
+        None => label.to_owned(),
+    }
+}
+
+fn layout_badge(ui: &mut Ui, layout: &str, keyboard: &Keyboard) {
     let (rect, response) = ui.allocate_exact_size(vec2(31.0, 28.0), Sense::click());
     let hover = ui.ctx().animate_bool(response.id, response.hovered());
     if hover > 0.01 {
@@ -526,7 +535,10 @@ fn layout_badge(ui: &mut Ui, layout: &str) {
         FontId::proportional(11.0),
         INK,
     );
-    if response.on_hover_text(tr("keyboard.hint")).clicked() {
+    if response
+        .on_hover_text(shortcut_hint(tr("keyboard.hint"), keyboard, Action::Layout))
+        .clicked()
+    {
         windows::toggle_layout();
     }
 }

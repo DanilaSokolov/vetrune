@@ -3,7 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
 WORKDIR /src
 COPY Cargo.* ./
 RUN mkdir src && echo 'fn main(){}' > src/main.rs && cargo build --release --locked -j 4 && rm src/main.rs
-COPY shared/display.rs shared/preferences.rs shared/landscape.rs shared/monitors.rs shared/
+COPY shared/keyboard.rs shared/display.rs shared/preferences.rs shared/landscape.rs shared/monitors.rs shared/
 COPY locales locales
 COPY src src
 RUN touch src/main.rs && cargo build --release --locked -j 4 && strip target/release/desktop

@@ -93,7 +93,7 @@ To explore the same screens from a Linux desktop, run `cargo run --release --loc
 - **System Monitor and Power** — Inspect processes and resource use, switch between aggregate and per-core CPU charts, and choose automatic, power-saving, balanced or performance profiles.
 - **System Settings** — Change themes, wallpaper and display modes. In a nested Wayland session, applying a resolution resizes the desktop immediately while the host display keeps its physical mode. In a direct session, configure individual outputs, positions and refresh rates.
 - **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT or Arch pacman metadata. Arch users can opt into AUR search.
-- **Language and input** — Choose English or Russian in Settings. The keyboard layout is independent. Use `Ctrl+Space` to switch between US and Russian layouts.
+- **Language and input** — Choose English or Russian in Settings. In **Settings → Keyboard**, select the US or Russian layout, change the Caps Lock action, adjust key repeat or turn it off, and reassign or disable system shortcuts. Choose **Apply** to save your profile in `~/.config/vetrune/keyboard.json` and update the Vetrune Wayland session. The Help menu lists active shortcuts. The defaults include `Ctrl+Space` for layout switching and `Super+,` for Settings.
 
 User settings live under `$XDG_CONFIG_HOME/vetrune`, normally `~/.config/vetrune`. Terminal settings are stored in `terminal.json`. For a custom theme, copy [Iris](themes/Iris/theme.json) into a new theme directory and follow the [theme guide](THEMES.md).
 
@@ -218,37 +218,7 @@ For **Arch Linux x86_64**, build a local package with `makepkg -s` as described 
 ```sh
 sudo pacman -Syu --needed archiso grub freetype2 ttf-dejavu mtools libisoburn
 cargo build --release --locked --manifest-path arch/live/installer/Cargo.toml --target-dir arch/live/installer/target
-package=$(cd arch && makepkg --packagelist | grep '/vetrune-desktop-[0-9].*-x86_64\.pkg\.tar\.zst
-sudo ./arch/live/build-iso.sh "$package" /var/tmp/vetrune-iso
-```
-
-Boot the resulting ISO in UEFI mode with Secure Boot disabled. The [Arch installer](arch/live/README.md) requires network access and an empty internal drive of at least 32 GiB. Back up your files first. The installer is designed for a fresh installation. It does not preserve existing partitions or set up dual boot. Check the target drive and partition plan carefully before confirming. When the installation completes, remove the live medium and reboot.
-
-## Development
-
-| Path | Purpose |
-| --- | --- |
-| [src](src/) | Desktop shell, applications and Rust utilities |
-| [compositor](compositor/) | Smithay compositor, input handling and DRM/KMS backend |
-| [viewer](viewer/) | Native wgpu viewer and rendering code shared with direct mode |
-| [shared](shared/) | Display geometry, layer transport and preference storage |
-| [locales](locales/) | English and Russian interface strings |
-| [linux](linux/) and [arch](arch/) | Sessions, packages and live installation tools |
-
-Use the checked-in lockfiles when checking a change on Linux.
-
-```sh
-cargo check --locked
-cargo check --locked --manifest-path compositor/Cargo.toml --features drm
-cargo check --locked --manifest-path viewer/Cargo.toml
-```
-
-When reporting a graphics issue, include the launch mode, distribution, GPU, driver and display resolution. Remove identifying details from logs. The [Russian manual](README.ru.md) covers application settings, keyboard shortcuts, fingerprint authentication and known limitations in more detail.
-
-## License
-
-Vetrune's original code and documentation are available under the [MIT License](LICENSE). The compositor incorporates code from Smithay's Smallvil example. Its [original MIT notice](compositor/LICENSE-Smithay.txt) is preserved. Third-party dependencies and locally supplied fonts, icons and themes retain their respective licenses.
- | head -n 1)
+package=$(cd arch && makepkg --packagelist | grep '/vetrune-desktop-[0-9].*-x86_64\.pkg\.tar\.zst$' | head -n 1)
 sudo ./arch/live/build-iso.sh "$package" /var/tmp/vetrune-iso
 ```
 

@@ -20,10 +20,10 @@ const TITLE: [&str; 5] = [
 ];
 const TEXT: [&str; 5] = [
     "The top bar shows your active app. Your favorite apps and open windows live in the Dock below.",
-    "Open Applications in the Dock or press Super + Space. Type a name, then press Enter to open the result.",
-    "Use the three buttons on the left to close, minimize or expand a window. Alt + Tab switches between open windows.",
+    "tour.apps",
+    "tour.windows",
     "Use the top right corner for Wi-Fi, Bluetooth, brightness and volume. Choose a wallpaper and display resolution in Settings.",
-    "Open Help and choose Desktop Tour to come back anytime. Use Ctrl + Space to switch between English and Russian input.",
+    "tour.layout",
 ];
 
 fn resume() -> Option<usize> {
@@ -49,6 +49,7 @@ pub fn launch(first_login: bool) -> io::Result<()> {
 }
 
 struct Tour {
+    keyboard: crate::keyboard::Keyboard,
     page: usize,
     first_login: bool,
     pending: bool,
@@ -86,6 +87,7 @@ pub fn run(first_login: bool) -> eframe::Result {
             crate::install_fonts(&cc.egui_ctx);
             cc.egui_ctx.set_visuals(Visuals::light());
             Ok(Box::new(Tour {
+                keyboard: Default::default(),
                 page: if first_login { initial.unwrap_or(0) } else { 0 },
                 first_login,
                 pending: initial.is_some(),
@@ -98,6 +100,23 @@ pub fn run(first_login: bool) -> eframe::Result {
 }
 
 impl Tour {
+    fn description(&self) -> String {
+        use crate::keyboard::Action;
+        let action = match self.page {
+            1 => Action::Apps,
+            2 => Action::Next,
+            4 => Action::Layout,
+            _ => return tr(TEXT[self.page]).to_owned(),
+        };
+        let text = TEXT[self.page];
+        match self.keyboard.bindings.get(&action) {
+            Some(binding) if crate::windows::wayland() => {
+                tr(text).replace("{key}", &binding.to_string())
+            }
+            _ => tr(&format!("{text}.mouse")).to_owned(),
+        }
+    }
+
     fn go(&mut self, ctx: &Context, page: usize) {
         if page == self.page {
             return;
@@ -132,7 +151,12 @@ impl eframe::App for Tour {
         [0.; 4]
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
-        if i18n::changed(&mut self.watch, ctx, vec![]) {
+        if i18n::changed(
+            &mut self.watch,
+            ctx,
+            vec![preferences::path(crate::keyboard::FILE)],
+        ) {
+            self.keyboard = crate::keyboard::Keyboard::load().unwrap_or_default();
             i18n::refresh();
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -247,7 +271,7 @@ impl eframe::App for Tour {
                         );
                         ui.add_space(9. * scale);
                         ui.label(
-                            RichText::new(tr(TEXT[self.page]))
+                            RichText::new(self.description())
                                 .size(if full { 20. * scale } else { 16. })
                                 .color(theme::rgb(0x435068)),
                         );

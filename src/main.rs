@@ -20,6 +20,10 @@ mod glyph;
 mod greeter;
 mod i18n;
 mod installer;
+#[allow(dead_code)] // Some profile operations are used only by the compositor.
+#[path = "../shared/keyboard.rs"]
+mod keyboard;
+mod keyboard_settings;
 #[path = "../shared/landscape.rs"]
 mod landscape;
 mod launcher;
@@ -150,6 +154,7 @@ impl eframe::App for Shell {
         }
         let mut paths = vec![
             settings::config_path(),
+            preferences::path(keyboard::FILE),
             desk::desktop_path(),
             preferences::path(pins::Location::Desktop.key()),
             preferences::path(pins::Location::Dock.key()),
@@ -160,6 +165,9 @@ impl eframe::App for Shell {
         if refresh {
             i18n::refresh();
 
+            if let Ok(profile) = keyboard::Keyboard::load() {
+                self.status.keyboard = profile;
+            }
             self.trash_count = fileops::trash_count();
             let next = settings::Config::load();
             if next.wallpaper != self.cfg.wallpaper

@@ -1,9 +1,11 @@
-Lock screen    Super+L	Lock screen    Super+L
+keyboard.lock	Lock screen
+keyboard.swap	Swap Ctrl and Caps Lock
+keyboard.caps_off	Disable
 lock_retry	No match. Press F9 or enter your password
 lock_failed	Unable to unlock the screen
 lock_error	Unlock service unavailable
 lock_touch	Touch the sensor · Esc to cancel
 lock_wait	Checking password…
 lock_finger	Unlock screen with fingerprint
-lock_hint	Press Super+L to lock. Use F9 to scan a finger or Enter to submit your password.
+lock_hint	Lock the screen from the system menu. Use F9 to scan a finger or Enter to submit your password.
 lock_save	Could not save screen lock settings

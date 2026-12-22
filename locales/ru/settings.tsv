@@ -118,6 +118,30 @@ A display was disconnected.	Монитор отключён.
 Display state changed. Review the new arrangement.	Состояние мониторов изменилось. Проверьте расположение.
 Detecting connected displays…	Определение подключённых мониторов…
 display.live	Размер рабочего стола изменится сразу. Разрешение монитора хоста останется прежним.
+keyboard.title	Клавиатура
+keyboard.layout	Раскладка
+keyboard.english	Английская
+keyboard.russian	Русская
+keyboard.caps_lock	Поведение Caps Lock
+keyboard.repeat	Повтор клавиш
+keyboard.delay	Задержка повтора
+keyboard.hz	Гц
+keyboard.ms	мс
+keyboard.shortcuts	Сочетания клавиш
+keyboard.disable	Отключить
+keyboard.enable	Включить
+keyboard.reset	Сбросить
+keyboard.reset_all	Сбросить всё
+keyboard.disabled	Отключено
+keyboard.unsaved	Есть несохранённые изменения
+keyboard.lock_unavailable	Блокировка экрана доступна только в установленном сеансе.
+keyboard.conflict	Совпадение
 display.applied	Новое разрешение применено и сохранено.
 display.not_saved	Разрешение применено, но не сохранено
 display.failed	Композитор не подтвердил смену разрешения.
+keyboard.subtitle	Выберите модификатор и клавишу. Ноль отключает автоповтор.
+keyboard.invalid	Нужен Ctrl, Alt или Super. Ctrl+Alt+F1–F12 зарезервированы.
+keyboard.read_failed	Ошибка чтения keyboard.json. Для замены выберите «Сбросить всё».
+keyboard.save_failed	Не удалось сохранить настройки клавиатуры.
+keyboard.reload_failed	Сохранено. Для применения войдите в сеанс Vetrune Wayland.
+keyboard.no_layout	Для смены раскладки нужен сеанс Vetrune Wayland.

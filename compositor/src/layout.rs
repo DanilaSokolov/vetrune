@@ -2,7 +2,7 @@ use crate::Smallvil;
 use smithay::input::keyboard::Layout;
 use std::{
     fs,
-    sync::{OnceLock, mpsc},
+    sync::{mpsc, OnceLock},
     thread,
 };
 
@@ -64,6 +64,20 @@ impl Smallvil {
                 state.xkb().lock().unwrap().active_layout().0
             });
         let _ = layout_writer().send(next as u8);
+    }
+
+    pub fn set_layout(&mut self, name: &str) -> Option<&'static str> {
+        let index = match name {
+            "EN" => 0,
+            "RU" => 1,
+            _ => return None,
+        };
+        self.seat
+            .get_keyboard()
+            .unwrap()
+            .with_xkb_state(self, |mut state| state.set_layout(Layout(index)));
+        let _ = layout_writer().send(index as u8);
+        Some(self.layout_name())
     }
 
     /// Restore the last group before the shell process is started. The value
