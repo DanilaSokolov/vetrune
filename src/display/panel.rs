@@ -401,7 +401,7 @@ impl DisplayPanel {
                 if ui
                     .add_enabled(
                         changed,
-                        Button::new(tr("Apply")).fill(crate::theme::accent()),
+                        crate::theme::palette().primary(tr("Apply")),
                     )
                     .clicked()
                 {

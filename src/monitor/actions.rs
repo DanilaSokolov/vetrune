@@ -73,13 +73,14 @@ impl Actions {
                     } else {
                         theme::accent()
                     });
-                    let resp = ui.add_enabled(
-                        enabled,
-                        Button::new(label)
-                            .min_size(vec2(if force { 204. } else { 110. }, 30.))
-                            .corner_radius(15)
-                            .fill(Color32::WHITE),
-                    );
+                    let button = if force {
+                        theme::palette().destructive(label)
+                    } else {
+                        theme::palette().primary(label)
+                    }
+                    .min_size(vec2(if force { 204. } else { 110. }, 30.))
+                    .corner_radius(15);
+                    let resp = ui.add_enabled(enabled, button);
                     if resp.clicked()
                         && let Some(p) = selected
                     {
@@ -106,29 +107,36 @@ impl Actions {
         if hit.clicked() || hit.secondary_clicked() {
             self.selected = Some(id);
         }
-        hit.context_menu(|ui| {
-            ui.set_min_width(192.);
-            ui.weak(format!("{}  ·  PID {}", p.name, p.pid));
-            ui.separator();
-            if signal::allowed(p) {
-                for force in [false, true] {
-                    let mut title = RichText::new(action(force));
-                    if force {
-                        title = title.color(rgb(0xc53036));
+        Popup::context_menu(&hit)
+            .frame(vetrune_ui::frames::menu())
+            .show(|ui| {
+                ui.set_min_width(192.);
+                ui.weak(format!("{}  ·  PID {}", p.name, p.pid));
+                ui.separator();
+                if signal::allowed(p) {
+                    for force in [false, true] {
+                        let mut title = RichText::new(action(force));
+                        if force {
+                            title = title.color(rgb(0xc53036));
+                        }
+                        let button = if force {
+                            theme::palette().destructive(title)
+                        } else {
+                            theme::palette().secondary(title)
+                        };
+                        if ui.add(button).clicked() {
+                            self.confirm = Some(Pending {
+                                process: p.clone(),
+                                force,
+                            });
+                            ui.close();
+                        }
                     }
-                    if ui.button(title).clicked() {
-                        self.confirm = Some(Pending {
-                            process: p.clone(),
-                            force,
-                        });
-                        ui.close();
-                    }
+                } else {
+                    ui.set_max_width(230.);
+                    ui.label(tr("This process is protected or belongs to another user."));
                 }
-            } else {
-                ui.set_max_width(230.);
-                ui.label(tr("This process is protected or belongs to another user."));
-            }
-        });
+            });
         (self.selected == Some(id), hit.hovered())
     }
 
@@ -177,11 +185,9 @@ impl Actions {
         let modal = Modal::new(Id::new("confirm-process"))
             .backdrop_color(Color32::TRANSPARENT)
             .frame(
-                Frame::new()
-                    .fill(Color32::WHITE)
+                vetrune_ui::frames::dialog()
                     .inner_margin(22)
-                    .corner_radius(20)
-                    .stroke(Stroke::new(1_f32, Color32::from_black_alpha(27))),
+                    .corner_radius(20),
             )
             .show(ctx, |ui| {
                 ui.set_width(390.);
@@ -206,21 +212,21 @@ impl Actions {
                 ui.add_space(17.);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if valid {
-                        let btn = Button::new(RichText::new(action(*force)).color(Color32::WHITE))
-                            .corner_radius(16)
-                            .min_size(vec2(if *force { 204. } else { 112. }, 32.))
-                            .fill(if *force {
-                                rgb(0xd52b35)
-                            } else {
-                                theme::accent()
-                            });
+                        let btn = if *force {
+                            theme::palette().destructive(RichText::new(action(*force)).strong())
+                        } else {
+                            theme::palette().primary(RichText::new(action(*force)).strong())
+                        }
+                        .corner_radius(16)
+                        .min_size(vec2(if *force { 204. } else { 112. }, 32.));
                         if ui.add(btn).clicked() {
                             submit = true;
                         }
                     }
                     if ui
                         .add(
-                            Button::new(tr(if valid { "Cancel" } else { "Close" }))
+                            theme::palette()
+                                .secondary(tr(if valid { "Cancel" } else { "Close" }))
                                 .corner_radius(16)
                                 .min_size(vec2(90., 32.)),
                         )

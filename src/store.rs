@@ -12,155 +12,18 @@ use std::{
     sync::mpsc::{self, Receiver, TryRecvError},
 };
 
-const GROUPS: &[(&str, &str, &[&str])] = &[
-    (
-        "Featured",
-        "star",
-        &[
-            "firefox",
-            "firefox-esr",
-            "chromium",
-            "gimp",
-            "vlc",
-            "inkscape",
-            "krita",
-            "blender",
-            "audacity",
-            "thunderbird",
-            "libreoffice-fresh",
-            "libreoffice",
-            "obs-studio",
-            "keepassxc",
-            "kdenlive",
-        ],
-    ),
-    (
-        "Browsers",
-        "cloud",
-        &[
-            "firefox",
-            "firefox-esr",
-            "chromium",
-            "epiphany",
-            "falkon",
-            "qutebrowser",
-            "konqueror",
-            "lynx",
-            "w3m",
-        ],
-    ),
-    (
-        "Communication",
-        "share",
-        &[
-            "thunderbird",
-            "telegram-desktop",
-            "element-desktop",
-            "pidgin",
-            "hexchat",
-            "weechat",
-            "mumble",
-            "evolution",
-            "geary",
-            "kmail",
-        ],
-    ),
-    (
-        "Office",
-        "documents",
-        &[
-            "libreoffice",
-            "libreoffice-fresh",
-            "libreoffice-still",
-            "abiword",
-            "gnumeric",
-            "calligra",
-            "okular",
-            "evince",
-            "zathura",
-            "xournalpp",
-            "scribus",
-        ],
-    ),
-    (
-        "Graphics",
-        "pictures",
-        &[
-            "gimp",
-            "inkscape",
-            "krita",
-            "blender",
-            "darktable",
-            "rawtherapee",
-            "shotwell",
-            "digikam",
-            "pinta",
-            "gwenview",
-        ],
-    ),
-    (
-        "Multimedia",
-        "gallery",
-        &[
-            "vlc",
-            "mpv",
-            "audacity",
-            "kdenlive",
-            "obs-studio",
-            "ffmpeg",
-            "handbrake",
-            "ardour",
-            "rhythmbox",
-            "elisa",
-            "celluloid",
-        ],
-    ),
-    (
-        "Development",
-        "columns",
-        &[
-            "git", "neovim", "vim", "code", "geany", "kate", "emacs", "rust", "rustc", "cargo",
-            "python", "python3", "nodejs", "cmake", "gcc", "gdb",
-        ],
-    ),
-    (
-        "Games",
-        "grid",
-        &[
-            "0ad",
-            "supertux",
-            "supertuxkart",
-            "wesnoth",
-            "openarena",
-            "openttd",
-            "hedgewars",
-            "warzone2100",
-            "minetest",
-            "luanti",
-            "endless-sky",
-        ],
-    ),
-    (
-        "Utilities",
-        "drive",
-        &[
-            "keepassxc",
-            "htop",
-            "btop",
-            "mousepad",
-            "file-roller",
-            "ark",
-            "thunar",
-            "foot",
-            "kitty",
-            "alacritty",
-            "gparted",
-            "gnome-calculator",
-            "kcalc",
-        ],
-    ),
-];
+use crate::packages::{catalog::GROUPS, popular};
+
 type ResultSet = (Vec<Package>, Vec<String>);
+
+fn ranked_catalog(distro: Distro, ranking: &popular::Ranking) -> ResultSet {
+    let names: Vec<_> = ranking.names.iter().take(100).map(String::as_str).collect();
+    let (mut items, warnings) = packages::category(distro, &names);
+    items.sort_by_key(|p| names.iter().position(|name| *name == p.name));
+    items.dedup_by(|a, b| a.name == b.name);
+    items.truncate(24);
+    (items, warnings)
+}
 struct Transaction {
     name: String,
     events: Receiver<InstallEvent>,
@@ -171,7 +34,7 @@ impl Transaction {
     fn show(&self, ui: &mut Ui) {
         let progress = &self.progress;
         let accent = theme::accent();
-        Frame::new()
+        vetrune_ui::frames::card()
             .fill(accent.gamma_multiply(0.055))
             .inner_margin(Margin::symmetric(13, 10))
             .corner_radius(14)
@@ -256,6 +119,8 @@ struct Store {
     items: Vec<Package>,
     warnings: Vec<String>,
     pending: Option<Receiver<ResultSet>>,
+    ranking: Option<Receiver<ResultSet>>,
+    ranked: bool,
     watch: crate::watch::Watch,
     initial: bool,
     save_error: bool,
@@ -290,8 +155,7 @@ pub fn run() -> eframe::Result {
         "vetrune-store",
         opts,
         Box::new(move |cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(Store {
                 distro,
                 aur,
@@ -302,6 +166,8 @@ pub fn run() -> eframe::Result {
                 items: Vec::new(),
                 warnings: Vec::new(),
                 pending: None,
+                ranking: None,
+                ranked: false,
                 watch: Default::default(),
                 initial: true,
                 save_error: false,
@@ -326,7 +192,34 @@ impl Store {
             (self.distro, self.aur, self.group, self.submitted.clone());
         let (tx, rx) = mpsc::channel();
         self.pending = Some(rx);
+        self.ranking = None;
         let ctx = ctx.clone();
+        if query.is_empty() && group == 0 {
+            self.ranked = false;
+            // Publish cached results immediately. Dropping the receiver when the
+            // user switches category prevents a late refresh replacing a search.
+            let (refresh_tx, refresh_rx) = mpsc::channel();
+            self.ranking = Some(refresh_rx);
+            std::thread::spawn(move || {
+                let local = popular::load(distro, false);
+                let first = ranked_catalog(distro, &local);
+                if local.ranked && !first.0.is_empty() {
+                    let _ = refresh_tx.send(first.clone());
+                }
+                let _ = tx.send(first);
+                ctx.request_repaint();
+                let fresh = popular::load(distro, true);
+                if fresh.ranked && fresh != local {
+                    let result = ranked_catalog(distro, &fresh);
+                    if !result.0.is_empty() {
+                        let _ = refresh_tx.send(result);
+                    }
+                }
+                drop(refresh_tx);
+                ctx.request_repaint();
+            });
+            return;
+        }
         std::thread::spawn(move || {
             let data = if query.is_empty() {
                 packages::category(distro, GROUPS[group].2)
@@ -341,7 +234,7 @@ impl Store {
     fn install_dialogs(&mut self, ctx: &Context) {
         if let Some((pkg, setup)) = &self.confirm {
             let mut proceed = false;
-            let modal = Modal::new(Id::new("install-confirm")).frame(dialog_frame()).show(ctx, |ui| {
+            let modal = Modal::new(Id::new("install-confirm")).frame(vetrune_ui::frames::dialog()).show(ctx, |ui| {
                 ui.set_width(398.);
                 ui.heading(tr("Confirm installation"));
                 ui.add_space(8.);
@@ -382,7 +275,10 @@ impl Store {
                 ui.add_space(14.);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if let Some(cmd) = setup {
-                        if ui.button(tr("Copy command")).clicked() {
+                        if ui
+                            .add(theme::palette().secondary(tr("Copy command")))
+                            .clicked()
+                        {
                             ui.ctx().copy_text(cmd.clone());
                             ui.close();
                         }
@@ -395,7 +291,9 @@ impl Store {
                     ) {
                         proceed = true;
                     }
-                    if ui.button(tr("Cancel")).clicked() {ui.close();}
+                    if ui.add(theme::palette().secondary(tr("Cancel"))).clicked() {
+                        ui.close();
+                    }
                 });
             });
             if proceed {
@@ -418,7 +316,7 @@ impl Store {
         if let Some((_, secret, focus)) = &mut self.auth {
             let mut submit = false;
             let modal = Modal::new(Id::new("store-auth"))
-                .frame(dialog_frame())
+                .frame(vetrune_ui::frames::dialog())
                 .show(ctx, |ui| {
                     ui.set_width(366.);
                     ui.heading(tr("Authentication required"));
@@ -455,7 +353,7 @@ impl Store {
                             .add_enabled_ui(!secret.is_empty(), |ui| primary(ui, tr("Continue")))
                             .inner
                             || (enter && !secret.is_empty());
-                        if ui.button(tr("Cancel")).clicked() {
+                        if ui.add(theme::palette().secondary(tr("Cancel"))).clicked() {
                             ui.close();
                         }
                     });
@@ -520,7 +418,7 @@ impl Store {
 
     fn sidebar(&mut self, ui: &mut Ui) {
         let (buttons, _) = ui.allocate_exact_size(vec2(64., 18.), Sense::hover());
-        crate::material::lights(ui, buttons.left_center() + vec2(6., 0.));
+        crate::accessibility::window_controls(ui, buttons.left_center() + vec2(6., 0.));
         ui.add_space(20.);
         ui.strong(tr("Categories"));
         ui.add_space(7.);
@@ -548,7 +446,11 @@ impl Store {
             ui.painter().text(
                 r.left_center() + vec2(32., 0.),
                 Align2::LEFT_CENTER,
-                tr(title),
+                tr(if i == 0 && !self.ranked {
+                    "Featured"
+                } else {
+                    title
+                }),
                 FontId::proportional(14.),
                 Color32::from_gray(35),
             );
@@ -603,9 +505,7 @@ impl Store {
             FontId::proportional(23.),
             Color32::from_gray(24),
         );
-        if h.drag_started() {
-            ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
-        }
+        vetrune_ui::window::title_bar(&h);
         ui.add_space(9.);
         ui.horizontal(|ui| {
             let w = ui.available_width() - 135.;
@@ -623,7 +523,10 @@ impl Store {
             if ui
                 .add_enabled(
                     self.pending.is_none(),
-                    Button::new(tr("Search")).min_size(vec2(73., 29.)),
+                    theme::palette()
+                        .primary(tr("Search"))
+                        .corner_radius(14)
+                        .min_size(vec2(73., 29.)),
                 )
                 .clicked()
                 || enter
@@ -639,7 +542,21 @@ impl Store {
         ui.add_space(12.);
         ui.horizontal(|ui| {
             let title = if self.submitted.is_empty() {
-                tr(GROUPS[self.group].0).to_string()
+                if self.group == 0 && self.ranked {
+                    format!(
+                        "{} · {}",
+                        tr("Popular"),
+                        if self.distro == Distro::Arch {
+                            "Arch Pkgstats"
+                        } else {
+                            "Debian Popcon"
+                        }
+                    )
+                } else if self.group == 0 {
+                    tr("Featured").into()
+                } else {
+                    tr(GROUPS[self.group].0).to_string()
+                }
             } else {
                 format!("{} · {}", tr("Search"), self.submitted)
             };
@@ -866,6 +783,20 @@ impl eframe::App for Store {
                 Err(TryRecvError::Empty) => {}
             }
         }
+        if self.pending.is_none()
+            && let Some(rx) = &self.ranking
+        {
+            match rx.try_recv() {
+                Ok((items, warnings)) => {
+                    self.ranked = true;
+                    self.items = items;
+                    self.warnings = warnings;
+                    ctx.request_repaint();
+                }
+                Err(TryRecvError::Disconnected) => self.ranking = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         self.poll_install(ctx);
         if self.transaction.is_some() && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -876,7 +807,7 @@ impl eframe::App for Store {
             .show(ctx, |ui| {
                 let r = ui.max_rect();
                 let side = Rect::from_min_size(r.min, vec2(206., r.height()));
-                crate::material::sheet(ui, side, Color32::WHITE, theme::classic());
+                crate::theme::palette().sheet(ui, side, Color32::WHITE, theme::classic());
                 ui.scope_builder(UiBuilder::new().max_rect(side.shrink(15.)), |ui| {
                     self.sidebar(ui)
                 });
@@ -885,7 +816,12 @@ impl eframe::App for Store {
                         r.min + vec2(228., 7.),
                         r.max - vec2(15., 10.),
                     )),
-                    |ui| self.catalog(ui),
+                    |ui| {
+                        vetrune_ui::frames::card().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            self.catalog(ui);
+                        });
+                    },
                 );
             });
         self.install_dialogs(ctx);
@@ -893,17 +829,10 @@ impl eframe::App for Store {
     }
 }
 
-fn dialog_frame() -> Frame {
-    Frame::new()
-        .fill(Color32::WHITE)
-        .inner_margin(21)
-        .corner_radius(18)
-        .stroke(Stroke::new(1_f32, Color32::from_black_alpha(32)))
-}
 fn primary(ui: &mut Ui, title: &str) -> bool {
     ui.add(
-        Button::new(RichText::new(title).color(Color32::WHITE).strong())
-            .fill(theme::accent())
+        theme::palette()
+            .primary(RichText::new(title).strong())
             .corner_radius(15)
             .min_size(vec2(114., 30.)),
     )

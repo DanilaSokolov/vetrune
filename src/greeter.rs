@@ -25,7 +25,9 @@ pub fn run(demo: bool) -> eframe::Result {
         options,
         Box::new(move |cc| {
             crate::install_fonts(&cc.egui_ctx);
+            // Keep login independent of any signed-in user's custom theme.
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            vetrune_ui::Palette::default().apply(&cc.egui_ctx);
             let (background, _) = crate::landscape(&cc.egui_ctx, 0);
             let client = (!demo).then(|| crate::login::Client::new(cc.egui_ctx.clone()));
             Ok(Box::new(Greeter {
@@ -289,14 +291,9 @@ impl eframe::App for Greeter {
                         let click = ui
                             .add_sized(
                                 [inner.width(), 34.],
-                                egui::Button::new(
-                                    egui::RichText::new(label)
-                                        .color(Color32::from_rgb(25, 47, 84))
-                                        .strong(),
-                                )
-                                .corner_radius(16)
-                                .fill(Color32::from_white_alpha(226))
-                                .stroke(Stroke::NONE),
+                                vetrune_ui::Palette::default()
+                                    .primary(egui::RichText::new(label).strong())
+                                    .corner_radius(16),
                             )
                             .clicked();
                         if click && self.demo {

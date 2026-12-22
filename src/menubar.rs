@@ -321,35 +321,13 @@ fn menu_button(ui: &mut Ui, label: &str, strong: bool, content: impl FnOnce(&mut
     }
 }
 
-fn popup_frame() -> Frame {
-    Frame::NONE
-        .fill(Color32::from_rgba_unmultiplied(249, 250, 254, 238))
-        .stroke(Stroke::new(1.0_f32, Color32::from_white_alpha(194)))
-        .corner_radius(18.0)
-        .inner_margin(11.0)
-        .shadow(Shadow {
-            offset: [0, 7],
-            blur: 25,
-            spread: 1,
-            color: Color32::from_black_alpha(46),
-        })
-}
+use vetrune_ui::frames::popover as popup_frame;
 
 fn prepare_popup(ui: &mut Ui) {
     let visuals = ui.visuals_mut();
     *visuals = Visuals::light();
+    crate::theme::palette().style_visuals(visuals);
     visuals.override_text_color = Some(DARK_INK);
-    visuals.widgets.inactive.weak_bg_fill = Color32::from_black_alpha(10);
-    visuals.widgets.hovered.weak_bg_fill = crate::theme::selection();
-    visuals.widgets.hovered.bg_stroke = Stroke::NONE;
-    visuals.widgets.active.bg_stroke = Stroke::NONE;
-    for w in [
-        &mut visuals.widgets.inactive,
-        &mut visuals.widgets.active,
-        &mut visuals.widgets.hovered,
-    ] {
-        w.corner_radius = CornerRadius::same(9);
-    }
     ui.spacing_mut().item_spacing.y = 6.0;
     ui.spacing_mut().button_padding = vec2(8.0, 5.0);
 }
@@ -447,7 +425,9 @@ fn control_button(
                 .small()
                 .color(Color32::from_gray(115)),
         );
-        cfg.wallpaper = cfg.wallpaper.min(4);
+        if cfg.wallpaper >= 5 {
+            menu.label(crate::wallpapers::title(cfg.wallpaper));
+        }
         for (index, label) in [
             (0, tr("Coast")),
             (1, tr("Dusk")),
@@ -568,8 +548,10 @@ fn launch(command: &str) {
 pub(crate) fn application_name(client: &crate::windows::WindowInfo) -> String {
     let class = client.class.rsplit('.').next().unwrap_or_default().trim();
     match class {
+        "vetrune-portal" => return tr("portal.title").into(),
+        crate::gallery::ID => return crate::gallery::TITLE.into(),
         "vetrune-tour" => return tr("Desktop Tour").into(),
-        "vetrune-install" => return tr("Arch installer").into(),
+        "vetrune-install" => return short_title(client.display_title()),
         "firefox-esr" | "firefox" | "Firefox" => return "Firefox".into(),
         "vetrune-store" => return tr("App Store").into(),
         "vetrune-monitor" => return tr("System Monitor").into(),

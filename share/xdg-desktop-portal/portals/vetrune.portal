@@ -1,0 +1,4 @@
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.vetrune
+Interfaces=org.freedesktop.impl.portal.FileChooser;
+UseIn=Vetrune;

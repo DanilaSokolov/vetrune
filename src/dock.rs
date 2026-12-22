@@ -163,7 +163,9 @@ impl Item<'_> {
             if appicons::installed(p, r, &id) {
                 return;
             }
-            if id == "vetrune-install" {
+            if class_matches(&id, crate::gallery::ID) {
+                appicons::draw(p, r, "ui-gallery");
+            } else if id == "vetrune-install" {
                 appicons::draw(p, r, "store");
             } else if id.contains("monitor") {
                 appicons::draw(p, r, "monitor");
@@ -456,6 +458,15 @@ impl Shelf {
             );
             left += span;
             let hit = ui.interact(bounds, id, Sense::click());
+            hit.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), &it.label));
+            if hit.has_focus() {
+                p.rect_stroke(
+                    bounds,
+                    12,
+                    Stroke::new(2_f32, crate::theme::accent()),
+                    StrokeKind::Inside,
+                );
+            }
             // Toggle on press so losing focus cannot close the panel and reopen it on release.
             let clicked = if it.key == "applications" {
                 let (pressed, released) =

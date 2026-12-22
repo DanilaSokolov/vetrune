@@ -66,6 +66,7 @@ install_runtime() {
     install -m 0755 "$root/linux/session" "$staging/usr/lib/vetrune/session"
     install -m 0644 "$root/themes/Iris/theme.json" "$staging/usr/lib/vetrune/themes/Iris/theme.json"
     install -m 0644 "$root/src/vetrune.svg" "$staging/usr/share/icons/hicolor/scalable/apps/vetrune.svg"
+    cp -a "$root/share/xdg-desktop-portal" "$staging/usr/share/"
     cp -a "$root/share/vetrune/." "$staging/usr/lib/vetrune/share/vetrune/"
     find "$root/share/applications" -maxdepth 1 -type f -name '*.desktop' -exec \
         install -m 0644 {} "$staging/usr/share/applications/" \;
@@ -122,8 +123,8 @@ Section: x11
 Priority: optional
 Architecture: amd64
 Maintainer: Vetrune Desktop contributors
-Depends: coreutils, dbus-daemon, cage, libdrm2, libinput10, libseat1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6, xkb-data, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xauth, xdotool, xserver-xorg-core, xvfb, fonts-dejavu-core, util-linux, libglib2.0-0t64, libgtk-3-0t64, gsettings-desktop-schemas, libpam0g, libpam-modules, libpam-modules-bin
-Suggests: fprintd, libpam-fprintd, pipewire, wireplumber, upower, power-profiles-daemon
+Depends: coreutils, curl, ca-certificates, dbus-daemon, at-spi2-core, xdg-desktop-portal, cage, libdrm2, libinput10, libseat1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6, xkb-data, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xauth, xdotool, xserver-xorg-core, xvfb, fonts-dejavu-core, util-linux, libglib2.0-0t64, libgtk-3-0t64, gsettings-desktop-schemas, libpam0g, libpam-modules, libpam-modules-bin
+Suggests: orca, fprintd, libpam-fprintd, pipewire, wireplumber, upower, power-profiles-daemon
 Description: Vetrune native Linux desktop session
  A Rust-based Wayland desktop session with a DRM/KMS compositor,
  native applications and selectable monitor configuration.
@@ -161,6 +162,9 @@ Source0:        vetrune-runtime.tar.gz
 
 Requires:       coreutils
 Requires:       dbus-daemon
+Requires:       at-spi2-core
+Requires:       xdg-desktop-portal
+Suggests:       orca
 Requires:       cage
 Requires:       libdrm
 Requires:       libinput
@@ -223,6 +227,8 @@ cp -a payload/. %{buildroot}/
 /usr/lib/vetrune
 /usr/share/applications/*
 /usr/share/wayland-sessions/vetrune.desktop
+/usr/share/xdg-desktop-portal/portals/vetrune.portal
+/usr/share/xdg-desktop-portal/vetrune-portals.conf
 /usr/share/icons/hicolor/scalable/apps/vetrune.svg
 %license /usr/share/licenses/vetrune-desktop/LICENSE
 %license /usr/share/licenses/vetrune-desktop/LICENSE-Smithay.txt

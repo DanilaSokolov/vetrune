@@ -244,13 +244,19 @@ impl FingerprintSettings {
                     && std::path::Path::new("/etc/pam.d/vetrune-fingerprint").is_file()
                 {
                     let mut enabled = self.lock_finger;
-                    if ui
-                        .add_enabled(
-                            enabled || (!self.fingers.is_empty() && !self.loading),
-                            Checkbox::new(&mut enabled, crate::i18n::tr("lock_finger")),
-                        )
-                        .changed()
-                    {
+                    let can_toggle = enabled || (!self.fingers.is_empty() && !self.loading);
+                    let changed = ui
+                        .add_enabled_ui(can_toggle, |ui| {
+                            crate::theme::palette().toggle(
+                                ui,
+                                1.,
+                                crate::i18n::tr("lock_finger"),
+                                &mut enabled,
+                            )
+                        })
+                        .inner
+                        .changed();
+                    if changed {
                         if crate::preferences::write(
                             "lock-fingerprint",
                             if enabled { b"1" } else { b"0" },
@@ -287,7 +293,10 @@ impl FingerprintSettings {
                         return;
                     }
                     ui.label(crate::i18n::tr("No fingerprint reader found"));
-                    if ui.button(crate::i18n::tr("fp_refresh")).clicked() {
+                    if ui
+                        .add(crate::theme::palette().primary(crate::i18n::tr("fp_refresh")))
+                        .clicked()
+                    {
                         self.message = None;
                         self.start(Action::List, Operation::List, ctx);
                     }
@@ -297,7 +306,10 @@ impl FingerprintSettings {
                 }
                 self.reader_card(ui);
                 if ui
-                    .add_enabled(!self.loading, Button::new(crate::i18n::tr("fp_refresh")))
+                    .add_enabled(
+                        !self.loading,
+                        crate::theme::palette().primary(crate::i18n::tr("fp_refresh")),
+                    )
                     .clicked()
                 {
                     self.message = None;
@@ -331,8 +343,7 @@ impl FingerprintSettings {
     }
 
     fn reader_card(&self, ui: &mut Ui) {
-        Frame::NONE
-            .fill(Color32::from_white_alpha(120))
+        vetrune_ui::frames::card()
             .corner_radius(10.)
             .inner_margin(10.)
             .show(ui, |ui| {
@@ -356,8 +367,7 @@ impl FingerprintSettings {
     }
 
     fn enrollment_card(&mut self, ui: &mut Ui, ctx: &Context) {
-        Frame::NONE
-            .fill(Color32::from_white_alpha(120))
+        vetrune_ui::frames::card()
             .corner_radius(10.)
             .inner_margin(10.)
             .show(ui, |ui| {
@@ -382,8 +392,7 @@ impl FingerprintSettings {
                     if ui
                         .add_enabled(
                             !active && !already,
-                            Button::new(crate::i18n::tr("Add fingerprint"))
-                                .fill(crate::theme::accent()),
+                            crate::theme::palette().primary(crate::i18n::tr("Add fingerprint")),
                         )
                         .clicked()
                     {
@@ -395,7 +404,9 @@ impl FingerprintSettings {
                     }
                     if active
                         && self.operation == Some(Operation::Enroll)
-                        && ui.button(crate::i18n::tr("Cancel")).clicked()
+                        && ui
+                            .add(crate::theme::palette().secondary(crate::i18n::tr("Cancel")))
+                            .clicked()
                     {
                         self.cancel();
                     }
@@ -413,8 +424,7 @@ impl FingerprintSettings {
     }
 
     fn verify_card(&mut self, ui: &mut Ui, ctx: &Context) {
-        Frame::NONE
-            .fill(Color32::from_white_alpha(120))
+        vetrune_ui::frames::card()
             .corner_radius(10.)
             .inner_margin(10.)
             .show(ui, |ui| {
@@ -449,7 +459,7 @@ impl FingerprintSettings {
                     if ui
                         .add_enabled(
                             !active && !self.fingers.is_empty(),
-                            Button::new(crate::i18n::tr("Verify")).fill(crate::theme::accent()),
+                            crate::theme::palette().primary(crate::i18n::tr("Verify")),
                         )
                         .clicked()
                     {
@@ -462,7 +472,9 @@ impl FingerprintSettings {
                     }
                     if active
                         && self.operation == Some(Operation::Verify)
-                        && ui.button(crate::i18n::tr("Cancel")).clicked()
+                        && ui
+                            .add(crate::theme::palette().secondary(crate::i18n::tr("Cancel")))
+                            .clicked()
                     {
                         self.cancel();
                     }
@@ -476,7 +488,7 @@ impl FingerprintSettings {
                             if ui
                                 .add_enabled(
                                     self.operation.is_none(),
-                                    Button::new(crate::i18n::tr("Remove")),
+                                    crate::theme::palette().secondary(crate::i18n::tr("Remove")),
                                 )
                                 .clicked()
                             {
@@ -494,11 +506,17 @@ impl FingerprintSettings {
                             ),
                         );
                         ui.horizontal(|ui| {
-                            if ui.button(crate::i18n::tr("Remove")).clicked() {
+                            if ui
+                                .add(crate::theme::palette().destructive(crate::i18n::tr("Remove")))
+                                .clicked()
+                            {
                                 self.confirm_delete = None;
                                 self.start(Action::Delete(finger), Operation::Delete, ctx);
                             }
-                            if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                            if ui
+                                .add(crate::theme::palette().secondary(crate::i18n::tr("Cancel")))
+                                .clicked()
+                            {
                                 self.confirm_delete = None;
                             }
                         });

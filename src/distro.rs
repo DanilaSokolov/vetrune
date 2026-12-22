@@ -10,6 +10,19 @@ use std::{
 
 const TUX: &[u8] = include_bytes!("Tux.png");
 
+fn os_release() -> &'static str {
+    static RELEASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    RELEASE.get_or_init(|| {
+        fs::read_to_string("/etc/os-release")
+            .or_else(|_| fs::read_to_string("/usr/lib/os-release"))
+            .unwrap_or_default()
+    })
+}
+
+pub fn is_arch() -> bool {
+    cfg!(target_os = "linux") && field(os_release(), "ID") == Some("arch")
+}
+
 pub struct Brand {
     pub name: String,
     pub icon: TextureHandle,
@@ -145,11 +158,8 @@ fn resolve(release: &str, share: &Path) -> (String, DynamicImage) {
 
 impl Brand {
     pub fn load(ctx: &Context) -> Self {
-        let release = fs::read_to_string("/etc/os-release")
-            .or_else(|_| fs::read_to_string("/usr/lib/os-release"))
-            .unwrap_or_default();
         let target = crate::display::icon_tier(22.0);
-        let (name, icon) = resolve_at(&release, Path::new("/usr/share"), target);
+        let (name, icon) = resolve_at(os_release(), Path::new("/usr/share"), target);
         let data = if icon.width().max(icon.height()) > target {
             icon.resize(target, target, image::imageops::FilterType::Lanczos3)
         } else {

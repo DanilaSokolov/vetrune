@@ -1,0 +1,13 @@
+a11y.title	Accessibility
+a11y.description	Vetrune shares control names, roles and states with screen readers via AccessKit.
+a11y.enable	Enable AT-SPI
+a11y.check	Check status
+a11y.on	AT-SPI is enabled in this session.
+a11y.off	AT-SPI is disabled in this session.
+a11y.reader	Screen reader
+a11y.missing	Install the orca package from your distribution to use speech or braille.
+a11y.start	Start Orca at login
+a11y.launch	Start Orca
+a11y.started	Orca launch requested. Check the speech output on your device.
+a11y.keyboard	Use Tab or Shift+Tab to navigate and Space or Enter to activate a control.
+a11y.native	On macOS use VoiceOver. Orca requires a Linux session.

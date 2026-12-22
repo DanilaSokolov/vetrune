@@ -4,10 +4,7 @@
 //! particular, saving through a temporary file must not replace a symlink: the
 //! link is resolved first and only its target is atomically replaced.
 
-use crate::{
-    i18n::{self, tr},
-    material,
-};
+use crate::i18n::{self, tr};
 use eframe::egui::{self, *};
 use std::os::unix::fs::OpenOptionsExt;
 use std::{
@@ -18,6 +15,7 @@ use std::{
     path::{Path, PathBuf},
     time::SystemTime,
 };
+use vetrune_ui::frames::{card, dialog as dialog_frame};
 
 const EDITOR_FONT_SIZE: f32 = 15.0;
 
@@ -216,8 +214,7 @@ pub fn run(path: Option<PathBuf>) -> eframe::Result {
             ..Default::default()
         },
         Box::new(move |cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(EditorApp::new(path)))
         }),
     )
@@ -509,7 +506,6 @@ impl EditorApp {
 
     fn controls(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        let accent = crate::theme::accent();
         ui.spacing_mut().button_padding = vec2(10., 6.);
         {
             let style = &mut ui.visuals_mut().widgets.inactive;
@@ -522,7 +518,7 @@ impl EditorApp {
         ui.visuals_mut().widgets.active.corner_radius = 14.into();
         ui.horizontal(|ui| {
             let (lights, _) = ui.allocate_exact_size(vec2(76., 36.), Sense::hover());
-            material::lights(ui, lights.left_center() + vec2(12., 0.));
+            crate::accessibility::window_controls(ui, lights.left_center() + vec2(12., 0.));
             let w = (ui.available_width() - 400.).max(110.);
             let name = self
                 .path
@@ -546,14 +542,12 @@ impl EditorApp {
                 .truncate()
                 .sense(Sense::drag()),
             );
-            if drag.drag_started() {
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-            }
+            vetrune_ui::window::title_bar(&drag);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add(
-                        Button::new(RichText::new(tr("Save")).strong().color(Color32::WHITE))
-                            .fill(accent)
+                        crate::theme::palette()
+                            .primary(RichText::new(tr("Save")).strong())
                             .min_size(vec2(86., 29.)),
                     )
                     .on_hover_text("Ctrl+S")
@@ -579,28 +573,8 @@ impl EditorApp {
         ui.add_space(4.);
         ui.horizontal(|ui| {
             for (label, key, dir) in [("Undo", Key::Z, 1.), ("Redo", Key::Y, -1.)] {
-                let hit = ui
-                    .add(Button::new("").min_size(vec2(36., 29.)))
-                    .on_hover_text(tr(label));
-                let c = hit.rect.center();
-                let point = |x: f32, y: f32| c + vec2(dir * x, y);
-                let pen = Stroke::new(1.55_f32, ui.visuals().text_color());
-                ui.painter()
-                    .add(egui::epaint::CubicBezierShape::from_points_stroke(
-                        [
-                            point(-7., -2.),
-                            point(3., -3.),
-                            point(8., -1.),
-                            point(7., 6.),
-                        ],
-                        false,
-                        Color32::TRANSPARENT,
-                        pen,
-                    ));
-                ui.painter().add(Shape::line(
-                    vec![point(-2.5, -6.5), point(-7., -2.), point(-2.5, 2.5)],
-                    pen,
-                ));
+                let icon = if dir > 0. { "back" } else { "forward" };
+                let hit = crate::theme::palette().icon_button(ui, icon, tr(label), false);
                 if hit.clicked() {
                     // Read the same undo history as the editor's native shortcuts.
                     // The toolbar owns the click, so a synthetic key could be lost.
@@ -856,6 +830,7 @@ impl EditorApp {
             tr("Save File As")
         };
         Window::new(title)
+            .frame(dialog_frame())
             .collapsible(false)
             .resizable(true)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -988,6 +963,7 @@ impl EditorApp {
         }
         let mut choice = None;
         Window::new(tr("Unsaved Changes"))
+            .frame(dialog_frame())
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1036,6 +1012,7 @@ impl EditorApp {
         let disk_changed = pending.disk_changed;
         let mut choice = None;
         Window::new(tr("Confirm Replacement"))
+            .frame(dialog_frame())
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1079,6 +1056,7 @@ impl EditorApp {
         }
         let mut choice = None;
         Window::new(tr("Unsaved Changes"))
+            .frame(dialog_frame())
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1150,13 +1128,7 @@ impl eframe::App for EditorApp {
         }
 
         CentralPanel::default()
-            .frame(
-                Frame::NONE
-                    .fill(Color32::from_rgb(245, 248, 252))
-                    .stroke(Stroke::new(1_f32, Color32::WHITE))
-                    .corner_radius(23)
-                    .inner_margin(13),
-            )
+            .frame(crate::theme::palette().window().inner_margin(13))
             .show(ctx, |ui| {
                 if self.has_dialog() {
                     ui.disable();
@@ -1172,13 +1144,7 @@ impl eframe::App for EditorApp {
                 let h = (ui.available_height() - 34.).max(90.);
                 let (body, _) =
                     ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
-                ui.painter().rect(
-                    body,
-                    13,
-                    Color32::WHITE,
-                    Stroke::new(1_f32, Color32::from_black_alpha(22)),
-                    StrokeKind::Inside,
-                );
+                ui.painter().add(card().paint(body.shrink(15.)));
                 ui.scope_builder(UiBuilder::new().max_rect(body.shrink(5.)), |ui| {
                     self.document(ui, jump)
                 });
@@ -1224,32 +1190,34 @@ impl eframe::App for EditorApp {
             });
         if let Some(line) = &mut self.line_input {
             let mut target = None;
-            let modal = Modal::new(Id::new("go-to-line")).show(ctx, |ui| {
-                ui.set_width(270.);
-                ui.heading(tr("Go to line"));
-                let field = ui.add(
-                    TextEdit::singleline(line)
-                        .char_limit(8)
-                        .desired_width(f32::INFINITY),
-                );
-                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                if !enter {
-                    field.request_focus();
-                }
-                ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked() {
-                        ui.close();
+            let modal = Modal::new(Id::new("go-to-line"))
+                .frame(dialog_frame())
+                .show(ctx, |ui| {
+                    ui.set_width(270.);
+                    ui.heading(tr("Go to line"));
+                    let field = ui.add(
+                        TextEdit::singleline(line)
+                            .char_limit(8)
+                            .desired_width(f32::INFINITY),
+                    );
+                    let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    if !enter {
+                        field.request_focus();
                     }
-                    let number = line.trim().parse::<usize>().ok().filter(|&n| n > 0);
-                    if ui
-                        .add_enabled(number.is_some(), Button::new(tr("Jump to line")))
-                        .clicked()
-                        || enter
-                    {
-                        target = number;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(tr("Cancel")).clicked() {
+                            ui.close();
+                        }
+                        let number = line.trim().parse::<usize>().ok().filter(|&n| n > 0);
+                        if ui
+                            .add_enabled(number.is_some(), Button::new(tr("Jump to line")))
+                            .clicked()
+                            || enter
+                        {
+                            target = number;
+                        }
+                    });
                 });
-            });
             if let Some(number) = target {
                 let mut offset = 0;
                 for (n, part) in self.text.split_inclusive('\n').enumerate() {

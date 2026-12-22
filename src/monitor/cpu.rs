@@ -99,6 +99,7 @@ impl CpuView {
         let hit = ui.interact(card, ui.id().with("cpu-card"), Sense::hover());
         let open = ui.rect_contains_pointer(card) && ui.input(|i| i.pointer.secondary_clicked());
         Popup::context_menu(&hit)
+            .frame(vetrune_ui::frames::menu())
             .open_memory(open.then_some(SetOpenCommand::Bool(true)))
             .show(|ui| self.menu(ui));
         let button = ui
@@ -121,7 +122,9 @@ impl CpuView {
             ui.painter()
                 .circle_filled(center + vec2(x, 0.), 1.6, theme::accent());
         }
-        Popup::menu(&button).show(|ui| self.menu(ui));
+        Popup::menu(&button)
+            .frame(vetrune_ui::frames::menu())
+            .show(|ui| self.menu(ui));
         if self.save_error {
             text(
                 ui.painter(),

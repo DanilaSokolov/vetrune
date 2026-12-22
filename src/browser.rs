@@ -2,6 +2,7 @@ use crate::files::{self, Entry};
 use crate::i18n::tr;
 use eframe::egui::*;
 use std::{fs, path::PathBuf, process::Command};
+use vetrune_ui::frames::{dialog, menu as menu_frame, pill};
 
 fn saved_view(home: &PathBuf) -> usize {
     let current = fs::read_to_string(crate::preferences::path("files-view"));
@@ -32,8 +33,7 @@ pub fn run() -> eframe::Result {
         "vetrune-files",
         opts,
         Box::new(|cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
             let mut b = Browser {
                 home: home.clone(),
@@ -226,63 +226,19 @@ fn size(n: u64) -> String {
     }
 }
 fn icon(ui: &mut Ui, key: &str, tip: &str, on: bool) -> Response {
-    let (r, h) = ui.allocate_exact_size(vec2(31., 30.), Sense::click());
-    if on || h.hovered() {
-        ui.painter()
-            .rect_filled(r, 15, Color32::from_black_alpha(if on { 20 } else { 10 }));
-    }
-    draw(
-        ui.painter(),
-        r.center(),
-        17.,
-        key,
-        if on { crate::theme::accent() } else { INK },
-    );
-    h.on_hover_text(tr(tip))
+    crate::theme::palette().icon_button(ui, key, tr(tip), on)
 }
 fn icon_at(ui: &mut Ui, center: Pos2, key: &str, tip: &str, on: bool) -> Response {
-    let r = Rect::from_center_size(center, Vec2::splat(31.));
-    let h = ui.interact(r, Id::new(("files-icon", key)), Sense::click());
-    if on || h.hovered() {
-        ui.painter()
-            .rect_filled(r, 15, Color32::from_black_alpha(if on { 20 } else { 10 }));
-    }
-    draw(
-        ui.painter(),
-        r.center(),
-        17.,
+    crate::theme::palette().icon_button_at(
+        ui,
+        Id::new(("files-icon", key)),
+        center,
         key,
-        if on { crate::theme::accent() } else { INK },
-    );
-    h.on_hover_text(tr(tip))
-}
-fn menu_frame() -> Frame {
-    Frame::NONE
-        .fill(Color32::from_rgba_unmultiplied(249, 250, 254, 249))
-        .stroke(Stroke::new(1_f32, Color32::from_black_alpha(19)))
-        .corner_radius(13)
-        .inner_margin(6)
-        .shadow(Shadow {
-            offset: [0, 5],
-            blur: 18,
-            spread: 0,
-            color: Color32::from_black_alpha(46),
-        })
+        tr(tip),
+        on,
+    )
 }
 
-fn pill() -> Frame {
-    Frame::NONE
-        .fill(Color32::from_white_alpha(226))
-        .stroke(Stroke::new(1_f32, Color32::from_white_alpha(210)))
-        .shadow(Shadow {
-            offset: [0, 2],
-            blur: 10,
-            spread: 0,
-            color: Color32::from_black_alpha(24),
-        })
-        .corner_radius(19)
-        .inner_margin(Margin::symmetric(4, 2))
-}
 impl Browser {
     fn reload(&mut self) {
         let q = self.query.clone();
@@ -804,7 +760,7 @@ impl eframe::App for Browser {
             if self.side {
                 let sr = Rect::from_min_size(bounds.min, vec2(sw, bounds.height()));
                 let p = ui.painter().clone();
-                crate::material::sheet(ui, sr, Color32::WHITE, crate::theme::classic());
+                crate::theme::palette().sheet(ui, sr, Color32::WHITE, crate::theme::classic());
                 if icon_at(
                     ui,
                     pos2(sr.right() - 20., sr.top() + 24.),
@@ -902,7 +858,7 @@ impl eframe::App for Browser {
                     y += 33.;
                 }
             }
-            crate::material::lights(ui, bounds.min + vec2(20., 24.));
+            crate::accessibility::window_controls(ui, bounds.min + vec2(20., 24.));
             let bar = Rect::from_min_size(
                 pos2(
                     if self.side {
@@ -949,9 +905,7 @@ impl eframe::App for Browser {
                         INK,
                     );
                     let drag = drag.on_hover_text(&title);
-                    if drag.drag_started() {
-                        ctx.send_viewport_cmd(ViewportCommand::StartDrag)
-                    }
+                    vetrune_ui::window::title_bar(&drag);
                     pill().show(ui, |ui| {
                         for i in 0..4 {
                             if icon(ui, views[i], titles[i], self.view == i).clicked() {
@@ -1255,6 +1209,7 @@ impl eframe::App for Browser {
         }
         if self.prefs {
             Window::new(tr("Files Settings"))
+                .frame(dialog())
                 .open(&mut self.prefs)
                 .resizable(false)
                 .show(ctx, |ui| {
@@ -1278,36 +1233,38 @@ impl eframe::App for Browser {
                 });
         }
         if let Some(paths) = self.confirm.clone() {
-            Modal::new(Id::new("empty-trash")).show(ctx, |ui| {
-                ui.heading(tr("Empty Trash?"));
-                ui.label(format!(
-                    "{} {}? {}",
-                    tr("Permanently delete"),
-                    crate::i18n::item_count(paths.len()),
-                    tr("This cannot be undone.")
-                ));
-                ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked()
-                        || ctx.input(|i| i.key_pressed(Key::Escape))
-                    {
-                        self.confirm = None;
-                    }
-                    if ui
-                        .button(RichText::new(tr("Empty Trash")).color(Color32::DARK_RED))
-                        .clicked()
-                    {
-                        self.confirm = None;
-                        let result = fileops::empty(&paths);
-                        self.reload();
-                        if let Err(e) = result {
-                            self.error = e.to_string();
+            Modal::new(Id::new("empty-trash"))
+                .frame(dialog())
+                .show(ctx, |ui| {
+                    ui.heading(tr("Empty Trash?"));
+                    ui.label(format!(
+                        "{} {}? {}",
+                        tr("Permanently delete"),
+                        crate::i18n::item_count(paths.len()),
+                        tr("This cannot be undone.")
+                    ));
+                    ui.horizontal(|ui| {
+                        if ui.button(tr("Cancel")).clicked()
+                            || ctx.input(|i| i.key_pressed(Key::Escape))
+                        {
+                            self.confirm = None;
                         }
-                    }
+                        if ui
+                            .button(RichText::new(tr("Empty Trash")).color(Color32::DARK_RED))
+                            .clicked()
+                        {
+                            self.confirm = None;
+                            let result = fileops::empty(&paths);
+                            self.reload();
+                            if let Err(e) = result {
+                                self.error = e.to_string();
+                            }
+                        }
+                    });
                 });
-            });
         }
         if let Some(target) = self.edit.clone() {
-            Modal::new(Id::new("edit")).show(ctx, |ui| {
+            Modal::new(Id::new("edit")).frame(dialog()).show(ctx, |ui| {
                 ui.set_width(340.);
                 ui.heading(tr(target.title()));
                 let parent = match &target {
@@ -1341,8 +1298,7 @@ impl eframe::App for Browser {
                         let save = ui
                             .add_enabled(
                                 ready,
-                                Button::new(RichText::new(tr(submit)).color(Color32::WHITE))
-                                    .fill(crate::theme::accent())
+                                crate::theme::palette().primary(tr(submit))
                                     .min_size(vec2(90., 28.)),
                             )
                             .clicked();

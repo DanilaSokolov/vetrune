@@ -1,0 +1,80 @@
+Component library	Библиотека компонентов
+gallery.controls	Элементы
+gallery.icons	Значки
+gallery.surfaces	Панели и окна
+gallery.motion	Анимации
+gallery.blue	Синий
+gallery.purple	Фиолетовый
+gallery.pink	Розовый
+gallery.orange	Оранжевый
+gallery.green	Зелёный
+gallery.ink	Чернильный
+gallery.subtitle	Интерактивные компоненты на базе egui
+gallery.browse	Все элементы
+gallery.accent	Цвет акцента
+gallery.zoom	Масштаб интерфейса
+gallery.in	Увеличить масштаб
+gallery.out	Уменьшить масштаб
+gallery.buttons	Кнопки
+gallery.try	Нажать
+gallery.dialog	Диалог
+gallery.done	Действие выполнено
+gallery.toggles	Переключатели
+gallery.alerts	Уведомления
+gallery.states	Состояния элементов
+gallery.disabled	Отключить кнопки и поле ввода
+gallery.field	Текстовое поле
+gallery.type	Введите текст
+gallery.clear	Очистить
+gallery.toolbar	Панель инструментов
+gallery.find	Поиск значков
+gallery.size	Размер
+gallery.copy	Скопировать ключ
+gallery.copied	Ключ значка скопирован
+gallery.empty	Значки не найдены
+gallery.showDialog	Открыть диалог
+gallery.showMenu	Меню цветов
+gallery.isolated	Изменения действуют только в галерее.
+gallery.window	Оформление окна
+gallery.windowHelp	Переключите тему вверху, чтобы сравнить боковые панели.
+gallery.motionActive	Включить анимации
+gallery.duration	Длительность
+gallery.play	Запустить переход
+gallery.reset	Сбросить
+gallery.resetDone	Настройки галереи сброшены
+gallery.confirm	Подтвердить
+Maximize	Развернуть
+Restore	Восстановить
+glyph.battery	Батарея
+glyph.keyboard	Клавиатура
+glyph.fingerprint	Отпечаток пальца
+glyph.wifi	Wi-Fi
+glyph.bluetooth	Bluetooth
+glyph.brightness	Яркость
+glyph.volume	Громкость
+glyph.back	Назад
+glyph.forward	Вперёд
+glyph.up	Вверх
+glyph.grid	Сетка
+glyph.list	Список
+glyph.columns	Колонки
+glyph.gallery	Галерея
+glyph.search	Поиск
+glyph.share	Поделиться
+glyph.more	Ещё
+glyph.plus	Добавить
+glyph.sidebar	Боковая панель
+glyph.eye	Просмотр
+glyph.home	Домой
+glyph.downloads	Загрузки
+glyph.documents	Документы
+glyph.pictures	Изображения
+glyph.trash	Корзина
+glyph.drive	Диск
+glyph.star	Звезда
+glyph.clock	Часы
+glyph.tag	Метка
+glyph.cloud	Облако
+glyph.copy	Копировать
+glyph.folder	Папка
+glyph.file	Файл

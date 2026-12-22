@@ -1,0 +1,11 @@
+portal.title	Выбор файла
+portal.invalid	Проверьте путь и выбранные объекты.
+portal.home	Домой
+portal.up	Вверх
+portal.go	Перейти
+portal.hidden	Скрытые
+portal.filename	Имя файла
+portal.batch	Выберите папку для этих файлов
+portal.selected	Выбрано
+portal.overwrite	Заменить существующие файлы?
+portal.replace	Заменить

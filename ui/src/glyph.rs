@@ -1,6 +1,43 @@
-use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
-/// Draw one of the small Vetrune/Finder glyphs in a square `size` box.
+/// Available icon keys in gallery order.
+pub const KEYS: &[&str] = &[
+    "battery",
+    "keyboard",
+    "fingerprint",
+    "wifi",
+    "bluetooth",
+    "brightness",
+    "volume",
+    "back",
+    "forward",
+    "up",
+    "grid",
+    "list",
+    "columns",
+    "gallery",
+    "search",
+    "share",
+    "more",
+    "plus",
+    "sidebar",
+    "eye",
+    "home",
+    "downloads",
+    "documents",
+    "pictures",
+    "trash",
+    "drive",
+    "star",
+    "clock",
+    "tag",
+    "cloud",
+    "copy",
+    "folder",
+    "file",
+];
+
+/// Draw one of the small Vetrune glyphs in a square `size` box.
 ///
 /// The artwork is deliberately kept as vector primitives so it remains crisp at
 /// both the 1x and retina scales used by the desktop shell.
@@ -91,7 +128,7 @@ pub fn draw(p: &Painter, c: Pos2, size: f32, key: &str, color: Color32) {
             p.circle_stroke(c, 4.9 * s, stroke);
             for i in 0..8 {
                 let t = i as f32 * std::f32::consts::FRAC_PI_4;
-                let v = eframe::egui::vec2(t.cos(), t.sin()) * s;
+                let v = egui::vec2(t.cos(), t.sin()) * s;
                 p.line_segment([c + v * 7.5, c + v * 10.], stroke);
             }
         }

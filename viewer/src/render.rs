@@ -364,7 +364,6 @@ impl Renderer {
             return false;
         }
         self.set_eco_glass(frame.eco_glass);
-        self.ensure_scene(device, fw, fh);
         // Drop all outgoing windows immediately, including ongoing close animations.
         if frame
             .layers
@@ -650,6 +649,14 @@ impl Renderer {
                 [0., 1., 0., 0.],
             ));
         }
+        // A full-size copy is only needed by an actual refractive pass.
+        // Deciding after animation/visibility culling also covers closing windows.
+        self.ensure_scene(
+            device,
+            fw,
+            fh,
+            ops.iter().any(|op| matches!(op, Op::Glass(_))),
+        );
         // Reuse the vertex allocation between frames.  Dock magnification
         // changes only the contents, while creating a Metal buffer for every
         // pointer event forces an avoidable CPU/GPU synchronization point.
@@ -781,8 +788,11 @@ impl Renderer {
         queue.submit([encoder.finish()]);
         animating
     }
-    fn ensure_scene(&mut self, device: &wgpu::Device, width: u32, height: u32) {
-        if self.scene_size == [width, height] && (self.eco_glass || self.scratch.is_some()) {
+    fn ensure_scene(&mut self, device: &wgpu::Device, width: u32, height: u32, glass: bool) {
+        if !glass {
+            self.scratch = None;
+        }
+        if self.scene_size == [width, height] && (!glass || self.scratch.is_some()) {
             return;
         }
         // The scene and its backdrop cache no longer contain the old output
@@ -813,7 +823,7 @@ impl Renderer {
             self.scene_texture = Some(texture);
             self.scene_size = [width, height];
         }
-        if !self.eco_glass {
+        if glass {
             let scratch = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("glass backdrop"),
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
@@ -918,23 +928,35 @@ impl Renderer {
                 );
             }
             if let Some(cached) = self.textures.get_mut(&layer.id) {
-                if cached.revision != layer.revision {
+                if recreate || cached.revision != layer.revision {
+                    // The viewer may coalesce several frames. Only apply a patch if the
+                    // GPU still holds the exact base that the receiver decoded against.
+                    let [x, y, w, h] = match layer.damage {
+                        Some((base, rect)) if !recreate && base == cached.revision => rect,
+                        _ => [0, 0, layer.width, layer.height],
+                    };
+                    if w == 0 || h == 0 {
+                        cached.revision = layer.revision;
+                        continue;
+                    }
+                    let start = (y as usize * layer.width as usize + x as usize) * 4;
+                    let len = ((h as usize - 1) * layer.width as usize + w as usize) * 4;
                     queue.write_texture(
                         wgpu::TexelCopyTextureInfo {
                             texture: cached.texture.as_ref().unwrap(),
                             mip_level: 0,
-                            origin: wgpu::Origin3d::ZERO,
+                            origin: wgpu::Origin3d { x, y, z: 0 },
                             aspect: wgpu::TextureAspect::All,
                         },
-                        layer.pixels.as_slice(),
+                        &layer.pixels[start..start + len],
                         wgpu::TexelCopyBufferLayout {
                             offset: 0,
                             bytes_per_row: Some(4 * layer.width),
-                            rows_per_image: Some(layer.height),
+                            rows_per_image: Some(h),
                         },
                         wgpu::Extent3d {
-                            width: layer.width,
-                            height: layer.height,
+                            width: w,
+                            height: h,
                             depth_or_array_layers: 1,
                         },
                     );

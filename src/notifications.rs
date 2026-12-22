@@ -162,7 +162,7 @@ impl Center {
                         if ui
                             .add_enabled(
                                 !self.history.is_empty(),
-                                Button::new(tr("Clear all")).corner_radius(10),
+                                crate::theme::palette().secondary(tr("Clear all")),
                             )
                             .clicked()
                         {
@@ -173,7 +173,7 @@ impl Center {
                     });
                 });
                 ui.add_space(5.);
-                if ui.checkbox(&mut self.quiet, tr("Do Not Disturb")).changed() {
+                if crate::theme::palette().toggle(ui, 1., tr("Do Not Disturb"), &mut self.quiet).changed() {
                     self.save_error =
                         crate::preferences::write("quiet", if self.quiet { b"1" } else { b"0" })
                             .is_err();
@@ -242,19 +242,7 @@ impl Center {
     }
 }
 
-// Tint just the background. Applying opacity to the whole Ui would fade text and icons.
-fn glass(frame: Frame, opacity: u8) -> Frame {
-    let alpha = (u16::from(opacity) * 255 / 100) as u8;
-    frame
-        .fill(Color32::from_rgba_unmultiplied(249, 251, 255, alpha))
-        .stroke(Stroke::new(1_f32, Color32::from_white_alpha(alpha)))
-        .shadow(Shadow {
-            offset: [0, 6],
-            blur: 22,
-            spread: 1,
-            color: Color32::from_black_alpha(alpha / 6),
-        })
-}
+use vetrune_ui::frames::glass;
 
 // Sample only when the wallpaper changes. Keep a small luminance map rather
 // than retaining a second full-resolution image or reading back the GPU.
@@ -295,6 +283,7 @@ fn prepare_notification(ui: &mut Ui, opacity: u8) {
     } else {
         Visuals::light()
     };
+    crate::theme::palette().style_visuals(visuals);
     visuals.override_text_color = Some(if dark { Color32::WHITE } else { rgb(0x161f30) });
     visuals.widgets.inactive.weak_bg_fill = if dark {
         Color32::from_black_alpha(65)

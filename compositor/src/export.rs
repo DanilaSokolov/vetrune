@@ -204,6 +204,7 @@ impl Exporter {
                 },
                 hidden: !visible,
                 pixels: entry.pixels.clone(),
+                damage: None,
             });
         }
         self.cache.retain(|id, _| seen.contains(id));

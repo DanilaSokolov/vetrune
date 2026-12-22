@@ -4,9 +4,10 @@ use crate::{
     theme::{self, rgb},
 };
 use eframe::egui::{
-    Align, Align2, Button, Color32, Context, FontId, Frame, Grid, Id, Label, Layout, Modal, Rect,
-    RichText, ScrollArea, Sense, Slider, Stroke, Ui, vec2,
+    Align, Align2, Color32, Context, FontId, Grid, Id, Label, Layout, Modal, Rect, RichText,
+    ScrollArea, Sense, Slider, Ui, vec2,
 };
+use vetrune_ui::frames::{card, dialog};
 
 #[derive(Default)]
 pub(super) struct Settings {
@@ -101,13 +102,8 @@ impl Settings {
         let mut save = false;
         let mut cancel = false;
         let mut edit_file = false;
-        let frame = Frame::popup(&ctx.style())
-            .fill(rgb(0xf7f8fb))
-            .stroke(Stroke::new(1_f32, Color32::from_white_alpha(210)))
-            .inner_margin(16)
-            .corner_radius(18);
         let modal = Modal::new(Id::new("terminal-settings"))
-            .frame(frame)
+            .frame(dialog())
             .show(ctx, |ui| {
                 ui.set_width((ctx.screen_rect().width() - 64.).clamp(300., 454.));
                 ui.spacing_mut().button_padding = vec2(9., 5.);
@@ -152,8 +148,8 @@ impl Settings {
                         *draft = Config::default();
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let button = Button::new(RichText::new(tr("Save")).color(Color32::WHITE))
-                            .fill(theme::accent())
+                        let button = crate::theme::palette()
+                            .primary(tr("Save"))
                             .min_size(vec2(94., 28.));
                         save = ui
                             .add_enabled(!self.conflict && self.read_error.is_none(), button)
@@ -210,23 +206,25 @@ fn session_options(ui: &mut Ui, draft: &mut Config) {
 
 fn appearance(ui: &mut Ui, draft: &mut Config) {
     let (bg, fg) = colors(draft);
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.), Sense::hover());
-    let painter = ui.painter_at(r);
-    painter.rect_filled(r, 10, bg);
-    let font = FontId::monospace(draft.font_size.into());
-    let sample = painter.text(
-        r.left_center() + vec2(draft.padding as f32 + 2., 0.),
-        Align2::LEFT_CENTER,
-        "vetrune ~ $ ls ",
-        font.clone(),
-        fg,
-    );
-    super::paint_cursor(
-        &painter,
-        Rect::from_min_size(sample.right_top(), vec2(font.size * 0.6, sample.height())),
-        draft.cursor,
-        fg,
-    );
+    card().inner_margin(8).show(ui, |ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.), Sense::hover());
+        let painter = ui.painter_at(r);
+        painter.rect_filled(r, 10, bg);
+        let font = FontId::monospace(draft.font_size.into());
+        let sample = painter.text(
+            r.left_center() + vec2(draft.padding as f32 + 2., 0.),
+            Align2::LEFT_CENTER,
+            "vetrune ~ $ ls ",
+            font.clone(),
+            fg,
+        );
+        super::paint_cursor(
+            &painter,
+            Rect::from_min_size(sample.right_top(), vec2(font.size * 0.6, sample.height())),
+            draft.cursor,
+            fg,
+        );
+    });
     ui.add_space(5.);
     Grid::new("terminal-look")
         .spacing([14., 6.])

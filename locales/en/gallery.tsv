@@ -1,0 +1,80 @@
+Component library	Component library
+gallery.controls	Controls
+gallery.icons	Icons
+gallery.surfaces	Surfaces
+gallery.motion	Motion
+gallery.blue	Blue
+gallery.purple	Purple
+gallery.pink	Pink
+gallery.orange	Orange
+gallery.green	Green
+gallery.ink	Ink
+gallery.subtitle	Interactive components for egui
+gallery.browse	Explore controls
+gallery.accent	Accent color
+gallery.zoom	Interface scale
+gallery.in	Zoom in
+gallery.out	Zoom out
+gallery.buttons	Buttons
+gallery.try	Try it
+gallery.dialog	Dialog
+gallery.done	Action completed
+gallery.toggles	Switches
+gallery.alerts	Notifications
+gallery.states	Control states
+gallery.disabled	Disable buttons and input
+gallery.field	Text field
+gallery.type	Enter text
+gallery.clear	Clear
+gallery.toolbar	Toolbar
+gallery.find	Search icons
+gallery.size	Size
+gallery.copy	Copy key
+gallery.copied	Icon key copied
+gallery.empty	No matching icons
+gallery.showDialog	Open dialog
+gallery.showMenu	Accent menu
+gallery.isolated	These changes only affect the gallery.
+gallery.window	Window surface
+gallery.windowHelp	Switch between Vetrune and Classic to compare sidebars.
+gallery.motionActive	Enable animations
+gallery.duration	Duration
+gallery.play	Play transition
+gallery.reset	Reset
+gallery.resetDone	Gallery defaults restored
+gallery.confirm	Confirm
+Maximize	Maximize
+Restore	Restore
+glyph.battery	Battery
+glyph.keyboard	Keyboard
+glyph.fingerprint	Fingerprint
+glyph.wifi	Wifi
+glyph.bluetooth	Bluetooth
+glyph.brightness	Brightness
+glyph.volume	Volume
+glyph.back	Back
+glyph.forward	Forward
+glyph.up	Up
+glyph.grid	Grid
+glyph.list	List
+glyph.columns	Columns
+glyph.gallery	Gallery
+glyph.search	Search
+glyph.share	Share
+glyph.more	More
+glyph.plus	Plus
+glyph.sidebar	Sidebar
+glyph.eye	Eye
+glyph.home	Home
+glyph.downloads	Downloads
+glyph.documents	Documents
+glyph.pictures	Pictures
+glyph.trash	Trash
+glyph.drive	Drive
+glyph.star	Star
+glyph.clock	Clock
+glyph.tag	Tag
+glyph.cloud	Cloud
+glyph.copy	Copy
+glyph.folder	Folder
+glyph.file	File

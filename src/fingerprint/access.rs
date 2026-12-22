@@ -37,7 +37,9 @@ pub(super) struct Access {
 impl Access {
     fn refresh(&mut self) {
         let text = std::fs::read_to_string("/etc/pam.d/greetd").unwrap_or_default();
-        let managed = text.lines().any(|line| line == "# Vetrune fingerprint begin");
+        let managed = text
+            .lines()
+            .any(|line| line == "# Vetrune fingerprint begin");
         self.external = !managed
             && (text.is_empty() || text.contains("pam_fprintd.so") || !Path::new(HELPER).is_file());
         self.enabled = Some(managed);
@@ -103,7 +105,11 @@ impl Access {
             if ui
                 .add_enabled(
                     enabled || can_enable,
-                    Button::new(tr(if enabled { "fp_disable" } else { "fp_enable" })),
+                    crate::theme::palette().primary(tr(if enabled {
+                        "fp_disable"
+                    } else {
+                        "fp_enable"
+                    })),
                 )
                 .clicked()
             {
@@ -130,7 +136,7 @@ impl Access {
             if ui
                 .add_enabled(
                     enabled || can_enable,
-                    Button::new(tr(if enabled {
+                    crate::theme::palette().primary(tr(if enabled {
                         "fp_polkit_disable"
                     } else {
                         "fp_polkit_enable"
@@ -152,7 +158,8 @@ impl Access {
 pub(crate) struct Agent(std::process::Child);
 impl Agent {
     pub(crate) fn start() -> Option<Self> {
-        if std::env::var_os("VETRUNE_SOCKET").is_none() || std::env::var_os("GREETD_SOCK").is_some() {
+        if std::env::var_os("VETRUNE_SOCKET").is_none() || std::env::var_os("GREETD_SOCK").is_some()
+        {
             return None;
         }
         [

@@ -37,11 +37,15 @@ macro_rules! tables {
             include_str!(concat!("../locales/", $lang, "/setup.tsv")),
             include_str!(concat!("../locales/", $lang, "/setup_backend.tsv")),
             include_str!(concat!("../locales/", $lang, "/selection.tsv")),
+            include_str!(concat!("../locales/", $lang, "/gallery.tsv")),
+            include_str!(concat!("../locales/", $lang, "/accessibility.tsv")),
+            include_str!(concat!("../locales/", $lang, "/portal.tsv")),
+            include_str!(concat!("../locales/", $lang, "/wallpapers.tsv")),
         ]
     };
 }
-const TABLES: [&str; 22] = tables!("ru");
-const EN_TABLES: [&str; 22] = tables!("en");
+const TABLES: [&str; 26] = tables!("ru");
+const EN_TABLES: [&str; 26] = tables!("en");
 type Catalog = HashMap<&'static str, &'static str>;
 fn catalog(ru: bool) -> &'static Catalog {
     static RU: OnceLock<Catalog> = OnceLock::new();

@@ -116,12 +116,19 @@ impl XdgShellHandler for Smallvil {
                 self.place_tour(&w, fullscreen);
             } else if matches!(
                 app.as_str(),
-                "vetrune-install" | "vetrune-calendar" | "vetrune-notes" | "vetrune-mail"
+                "vetrune-install"
+                    | "vetrune-calendar"
+                    | "vetrune-notes"
+                    | "vetrune-mail"
+                    | "vetrune-ui-gallery"
+                    | "vetrune-portal"
             ) {
                 let (w0, h0) = match app.as_str() {
                     "vetrune-calendar" => (920, 640),
                     "vetrune-notes" => (900, 620),
                     "vetrune-mail" => (960, 630),
+                    "vetrune-ui-gallery" => (1000, 648),
+                    "vetrune-portal" => (780, 524),
                     _ => (952, 632),
                 };
                 let (width, height) = (area.size.w, area.size.h);

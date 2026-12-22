@@ -32,8 +32,7 @@ pub fn run() -> eframe::Result {
         "vetrune-mail",
         options,
         Box::new(|cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(Mail::load()))
         }),
     )

@@ -13,12 +13,16 @@ license=('MIT')
 options=('!lto')
 depends=(
     'coreutils'
+    'curl'
+    'ca-certificates'
     'pam'
     'fontconfig'
     'ttf-dejavu'
     'ttf-liberation'
     'cage'
     'dbus'
+    'at-spi2-core'
+    'xdg-desktop-portal'
     'libdrm'
     'libinput'
     'seatd'
@@ -49,6 +53,7 @@ depends=(
 )
 makedepends=('base-devel' 'rust')
 optdepends=(
+    'orca: screen reader for the Vetrune session'
     'polkit-gnome: graphical authentication agent'
     'fprintd: fingerprint authentication'
     'pipewire: audio server'
@@ -64,7 +69,6 @@ optdepends=(
     'vulkan-intel: Intel Vulkan driver'
     'nvidia-utils: proprietary NVIDIA Vulkan driver'
     'vulkan-nouveau: NVIDIA NVK Vulkan driver'
-    'curl: optional AUR metadata search in the App Store'
 )
 source=()
 sha256sums=()
@@ -74,12 +78,13 @@ prepare() {
     # Keep makepkg's srcdir private to this package. In particular, never copy
     # the neighboring checkout's target/, local-fonts/, or private themes.
     rm -rf -- "$_tree"
-    mkdir -p "$_tree/linux" "$_tree/arch" "$_tree/compositor" "$_tree/viewer" "$_tree/themes/Iris"
+    mkdir -p "$_tree/ui" "$_tree/linux" "$_tree/arch" "$_tree/compositor" "$_tree/viewer" "$_tree/themes/Iris"
 
     cp -a "$_checkout/LICENSE" "$_checkout/Cargo.toml" "$_checkout/Cargo.lock" "$_checkout/linux-native.sh" "$_tree/"
     cp -a "$_checkout/linux/greeter" "$_checkout/linux/session" "$_checkout/linux/fingerprint-login.rs" "$_tree/linux/"
     cp -a "$_checkout/linux/lock-auth.rs" "$_checkout/linux/pam" "$_tree/linux/"
     cp -a "$_checkout/locales" "$_tree/locales"
+    cp -a "$_checkout/ui/Cargo.toml" "$_checkout/ui/src" "$_tree/ui/"
     cp -a "$_checkout/src" "$_tree/src"
     cp -a "$_checkout/share" "$_tree/share"
     cp -a "$_checkout/shared" "$_tree/shared"
@@ -130,6 +135,7 @@ DesktopNames=Vetrune
 Icon=vetrune
 SESSION
     install -Dm644 -t "$pkgdir/usr/lib/vetrune/share/applications" share/applications/*
+    cp -a share/xdg-desktop-portal "$pkgdir/usr/share/"
     cp -a share/vetrune "$pkgdir/usr/lib/vetrune/share/"
     install -Dm755 arch/vetrune-desktop "$pkgdir/usr/bin/vetrune-desktop"
 }

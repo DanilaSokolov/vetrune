@@ -341,7 +341,15 @@ impl ProfilePanel {
                     ui.horizontal(|ui| {
                         ui.strong("Vetrune Power");
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button(tr("Open energy monitor")).clicked() {
+                            if ui
+                                .add(
+                                    crate::theme::palette()
+                                        .primary(tr("Open energy monitor"))
+                                        .corner_radius(13)
+                                        .min_size(vec2(154., 29.)),
+                                )
+                                .clicked()
+                            {
                                 super::open_monitor();
                             }
                         });

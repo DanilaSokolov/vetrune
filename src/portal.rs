@@ -1,0 +1,307 @@
+//! FileChooser backend. The session portal alone mediates access to the selected files.
+//! Each active request has a private dialog process, pipe pair and cancellation channel.
+mod chooser;
+use async_process::{Command, Stdio};
+use futures_lite::{AsyncWriteExt, future};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, sync::OnceLock};
+use zbus::{
+    Connection, fdo,
+    message::Header,
+    zvariant::{OwnedObjectPath, OwnedValue, Value},
+};
+
+const NAME: &str = "org.freedesktop.impl.portal.desktop.vetrune";
+const ROOT: &str = "/org/freedesktop/portal/desktop";
+type Dict = HashMap<String, OwnedValue>;
+type Reply = (u32, Dict);
+type Filter = (String, Vec<(u32, String)>);
+type Choice = (String, String, Vec<(String, String)>, String);
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
+enum Mode {
+    Open,
+    Save,
+    Batch,
+}
+#[derive(Serialize, Deserialize)]
+struct Options {
+    app: String,
+    title: String,
+    mode: Mode,
+    accept: String,
+    multiple: bool,
+    directory: bool,
+    folder: Vec<u8>,
+    file: Vec<u8>,
+    name: String,
+    files: Vec<Vec<u8>>,
+    filters: Vec<Filter>,
+    filter: usize,
+    choices: Vec<Choice>,
+}
+#[derive(Serialize, Deserialize)]
+struct Selection {
+    uris: Vec<String>,
+    filter: Option<Filter>,
+    choices: Vec<(String, String)>,
+}
+
+fn take<T: TryFrom<OwnedValue> + Default>(opts: &mut Dict, k: &str) -> T {
+    opts.remove(k)
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_default()
+}
+
+impl Options {
+    fn new(mode: Mode, app: String, title: String, mut opts: Dict) -> Self {
+        let mut filters: Vec<Filter> = take(&mut opts, "filters");
+        let mut filter = 0;
+        if let Some(current) = opts
+            .remove("current_filter")
+            .and_then(|f| Filter::try_from(f).ok())
+        {
+            if filters.is_empty() {
+                filters.push(current);
+            } else {
+                filter = filters.iter().position(|f| *f == current).unwrap_or(0);
+            }
+        }
+        Self {
+            app,
+            title,
+            mode,
+            filter,
+            filters,
+            accept: take(&mut opts, "accept_label"),
+            multiple: mode == Mode::Open && take(&mut opts, "multiple"),
+            directory: mode == Mode::Open && take(&mut opts, "directory"),
+            name: take(&mut opts, "current_name"),
+            folder: take(&mut opts, "current_folder"),
+            file: take(&mut opts, "current_file"),
+            files: take(&mut opts, "files"),
+            choices: take(&mut opts, "choices"),
+        }
+    }
+}
+
+pub fn start() {
+    static CONNECTION: OnceLock<zbus::blocking::Connection> = OnceLock::new();
+    std::thread::spawn(|| {
+        let result = zbus::blocking::connection::Builder::session()
+            .and_then(|b| b.name(NAME)?.serve_at(ROOT, Backend)?.build());
+        match result {
+            Ok(conn) => {
+                let _ = CONNECTION.set(conn);
+                // The compositor assigns WAYLAND_DISPLAY after dbus-run-session starts.
+                let vars: HashMap<String, String> = [
+                    "WAYLAND_DISPLAY",
+                    "XDG_CURRENT_DESKTOP",
+                    "XDG_SESSION_TYPE",
+                    "XDG_RUNTIME_DIR",
+                ]
+                .into_iter()
+                .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_owned(), v)))
+                .collect();
+                if let Some(conn) = CONNECTION.get() {
+                    let _ = conn.call_method(
+                        Some("org.freedesktop.DBus"),
+                        "/org/freedesktop/DBus",
+                        Some("org.freedesktop.DBus"),
+                        "UpdateActivationEnvironment",
+                        &(vars,),
+                    );
+                }
+            }
+            Err(e) => eprintln!("Vetrune Desktop Portal: {e}"),
+        }
+    });
+}
+
+struct Backend;
+struct Request {
+    owner: String,
+    cancel: async_channel::Sender<()>,
+}
+
+#[zbus::interface(name = "org.freedesktop.impl.portal.Request")]
+impl Request {
+    async fn close(&self, #[zbus(header)] hdr: Header<'_>) -> fdo::Result<()> {
+        if hdr.sender().map(|s| s.as_str()) != Some(self.owner.as_str()) {
+            return Err(fdo::Error::AccessDenied("Unexpected request owner".into()));
+        }
+        let _ = self.cancel.try_send(());
+        Ok(())
+    }
+}
+
+#[zbus::interface(name = "org.freedesktop.impl.portal.FileChooser")]
+impl Backend {
+    #[zbus(property, name = "version")]
+    fn version(&self) -> u32 {
+        4
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[zbus(out_args("response", "results"))]
+    async fn open_file(
+        &self,
+        handle: OwnedObjectPath,
+        app_id: String,
+        parent_window: String,
+        title: String,
+        options: Dict,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> fdo::Result<(u32, Dict)> {
+        let _ = parent_window;
+        serve(
+            conn,
+            hdr,
+            handle,
+            Options::new(Mode::Open, app_id, title, options),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[zbus(out_args("response", "results"))]
+    async fn save_file(
+        &self,
+        handle: OwnedObjectPath,
+        app_id: String,
+        parent_window: String,
+        title: String,
+        options: Dict,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> fdo::Result<(u32, Dict)> {
+        let _ = parent_window;
+        serve(
+            conn,
+            hdr,
+            handle,
+            Options::new(Mode::Save, app_id, title, options),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[zbus(out_args("response", "results"))]
+    async fn save_files(
+        &self,
+        handle: OwnedObjectPath,
+        app_id: String,
+        parent_window: String,
+        title: String,
+        options: Dict,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(header)] hdr: Header<'_>,
+    ) -> fdo::Result<(u32, Dict)> {
+        let _ = parent_window;
+        serve(
+            conn,
+            hdr,
+            handle,
+            Options::new(Mode::Batch, app_id, title, options),
+        )
+        .await
+    }
+}
+
+async fn serve(
+    conn: &Connection,
+    hdr: Header<'_>,
+    handle: OwnedObjectPath,
+    options: Options,
+) -> fdo::Result<Reply> {
+    let bus = fdo::DBusProxy::new(conn).await?;
+    let owner = bus
+        .get_name_owner("org.freedesktop.portal.Desktop".try_into().unwrap())
+        .await?;
+    if hdr.sender().map(|s| s.as_str()) != Some(owner.as_str())
+        || !handle
+            .as_str()
+            .starts_with("/org/freedesktop/portal/desktop/request/")
+    {
+        return Err(fdo::Error::AccessDenied(
+            "Expected the desktop portal".into(),
+        ));
+    }
+    let (cancel, rx) = async_channel::bounded(1);
+    let server = conn.object_server();
+    if !server
+        .at(
+            handle.clone(),
+            Request {
+                owner: owner.to_string(),
+                cancel,
+            },
+        )
+        .await?
+    {
+        return Err(fdo::Error::Failed("Duplicate request".into()));
+    }
+    let reply = future::or(
+        async {
+            let _ = rx.recv().await;
+            (1, Dict::new())
+        },
+        async {
+            match invoke(options).await {
+                Ok(Some(result)) => (0, result),
+                Ok(None) => (1, Dict::new()),
+                Err(err) => {
+                    eprintln!("Vetrune portal dialog: {err}");
+                    (2, Dict::new())
+                }
+            }
+        },
+    )
+    .await;
+    let _ = server.remove::<Request, _>(handle).await;
+    Ok(reply)
+}
+
+async fn invoke(
+    options: Options,
+) -> Result<Option<Dict>, Box<dyn std::error::Error + Send + Sync>> {
+    let mut child = Command::new(std::env::current_exe()?)
+        .arg("--portal-dialog")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let input = serde_json::to_vec(&options)?;
+    child
+        .stdin
+        .take()
+        .ok_or("missing pipe")?
+        .write_all(&input)
+        .await?;
+    let out = child.output().await?;
+    if !out.status.success() {
+        return Err("dialog failed".into());
+    }
+    if out.stdout.is_empty() {
+        return Ok(None);
+    }
+    let selected: Selection = serde_json::from_slice(&out.stdout)?;
+    let mut result = Dict::new();
+    result.insert("uris".into(), Value::from(selected.uris).try_into()?);
+    if let Some(filter) = selected.filter {
+        result.insert("current_filter".into(), Value::from(filter).try_into()?);
+    }
+    if !selected.choices.is_empty() {
+        result.insert("choices".into(), Value::from(selected.choices).try_into()?);
+    }
+    Ok(Some(result))
+}
+
+pub fn dialog() -> eframe::Result {
+    use std::io::Read;
+    let Ok(options) = serde_json::from_reader(std::io::stdin().lock().take(4 * 1024 * 1024)) else {
+        std::process::exit(2)
+    };
+    chooser::run(options)
+}

@@ -25,7 +25,7 @@ const STAGES: [&str; 7] = [
     "cleanup",
 ];
 use crate::i18n::tr;
-use crate::{i18n, material, theme};
+use crate::{i18n, theme};
 use eframe::egui::*;
 use serde_json::{Value, json};
 use std::{
@@ -104,7 +104,24 @@ struct LiveInstall {
     simulation: Option<std::time::Instant>,
 }
 
+pub fn live_available() -> bool {
+    cfg!(target_arch = "x86_64")
+        && crate::distro::is_arch()
+        && std::path::Path::new("/run/archiso/bootmnt").is_dir()
+        && std::path::Path::new(HELPER).is_file()
+}
+
 pub fn run(preview: bool) -> eframe::Result {
+    if !crate::distro::is_arch() {
+        eprintln!("The Arch Linux installer is only available on Arch Linux.");
+        std::process::exit(2);
+    }
+    if !preview && !live_available() {
+        eprintln!(
+            "Installation requires the Vetrune Arch Live ISO. Use --arch-install-preview for a read-only preview."
+        );
+        std::process::exit(2);
+    }
     open(preview, false)
 }
 
@@ -140,8 +157,7 @@ fn open(preview: bool, debian: bool) -> eframe::Result {
         "vetrune-install",
         opts,
         Box::new(move |cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             let mut app = LiveInstall {
                 debian,
                 fingerprint: false,
@@ -462,7 +478,7 @@ impl LiveInstall {
                 r,
                 14,
                 if active {
-                    theme::rgb(0xe7f0ff)
+                    theme::selection()
                 } else {
                     Color32::WHITE
                 },
@@ -543,7 +559,7 @@ impl LiveInstall {
                 r,
                 12,
                 if active {
-                    theme::rgb(0xe4efff)
+                    theme::selection()
                 } else {
                     Color32::WHITE
                 },
@@ -592,7 +608,7 @@ impl LiveInstall {
     }
 
     fn account(&mut self, ui: &mut Ui) {
-        Frame::default().fill(Color32::WHITE).inner_margin(17).corner_radius(16).show(ui,|ui| {
+        vetrune_ui::frames::card().inner_margin(17).show(ui,|ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().interact_size.y=28.;
                     Grid::new("arch-account").min_col_width(158.).spacing([12.,9.]).show(ui, |ui|{
@@ -632,10 +648,8 @@ impl LiveInstall {
         let Some(disk) = self.selected.and_then(|i| self.disks.get(i)) else {
             return;
         };
-        Frame::default()
-            .fill(Color32::WHITE)
+        vetrune_ui::frames::card()
             .inner_margin(18)
-            .corner_radius(16)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.strong(disk.label());
@@ -715,7 +729,7 @@ impl LiveInstall {
         for (i, key) in STAGES.iter().enumerate() {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
             if i == index {
-                ui.painter().rect_filled(r, 10, theme::rgb(0xe3eeff));
+                ui.painter().rect_filled(r, 10, theme::selection());
             }
             let center = r.left_center() + vec2(20., 0.);
             if i == index {
@@ -832,7 +846,7 @@ impl LiveInstall {
                 && ui
                     .add_enabled(
                         !self.busy && !(self.page == NETWORK && self.wifi.busy()),
-                        Button::new(tr("Back"))
+                        theme::palette().secondary(tr("Back"))
                             .min_size(vec2(85., 33.))
                             .corner_radius(16),
                     )
@@ -873,14 +887,12 @@ impl LiveInstall {
                 "Continue"
             };
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let button = Button::new(RichText::new(tr(label)).color(Color32::WHITE).size(15.))
-                    .fill(if self.review && !self.preview {
-                        theme::rgb(0xc03932)
-                    } else {
-                        theme::accent()
-                    })
-                    .min_size(vec2(153., 35.))
-                    .corner_radius(18);
+                let caption = RichText::new(tr(label)).size(15.);
+                let button = if self.review && !self.preview {
+                    theme::palette().destructive(caption)
+                } else {
+                    theme::palette().primary(caption)
+                }.min_size(vec2(153., 35.));
                 if ui.add_enabled(enabled, button).clicked() {
                     match self.page {
                         LANGUAGE | KERNEL | DRIVERS | DISK => self.page += 1,
@@ -939,16 +951,14 @@ impl eframe::App for LiveInstall {
         }
         CentralPanel::default()
             .frame(
-                Frame::default()
-                    .fill(theme::rgb(0xf6f8fc))
-                    .corner_radius(20)
+                theme::palette().window()
                     .inner_margin(8.),
             )
             .show(ctx, |ui| {
                 let bounds = ui.max_rect();
                 let side = Rect::from_min_size(bounds.min, vec2(219., bounds.height()));
                 let p = ui.painter();
-                p.rect_filled(side, 16, theme::rgb(0xe2ebf7));
+                p.rect_filled(side, 16, theme::palette().sidebar_fill());
                 let start = side.min;
                 let ink = theme::rgb(0x202e45);
                 let blue = theme::accent();
@@ -1039,14 +1049,9 @@ impl eframe::App for LiveInstall {
                     start + vec2(82., 0.),
                     start + vec2(bounds.width() - 274., 43.),
                 );
-                if ui
-                    .interact(drag, ui.id().with("move"), Sense::drag())
-                    .drag_started()
-                {
-                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                }
+                vetrune_ui::window::drag_area(ui, drag, ui.id().with("move"));
                 if !writing {
-                    material::lights(ui, start + vec2(20., 19.));
+                    crate::accessibility::window_controls(ui, start + vec2(20., 19.));
                 }
                 let badge =
                     Rect::from_min_size(bounds.right_top() + vec2(-157., 10.), vec2(144., 26.));
@@ -1056,7 +1061,7 @@ impl eframe::App for LiveInstall {
                     if self.preview {
                         theme::rgb(0xffefcf)
                     } else {
-                        theme::rgb(0xe1ebff)
+                        theme::selection()
                     },
                 );
                 ui.painter().text(

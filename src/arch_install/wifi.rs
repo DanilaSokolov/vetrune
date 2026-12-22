@@ -236,7 +236,7 @@ impl Wifi {
             if ui
                 .add_enabled(
                     !self.preview && !self.busy(),
-                    Button::new(crate::i18n::tr("Connect")),
+                    crate::theme::palette().primary(crate::i18n::tr("Connect")),
                 )
                 .clicked()
             {

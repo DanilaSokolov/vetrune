@@ -54,9 +54,8 @@ pub fn run(energy: bool) -> eframe::Result {
         "vetrune-monitor",
         opts,
         Box::new(move |cc| {
-            crate::install_fonts(&cc.egui_ctx);
+            crate::theme::init(&cc.egui_ctx);
             let ctx = cc.egui_ctx.clone();
-            ctx.set_visuals(Visuals::light());
             let (tx, inbox) = mpsc::sync_channel(1);
             let (sampling, requests) = mpsc::channel();
             std::thread::spawn(move || {
@@ -180,13 +179,7 @@ impl eframe::App for Monitor {
             }
         }
         CentralPanel::default()
-            .frame(
-                Frame::default()
-                    .inner_margin(18)
-                    .corner_radius(22)
-                    .fill(theme::inspect(|t| t.surface).unwrap_or(rgb(0xf1f5fb)))
-                    .stroke(Stroke::new(1_f32, Color32::from_white_alpha(200))),
-            )
+            .frame(theme::palette().window().inner_margin(18))
             .show(ctx, |ui| {
                 let r = ui.max_rect();
                 let top = r.min + vec2(0., 10.);
@@ -196,13 +189,8 @@ impl eframe::App for Monitor {
                 );
                 let drag =
                     Rect::from_min_max(top + vec2(74., -18.), pos2(tabs.left() - 5., top.y + 20.));
-                if ui
-                    .interact(drag, ui.id().with("title"), Sense::drag())
-                    .drag_started()
-                {
-                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                }
-                crate::material::lights(ui, top + vec2(6., 0.));
+                vetrune_ui::window::drag_area(ui, drag, ui.id().with("title"));
+                crate::accessibility::window_controls(ui, top + vec2(6., 0.));
                 text(
                     ui.painter(),
                     top + vec2(78., 0.),

@@ -1,6 +1,8 @@
 use eframe::egui::{self, *};
-use std::fs;
 use std::path::PathBuf;
+use std::{collections::HashMap, fs};
+
+mod wallpapers;
 
 /// Settings persisted by the Vetrune shell and its standalone Settings app.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,7 +55,7 @@ impl Config {
             "classic={}\nmagnify={}\nwallpaper={}\nclock24={}\nseconds={}\n",
             self.classic as u8,
             self.magnify as u8,
-            self.wallpaper.min(4),
+            self.wallpaper.min(crate::wallpapers::LAST),
             self.clock24 as u8,
             self.seconds as u8,
         );
@@ -100,7 +102,7 @@ fn parse_config(text: &str) -> Config {
             "magnify" => config.magnify = parse_bool(value, config.magnify),
             "wallpaper" => {
                 if let Ok(value) = value.trim().parse::<usize>() {
-                    config.wallpaper = value.min(4);
+                    config.wallpaper = value.min(crate::wallpapers::LAST);
                 }
             }
             "clock24" => config.clock24 = parse_bool(value, config.clock24),
@@ -130,6 +132,7 @@ enum Page {
     General,
     System,
     Fingerprint,
+    Accessibility,
     Keyboard,
     Power,
 }
@@ -137,6 +140,7 @@ enum Page {
 impl Page {
     fn title(self) -> &'static str {
         match self {
+            Self::Accessibility => "a11y.title",
             Self::Keyboard => "keyboard.title",
             Self::Display => "Displays",
             Self::Overview => "Overview",
@@ -153,6 +157,7 @@ impl Page {
 
     fn icon(self) -> &'static str {
         match self {
+            Self::Accessibility => "eye",
             Self::Keyboard => "keyboard",
             Self::Display => "gallery",
             Self::Overview => "eye",
@@ -169,6 +174,7 @@ impl Page {
 }
 
 struct SettingsApp {
+    reader: crate::accessibility::ReaderPanel,
     keyboard: crate::keyboard_settings::Settings,
     display: crate::display::Settings,
     watch: crate::watch::Watch,
@@ -180,6 +186,8 @@ struct SettingsApp {
     controls: crate::controls::Controls,
     power: crate::power::ProfilePanel,
     fingerprint: crate::fingerprint::FingerprintSettings,
+    wallpaper_category: usize,
+    wallpaper_thumbnails: HashMap<usize, Option<TextureHandle>>,
 }
 
 const INITIAL_SIZE: [f32; 2] = [755., 550.];
@@ -200,54 +208,28 @@ pub fn run() -> eframe::Result {
         "vetrune-settings",
         options,
         Box::new(|cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
+            let config = Config::load();
             Ok(Box::new(SettingsApp {
+                reader: Default::default(),
                 keyboard: Default::default(),
                 display: Default::default(),
                 watch: Default::default(),
                 info: Default::default(),
-                config: Config::load(),
+                wallpaper_category: wallpapers::tab_for_wallpaper(config.wallpaper),
+                config,
                 page: Page::Appearance,
                 search: String::new(),
                 themes: crate::theme::catalog(),
                 controls: Default::default(),
                 power: Default::default(),
                 fingerprint: Default::default(),
+                wallpaper_thumbnails: HashMap::new(),
             }))
         }),
     )
 }
 
-fn toggle(ui: &mut Ui, scale: f32, label: &str, value: &mut bool) {
-    let (r, h) = ui.allocate_exact_size(vec2(ui.available_width(), 35. * scale), Sense::click());
-    if h.clicked() {
-        *value = !*value;
-    }
-    let p = ui.painter();
-    p.text(
-        r.left_center(),
-        Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(14. * scale),
-        Color32::from_gray(37),
-    );
-    let c = r.right_center() - vec2(19., 0.) * scale;
-    p.rect_filled(
-        Rect::from_center_size(c, vec2(37., 22.) * scale),
-        11. * scale,
-        if *value {
-            crate::theme::accent()
-        } else {
-            Color32::from_gray(188)
-        },
-    );
-    p.circle_filled(
-        c + vec2(if *value { 7.5 } else { -7.5 }, 0.) * scale,
-        9. * scale,
-        Color32::WHITE,
-    );
-}
 impl eframe::App for SettingsApp {
     fn clear_color(&self, _: &Visuals) -> [f32; 4] {
         [0.; 4]
@@ -255,7 +237,12 @@ impl eframe::App for SettingsApp {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         if crate::i18n::changed(&mut self.watch, ctx, vec![config_path()]) {
             crate::i18n::refresh();
-            self.config = Config::load();
+            let next = Config::load();
+            if next.wallpaper != self.config.wallpaper {
+                self.wallpaper_category = wallpapers::tab_for_wallpaper(next.wallpaper);
+            }
+            self.config = next;
+            self.wallpaper_thumbnails.remove(&4);
         }
         let old = self.config.clone();
         if self.page == Page::System {
@@ -271,20 +258,16 @@ impl eframe::App for SettingsApp {
             .show(ctx, |ui| {
                 let r = ui.max_rect();
                 let side = Rect::from_min_size(r.min, vec2(217., r.height()));
-                crate::material::sheet(ui, side, Color32::from_gray(248), self.config.classic);
+                crate::theme::palette().sheet(
+                    ui,
+                    side,
+                    Color32::from_gray(248),
+                    self.config.classic,
+                );
                 ui.scope_builder(UiBuilder::new().max_rect(side.shrink(12.)), |ui| {
-                    crate::material::lights(ui, side.min + vec2(20., 24.));
+                    crate::accessibility::window_controls(ui, side.min + vec2(20., 24.));
                     ui.add_space(38.);
-                    Frame::NONE
-                        .fill(Color32::from_white_alpha(184))
-                        .stroke(Stroke::new(1_f32, Color32::from_white_alpha(190)))
-                        .shadow(Shadow {
-                            offset: [0, 2],
-                            blur: 9,
-                            spread: 0,
-                            color: Color32::from_black_alpha(18),
-                        })
-                        .corner_radius(15)
+                    vetrune_ui::frames::pill()
                         .inner_margin(Margin::symmetric(9, 5))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
@@ -318,6 +301,7 @@ impl eframe::App for SettingsApp {
                                 Page::Display,
                                 Page::Power,
                                 Page::Keyboard,
+                                Page::Accessibility,
                                 Page::Dock,
                                 Page::Wallpaper,
                                 Page::Device(crate::controls::Kind::Wifi),
@@ -348,7 +332,15 @@ impl eframe::App for SettingsApp {
                                 }
                                 let p = ui.painter();
                                 let active = page == self.page;
-                                if active || h.hovered() {
+                                h.widget_info(|| {
+                                    WidgetInfo::selected(
+                                        WidgetType::SelectableLabel,
+                                        ui.is_enabled(),
+                                        active,
+                                        crate::i18n::tr(page.title()),
+                                    )
+                                });
+                                if active || h.hovered() || h.has_focus() {
                                     p.rect_filled(
                                         r,
                                         10,
@@ -379,6 +371,7 @@ impl eframe::App for SettingsApp {
                                         Page::General => 0x858797,
                                         Page::Appearance => 0x252b3d,
                                         Page::Display => 0x5254db,
+                                        Page::Accessibility => 0x2255d8,
                                         Page::Keyboard => 0x59657a,
                                         Page::Power => 0x17975b,
                                         Page::Dock => 0x367fed,
@@ -426,30 +419,22 @@ impl eframe::App for SettingsApp {
                             FontId::proportional(20. * scale),
                             Color32::from_gray(25),
                         );
-                        if h.drag_started() {
-                            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                        }
+                        vetrune_ui::window::title_bar(&h);
                         ui.add_space(17.);
                         if self.page == Page::System {
                             self.info.show(ui, scale);
                             return;
                         }
-                        let card = Frame::NONE
-                            .fill(Color32::from_white_alpha(236))
-                            .corner_radius(15)
-                            .inner_margin(15)
-                            .stroke(Stroke::new(1_f32, Color32::from_white_alpha(230)))
-                            .shadow(Shadow {
-                                offset: [0, 3],
-                                blur: 12,
-                                spread: 0,
-                                color: Color32::from_black_alpha(20),
-                            });
+                        let card = vetrune_ui::frames::card();
                         if let Page::Device(k) = self.page {
                             card.show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 self.controls.show(ui, k, false);
                             });
+                            return;
+                        }
+                        if self.page == Page::Accessibility {
+                            self.reader.show(ui, card);
                             return;
                         }
                         if self.page == Page::Keyboard {
@@ -479,81 +464,100 @@ impl eframe::App for SettingsApp {
                             appearance(ui, cfg, &mut self.themes, card, scale);
                             return;
                         }
-                        preferences(ui, cfg, self.page, card, scale);
+                        preferences(
+                            ui,
+                            cfg,
+                            self.page,
+                            card,
+                            scale,
+                            &mut self.wallpaper_category,
+                            &mut self.wallpaper_thumbnails,
+                        );
                     },
                 );
             });
         if self.config != old {
+            if self.config.wallpaper != old.wallpaper {
+                self.wallpaper_category = wallpapers::tab_for_wallpaper(self.config.wallpaper);
+            }
             self.config.save();
         }
     }
 }
 
-fn preferences(ui: &mut Ui, cfg: &mut Config, page: Page, card: Frame, scale: f32) {
+fn preferences(
+    ui: &mut Ui,
+    cfg: &mut Config,
+    page: Page,
+    card: Frame,
+    scale: f32,
+    wallpaper_category: &mut usize,
+    wallpaper_thumbnails: &mut HashMap<usize, Option<TextureHandle>>,
+) {
+    if page == Page::Wallpaper {
+        wallpapers::show(ui, cfg, scale, wallpaper_category, wallpaper_thumbnails);
+        return;
+    }
     ScrollArea::vertical()
         .id_salt(page.title())
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            if matches!(page, Page::Overview | Page::Wallpaper) {
-                if page != Page::Wallpaper {
-                    card.show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.strong(crate::i18n::tr("Window style"));
-                        ui.add_space(10.);
-                        ui.horizontal(|ui| {
-                            for (classic, label) in [
-                                (false, crate::i18n::tr("Vetrune")),
-                                (true, crate::i18n::tr("Classic")),
-                            ] {
-                                ui.vertical(|ui| {
-                                    ui.set_width(160. * scale);
-                                    let (r, h) = ui.allocate_exact_size(
-                                        vec2(154., 88.) * scale,
-                                        Sense::click(),
-                                    );
-                                    let p = ui.painter();
-                                    p.rect_filled(r, 10, Color32::from_rgb(63, 132, 232));
-                                    p.rect_filled(
-                                        r.shrink2(vec2(20., 12.) * scale),
-                                        if classic { 4 } else { 12 },
-                                        Color32::WHITE,
-                                    );
+            if page == Page::Overview {
+                card.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.strong(crate::i18n::tr("Window style"));
+                    ui.add_space(10.);
+                    ui.horizontal(|ui| {
+                        for (classic, label) in [
+                            (false, crate::i18n::tr("Vetrune")),
+                            (true, crate::i18n::tr("Classic")),
+                        ] {
+                            ui.vertical(|ui| {
+                                ui.set_width(160. * scale);
+                                let (r, h) =
+                                    ui.allocate_exact_size(vec2(154., 88.) * scale, Sense::click());
+                                let p = ui.painter();
+                                p.rect_filled(r, 10, Color32::from_rgb(63, 132, 232));
+                                p.rect_filled(
+                                    r.shrink2(vec2(20., 12.) * scale),
+                                    if classic { 4 } else { 12 },
+                                    Color32::WHITE,
+                                );
+                                p.rect_filled(
+                                    Rect::from_min_size(
+                                        r.min + vec2(24., 16.) * scale,
+                                        vec2(34., 56.) * scale,
+                                    ),
+                                    if classic { 2 } else { 9 },
+                                    Color32::from_rgb(210, 225, 249),
+                                );
+                                for i in 0..3 {
                                     p.rect_filled(
                                         Rect::from_min_size(
-                                            r.min + vec2(24., 16.) * scale,
-                                            vec2(34., 56.) * scale,
+                                            r.min + vec2(66., 23. + i as f32 * 14.) * scale,
+                                            vec2(56., 7.) * scale,
                                         ),
-                                        if classic { 2 } else { 9 },
-                                        Color32::from_rgb(210, 225, 249),
+                                        3,
+                                        Color32::from_gray(229),
                                     );
-                                    for i in 0..3 {
-                                        p.rect_filled(
-                                            Rect::from_min_size(
-                                                r.min + vec2(66., 23. + i as f32 * 14.) * scale,
-                                                vec2(56., 7.) * scale,
-                                            ),
-                                            3,
-                                            Color32::from_gray(229),
-                                        );
-                                    }
-                                    if h.clicked() {
-                                        cfg.classic = classic
-                                    }
-                                    if cfg.classic == classic {
-                                        p.rect_stroke(
-                                            r.expand(3.),
-                                            13,
-                                            Stroke::new(2_f32, crate::theme::accent()),
-                                            StrokeKind::Outside,
-                                        );
-                                    }
-                                    ui.label(label);
-                                });
-                            }
-                        });
+                                }
+                                if h.clicked() {
+                                    cfg.classic = classic
+                                }
+                                if cfg.classic == classic {
+                                    p.rect_stroke(
+                                        r.expand(3.),
+                                        13,
+                                        Stroke::new(2_f32, crate::theme::accent()),
+                                        StrokeKind::Outside,
+                                    );
+                                }
+                                ui.label(label);
+                            });
+                        }
                     });
-                    ui.add_space(12.);
-                }
+                });
+                ui.add_space(12.);
                 card.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.strong(crate::i18n::tr("Wallpaper"));
@@ -614,10 +618,11 @@ fn preferences(ui: &mut Ui, cfg: &mut Config, page: Page, card: Frame, scale: f3
             }
             ui.add_space(12.);
             if matches!(page, Page::Dock | Page::General | Page::Overview) {
+                let palette = crate::theme::palette();
                 card.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if matches!(page, Page::Dock | Page::Overview) {
-                        toggle(
+                        palette.toggle(
                             ui,
                             scale,
                             crate::i18n::tr("Dock magnification"),
@@ -625,8 +630,13 @@ fn preferences(ui: &mut Ui, cfg: &mut Config, page: Page, card: Frame, scale: f3
                         );
                     }
                     if matches!(page, Page::General | Page::Overview) {
-                        toggle(ui, scale, crate::i18n::tr("24-hour time"), &mut cfg.clock24);
-                        toggle(
+                        palette.toggle(
+                            ui,
+                            scale,
+                            crate::i18n::tr("24-hour time"),
+                            &mut cfg.clock24,
+                        );
+                        palette.toggle(
                             ui,
                             scale,
                             crate::i18n::tr("Show seconds in menu bar"),
@@ -660,7 +670,15 @@ fn appearance(
                 ui.horizontal(|ui| {
                     ui.strong(tr("Desktop theme"));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(tr("Reload themes")).clicked() {
+                        if ui
+                            .add(
+                                theme::palette()
+                                    .primary(tr("Reload themes"))
+                                    .corner_radius(12)
+                                    .min_size(vec2(112., 28.)),
+                            )
+                            .clicked()
+                        {
                             *themes = theme::catalog();
                             cfg.theme_epoch = cfg.theme_epoch.wrapping_add(1);
                         }
@@ -778,8 +796,9 @@ fn appearance(
                 });
                 ui.add_space(7.);
                 ui.separator();
+                let palette = theme::palette();
                 let mut icons = cfg.mac_icons.unwrap_or_else(theme::mac_icons);
-                toggle(
+                palette.toggle(
                     ui,
                     scale,
                     tr("Use Mac folder icons when available"),
@@ -792,12 +811,12 @@ fn appearance(
                     .local_fonts
                     .unwrap_or_else(|| theme::inspect(|t| t.local_fonts));
                 let mut local = current;
-                toggle(ui, scale, tr("Use theme and local fonts"), &mut local);
+                palette.toggle(ui, scale, tr("Use theme and local fonts"), &mut local);
                 if current != local {
                     cfg.local_fonts = Some(local);
                 }
-                toggle(ui, scale, tr("Classic appearance"), &mut cfg.classic);
-                toggle(ui, scale, tr("Dock magnification"), &mut cfg.magnify);
+                palette.toggle(ui, scale, tr("Classic appearance"), &mut cfg.classic);
+                palette.toggle(ui, scale, tr("Dock magnification"), &mut cfg.magnify);
             });
             ui.add_space(8.);
             ui.small(tr("Select the theme again to restore its defaults."));

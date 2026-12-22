@@ -28,7 +28,7 @@ esac
 # Keep all generated files inside the container until validation succeeds.
 mkdir -p /build/{arch,packages}
 cd /build
-cp -a /source/{Cargo.toml,Cargo.lock,LICENSE,src,shared,share,locales,linux,linux-native.sh,themes} .
+cp -a /source/{Cargo.toml,Cargo.lock,LICENSE,src,ui,shared,share,locales,linux,linux-native.sh,themes} .
 for crate in compositor viewer; do
     mkdir "$crate"
     cp -a "/source/$crate"/{Cargo.toml,Cargo.lock,src} "$crate/"

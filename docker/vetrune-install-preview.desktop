@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Arch Linux Installer Preview
-Name[ru]=Установщик Arch Linux · Просмотр
-TryExec=/usr/local/bin/desktop
-Exec=/usr/local/bin/desktop --arch-install-preview
-Icon=system-software-install
-Categories=System;
-Terminal=false

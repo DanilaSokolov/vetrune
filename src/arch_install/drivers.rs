@@ -108,10 +108,7 @@ impl Drivers {
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui) {
-        Frame::new()
-            .fill(Color32::WHITE)
-            .stroke(Stroke::new(1_f32, Color32::from_black_alpha(20)))
-            .corner_radius(16.)
+        vetrune_ui::frames::card()
             .inner_margin(Margin::symmetric(16, 13))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -172,10 +169,7 @@ impl Drivers {
     }
 
     fn hardware_card(&self, ui: &mut Ui) {
-        Frame::new()
-            .fill(theme::rgb(0xf5f8fd))
-            .stroke(Stroke::new(1_f32, theme::rgb(0xdce6f4)))
-            .corner_radius(12.)
+        vetrune_ui::frames::card().fill(theme::palette().background())
             .inner_margin(Margin::symmetric(12, 9))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -212,10 +206,7 @@ impl Drivers {
 
     fn automatic_card(&self, ui: &mut Ui) {
         let selected = self.selected();
-        Frame::new()
-            .fill(Color32::from_white_alpha(220))
-            .stroke(Stroke::new(1_f32, Color32::from_black_alpha(16)))
-            .corner_radius(12.)
+        vetrune_ui::frames::card()
             .inner_margin(Margin::symmetric(12, 9))
             .show(ui, |ui| {
                 ui.strong(tr("Automatic"));
@@ -259,10 +250,7 @@ impl Drivers {
     }
 
     fn manual_card(&mut self, ui: &mut Ui) {
-        Frame::new()
-            .fill(Color32::from_white_alpha(220))
-            .stroke(Stroke::new(1_f32, Color32::from_black_alpha(16)))
-            .corner_radius(12.)
+        vetrune_ui::frames::card()
             .inner_margin(Margin::symmetric(12, 9))
             .show(ui, |ui| {
                 ui.strong(tr("Choose Mesa Vulkan ICDs to install:"));

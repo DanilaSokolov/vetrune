@@ -84,8 +84,7 @@ pub fn run(first_login: bool) -> eframe::Result {
         "vetrune-tour",
         opts,
         Box::new(move |cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(Tour {
                 keyboard: Default::default(),
                 page: if first_login { initial.unwrap_or(0) } else { 0 },
@@ -176,8 +175,7 @@ impl eframe::App for Tour {
         let full = self.first_login;
         CentralPanel::default()
             .frame(
-                Frame::default()
-                    .fill(theme::rgb(0xf6f8fc))
+                theme::palette().window()
                     .corner_radius(if full { 0 } else { 22 })
                     .inner_margin(if full { 0 } else { 18 }),
             )
@@ -202,13 +200,8 @@ impl eframe::App for Tour {
                         top + vec2(78., -10.),
                         area.right_top() + vec2(-115., 26.),
                     );
-                    if ui
-                        .interact(title, ui.id().with("title"), Sense::drag())
-                        .drag_started()
-                    {
-                        ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                    }
-                    crate::material::lights(ui, top + vec2(8., 7.));
+                    vetrune_ui::window::drag_area(ui, title, ui.id().with("title"));
+                    crate::accessibility::window_controls(ui, top + vec2(8., 7.));
                 }
                 let header = if full { 17. } else { 14. } * scale;
                 ui.painter().text(
@@ -311,7 +304,7 @@ impl eframe::App for Tour {
                                 pos2(area.left() + 6., y - button_height / 2.),
                                 vec2(106. * scale, button_height),
                             ),
-                            Button::new(RichText::new(tr("Back")).size(button_size))
+                            theme::palette().secondary(RichText::new(tr("Back")).size(button_size))
                                 .corner_radius(button_height / 2.),
                         )
                         .clicked()
@@ -323,12 +316,7 @@ impl eframe::App for Tour {
                     4 => "Get started",
                     _ => "Next",
                 };
-                let primary = Button::new(
-                    RichText::new(tr(key))
-                        .size(button_size)
-                        .color(Color32::WHITE),
-                )
-                .fill(theme::accent())
+                let primary = theme::palette().primary(RichText::new(tr(key)).size(button_size))
                 .corner_radius(button_height / 2.);
                 if ui
                     .put(

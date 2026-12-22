@@ -36,6 +36,20 @@ Open [the local desktop](http://127.0.0.1:6081/vnc.html?autoconnect=1&resize=sca
 
 To stop the preview, run `docker compose -f compose.wayland.yaml down`. The named volume keeps the demo user's home directory. Packages installed inside the container disappear when it is recreated.
 
+### Vetrune UI Gallery
+
+Open **Applications → Development → Vetrune UI Gallery**, or run `cargo run --locked -- --ui-gallery` from the checkout. Explore controls, 33 icons, dialogs and animations. Changes to the preview palette, style and zoom stay inside the gallery.
+
+[![Vetrune UI Gallery overview](docs/screenshots/ui-gallery.png)](docs/platform.md)
+
+To start a separate Docker session with the gallery already open, run
+
+```sh
+VETRUNE_GALLERY=1 VETRUNE_PORT=6088 VETRUNE_LANGUAGE=en docker compose -p vetrune-gallery -f compose.wayland.yaml up -d --build
+```
+
+Open [the local gallery](http://127.0.0.1:6088/vnc.html?autoconnect=1&resize=scale). To stop that session, run `docker compose -p vetrune-gallery -f compose.wayland.yaml down`.
+
 ### In a native GPU window
 
 With Docker, a current stable Rust toolchain and the host build tools installed, run the following from Linux or macOS.
@@ -66,6 +80,14 @@ Install the build and runtime dependencies listed in the [graphics guide](GPU.md
 
 The screenshots show the English interface in the Docker preview. Click any image to see it at full resolution.
 
+### Desktop wallpapers
+
+Open **System Settings → Wallpapers** to choose from 35 images in seven collections. The desktop remembers your selection between sessions. The Vetrune tab keeps the original gradients and any wallpaper bundled with your active theme.
+
+[![All 35 Vetrune wallpapers](docs/screenshots/wallpapers.jpg)](share/vetrune/wallpapers/)
+
+The current images are 1672 × 941 pixels. The [wallpaper roadmap](#todo) covers higher resolutions.
+
 ## Arch Linux installation walkthrough
 
 These ten captures follow the [Arch Live installer](arch/live/README.md) in **read-only preview mode**. The example uses a simulated 64 GiB disk, automatic partitioning and ext4. The hardware, network, installation progress and result are simulated. No disk was modified.
@@ -82,7 +104,7 @@ These ten captures follow the [Arch Live installer](arch/live/README.md) in **re
 | **9. Follow the simulated installation** | **10. Check the preview result** |
 | [![Follow the simulated installation](docs/screenshots/arch-09-progress.png)](docs/screenshots/arch-09-progress.png) | [![Check the preview result](docs/screenshots/arch-10-result.png)](docs/screenshots/arch-10-result.png) |
 
-To explore the same screens from a Linux desktop, run `cargo run --release --locked -- --arch-install-preview` in the checkout. For the actual installation, see [bootable media](#install-an-entire-operating-system).
+The installer appears in Applications and starts automatically on the Vetrune Arch Live ISO. On an installed Arch Linux system, run `cargo run --release --locked -- --arch-install-preview` in the checkout for a read-only preview. Other distributions use their own installers. For the actual installation, see [bootable media](#install-an-entire-operating-system).
 
 ## What to explore
 
@@ -91,7 +113,7 @@ To explore the same screens from a Linux desktop, run `cargo run --release --loc
 - **Terminal** — Drag any edge or corner to resize the terminal. Use `Ctrl+,` to adjust fonts, colors, the cursor, scrollback and shell. Appearance changes apply to open windows. Start a new window to pick up a different shell or scrollback capacity.
 - **System Monitor and Power** — Inspect processes and resource use, switch between aggregate and per-core CPU charts, and choose automatic, power-saving, balanced or performance profiles.
 - **System Settings** — Change themes, wallpaper and display modes. In a nested Wayland session, applying a resolution resizes the desktop immediately while the host display keeps its physical mode. In a direct session, configure individual outputs, positions and refresh rates.
-- **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT or Arch pacman metadata. Arch users can opt into AUR search.
+- **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT or Arch pacman metadata. Arch users can opt into AUR search. The [Popular page](docs/platform.md#popular-applications) ranks available applications using public distribution statistics and caches results for 24 hours.
 - **Language and input** — Choose English or Russian in Settings. In **Settings → Keyboard**, select the US or Russian layout, change the Caps Lock action, adjust key repeat or turn it off, and reassign or disable system shortcuts. Choose **Apply** to save your profile in `~/.config/vetrune/keyboard.json` and update the Vetrune Wayland session. The Help menu lists active shortcuts. The defaults include `Ctrl+Space` for layout switching and `Super+,` for Settings.
 
 User settings live under `$XDG_CONFIG_HOME/vetrune`, normally `~/.config/vetrune`. Terminal settings are stored in `terminal.json`. For a custom theme, copy [Iris](themes/Iris/theme.json) into a new theme directory and follow the [theme guide](THEMES.md).
@@ -234,11 +256,17 @@ Boot the resulting ISO in UEFI mode with Secure Boot disabled. The [Arch install
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 
+### Building Vetrune applications
+
+Use the [Vetrune SDK](sdk/) to generate an independent Rust project. The [platform guide](docs/platform.md) covers Vetrune UI, AccessKit and Orca, the XDG FileChooser backend, and the Metal and Vulkan rendering paths. Linux users can check AT-SPI or start an installed copy of Orca in **Settings → Accessibility**.
+
 ### Project structure
 
 | Path | Purpose |
 | --- | --- |
 | [src](src/) | Desktop shell, applications and Rust utilities |
+| [SDK](sdk/) | Rust project generator and application template |
+| [Vetrune UI](ui/) | Reusable egui widgets, vector icons, palettes and window controls |
 | [compositor](compositor/) | Smithay compositor, input handling and DRM/KMS backend |
 | [viewer](viewer/) | Native wgpu viewer and rendering code shared with direct mode |
 | [shared](shared/) | Display geometry, layer transport and preference storage |
@@ -254,6 +282,10 @@ cargo check --locked --manifest-path viewer/Cargo.toml
 ```
 
 When reporting a graphics issue, include the launch mode, distribution, GPU, driver and display resolution. Remove identifying details from logs. The [Russian manual](README.ru.md) covers application settings, keyboard shortcuts, fingerprint authentication and known limitations in more detail.
+
+## TODO
+
+- [ ] Prepare all 35 wallpapers for Full HD, 2K, 2K+, 4K and 5K. Select the appropriate asset for each display and verify cropping and sharpness at each resolution.
 
 ## License
 

@@ -58,6 +58,8 @@ pub struct Layer {
     pub tooltip_rows: u16,
     pub hidden: bool,
     pub pixels: Arc<Vec<u8>>,
+    /// Decoder-local hint (base revision and x, y, width, height). Never serialized.
+    pub damage: Option<(u64, [u32; 4])>,
 }
 fn require(ok: bool) -> io::Result<()> {
     if ok {
@@ -278,6 +280,7 @@ impl Frame {
             } else {
                 let base = previous(old, &l).ok_or(io::ErrorKind::InvalidData)?;
                 l.pixels = base.pixels.clone();
+                l.damage = Some((base.revision, [x, y, w, h]));
                 if h > 0 {
                     require(base.revision != l.revision)?;
                     let pixels = Arc::make_mut(&mut l.pixels);

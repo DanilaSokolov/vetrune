@@ -190,7 +190,7 @@ impl Panel {
                 }
                 if k == Kind::Volume {
                     let mut muted = level.muted;
-                    if ui.checkbox(&mut muted, tr("Mute")).changed() {
+                    if theme::palette().toggle(ui, 1., tr("Mute"), &mut muted).changed() {
                         request = Some(Request::Level(levels::Action::Mute(muted)));
                     }
                 }
@@ -224,7 +224,7 @@ impl Panel {
                     let mut cancel = false;
                     ui.horizontal_wrapped(|ui| {
                         let submit = ui
-                            .add_enabled(!secret.is_empty(), Button::new(tr("Join network")))
+                            .add_enabled(!secret.is_empty(), theme::palette().primary(tr("Join network")))
                             .clicked()
                             || (!secret.is_empty()
                                 && field.lost_focus()

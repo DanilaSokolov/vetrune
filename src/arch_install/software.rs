@@ -2,12 +2,12 @@
 //! helper resolves the requested names again against freshly synced mirrors.
 use crate::{
     i18n::tr,
-    packages::{Package, parse_pacman_search},
+    packages::{Distro, Package, parse_pacman_search, popular},
     theme,
 };
 use eframe::egui::*;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashMap},
     sync::mpsc::{self, Receiver},
 };
 
@@ -28,31 +28,19 @@ const KERNELS: [(&str, &str); 6] = [
         "Real-time scheduling on a long-term support kernel.",
     ),
 ];
-const POPULAR: &[&str] = &[
-    "firefox",
-    "chromium",
-    "vlc",
-    "gimp",
-    "inkscape",
-    "libreoffice-fresh",
-    "thunderbird",
-    "telegram-desktop",
-    "blender",
-    "kdenlive",
-    "git",
-    "neovim",
-    "htop",
-    "btop",
-    "obs-studio",
-    "krita",
-];
 const LIMIT: usize = 64;
 
 pub(super) struct Selection {
     pub kernel: &'static str,
     pub selected: BTreeSet<String>,
     loading: Option<Receiver<Vec<Package>>>,
+    ranking_loading: Option<Receiver<popular::Ranking>>,
     catalog: Vec<Package>,
+    ranking_names: Vec<String>,
+    ranking_ranked: bool,
+    ranking_ready: bool,
+    offline: bool,
+    started: bool,
     query: String,
     filter: usize,
     rows: Vec<usize>,
@@ -60,51 +48,92 @@ pub(super) struct Selection {
 }
 
 impl Selection {
-    pub fn new(preview: bool, ctx: &Context) -> Self {
-        let (tx, rx) = mpsc::channel();
-        let ctx = ctx.clone();
+    pub fn new(offline: bool, ctx: &Context) -> Self {
+        let (catalog_tx, catalog_rx) = mpsc::channel();
+        let catalog_ctx = ctx.clone();
         std::thread::spawn(move || {
-            let mut list = if preview {
-                POPULAR
-                    .iter()
-                    .map(|name| Package {
-                        name: name.to_string(),
-                        version: String::new(),
-                        source: "extra".into(),
-                        summary: tr("Preview").to_owned(),
-                        installed: false,
-                    })
-                    .collect()
-            } else {
-                let bytes =
-                    std::fs::read("/usr/local/share/vetrune-live/catalog.txt").unwrap_or_default();
-                parse_pacman_search(&bytes)
-            };
+            let bytes =
+                std::fs::read("/usr/local/share/vetrune-live/catalog.txt").unwrap_or_default();
+            let mut list = parse_pacman_search(&bytes);
             list.retain(|p| matches!(p.source.as_str(), "core" | "extra"));
             list.sort_by(|a, b| a.name.cmp(&b.name));
             list.dedup_by(|a, b| a.name == b.name);
-            let _ = tx.send(list);
-            ctx.request_repaint();
+            let _ = catalog_tx.send(list);
+            catalog_ctx.request_repaint();
         });
         Self {
             kernel: "linux",
             selected: Default::default(),
-            loading: Some(rx),
+            loading: Some(catalog_rx),
+            ranking_loading: None,
             catalog: vec![],
+            ranking_names: vec![],
+            ranking_ranked: false,
+            ranking_ready: false,
+            offline,
+            started: false,
             query: String::new(),
             filter: 0,
             rows: vec![],
             dirty: true,
         }
     }
+    fn start_loading(&mut self, ctx: &Context) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+
+        let (ranking_tx, ranking_rx) = mpsc::channel();
+        let online = !self.offline;
+        let ranking_ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let ranking = popular::load(Distro::Arch, false);
+            if ranking_tx.send(ranking.clone()).is_err() {
+                return;
+            }
+            ranking_ctx.request_repaint();
+            if online {
+                let fresh = popular::load(Distro::Arch, true);
+                if fresh != ranking {
+                    let _ = ranking_tx.send(fresh);
+                }
+            }
+            drop(ranking_tx);
+            ranking_ctx.request_repaint();
+        });
+        self.ranking_loading = Some(ranking_rx);
+    }
     pub fn poll(&mut self) {
         if let Some(rx) = &self.loading {
             match rx.try_recv() {
-                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Empty) => {}
                 result => {
                     self.catalog = result.unwrap_or_default();
                     self.dirty = true;
                     self.loading = None;
+                    if self.offline && self.catalog.is_empty() && self.ranking_ready {
+                        self.catalog = preview_catalog(&self.ranking_names);
+                    }
+                }
+            }
+        }
+        if let Some(rx) = &self.ranking_loading {
+            match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => {}
+                Ok(ranking) => {
+                    self.ranking_names = ranking.names;
+                    self.ranking_ranked = ranking.ranked;
+                    self.ranking_ready = true;
+                    if self.offline && self.catalog.is_empty() && self.loading.is_none() {
+                        self.catalog = preview_catalog(&self.ranking_names);
+                    }
+                    self.dirty = true;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.ranking_ready = true;
+                    self.ranking_loading = None;
+                    self.dirty = true;
                 }
             }
         }
@@ -117,6 +146,9 @@ impl Selection {
         for (name, description) in KERNELS {
             let active = self.kernel == name;
             let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), 55.), Sense::click());
+            hit.widget_info(|| {
+                WidgetInfo::selected(WidgetType::RadioButton, ui.is_enabled(), active, name)
+            });
             if hit.clicked() {
                 self.kernel = name;
             }
@@ -127,7 +159,7 @@ impl Selection {
                 r,
                 13,
                 if active {
-                    theme::rgb(0xe7f0ff)
+                    theme::selection()
                 } else {
                     Color32::WHITE
                 },
@@ -188,6 +220,17 @@ impl Selection {
             return;
         }
         let term = self.query.trim().to_lowercase();
+        let ranking_positions: HashMap<_, _> = self
+            .ranking_names
+            .iter()
+            .enumerate()
+            .map(|(position, name)| (name.as_str(), position))
+            .collect();
+        let has_ranking = self.ranking_ready
+            && self
+                .catalog
+                .iter()
+                .any(|p| ranking_positions.contains_key(p.name.as_str()));
         let mut rows = Vec::new();
         for (i, p) in self.catalog.iter().enumerate() {
             if KERNELS
@@ -206,7 +249,9 @@ impl Selection {
                 continue;
             }
             let visible = match self.filter {
-                0 if term.is_empty() => POPULAR.contains(&p.name.as_str()),
+                0 if term.is_empty() => {
+                    !has_ranking || ranking_positions.contains_key(p.name.as_str())
+                }
                 2 => p.source == "core",
                 3 => p.source == "extra",
                 4 => self.selected.contains(&p.name),
@@ -221,7 +266,16 @@ impl Selection {
             }
         }
         if self.filter == 0 && term.is_empty() {
-            rows.sort_by_key(|i| POPULAR.iter().position(|n| *n == self.catalog[*i].name));
+            if has_ranking {
+                rows.sort_by_key(|i| {
+                    ranking_positions
+                        .get(self.catalog[*i].name.as_str())
+                        .copied()
+                        .unwrap_or(usize::MAX)
+                });
+            } else {
+                rows.sort_by_key(|i| self.catalog[*i].name.as_str());
+            }
         } else if !term.is_empty() {
             rows.sort_by_key(|i| {
                 let name = &self.catalog[*i].name;
@@ -236,14 +290,20 @@ impl Selection {
         self.dirty = false;
     }
     pub fn packages(&mut self, ui: &mut Ui) {
+        self.start_loading(ui.ctx());
+        self.poll();
         ui.label(tr(
             "Vetrune and system components are included. Additional packages are optional.",
         ));
-        if self.loading.is_some() {
+        if self.loading.is_some() && self.catalog.is_empty() {
             ui.spinner();
             return;
         }
         if self.catalog.is_empty() {
+            if self.offline && self.ranking_loading.is_some() {
+                ui.spinner();
+                return;
+            }
             ui.colored_label(
                 Color32::DARK_RED,
                 tr("Repository list unavailable. You can continue with the base system."),
@@ -261,9 +321,19 @@ impl Selection {
             self.filter = 1;
         }
         ui.horizontal_wrapped(|ui| {
-            for (i, key) in ["Popular", "All", "core", "extra", "Selected"]
-                .iter()
-                .enumerate()
+            for (i, key) in [
+                if self.ranking_ranked {
+                    "Popular"
+                } else {
+                    "Featured"
+                },
+                "All",
+                "core",
+                "extra",
+                "Selected",
+            ]
+            .iter()
+            .enumerate()
             {
                 let label = if i == 4 {
                     format!("{} · {}", tr(key), self.selected.len())
@@ -318,7 +388,7 @@ impl Selection {
                     r,
                     11,
                     if checked {
-                        theme::rgb(0xe6efff)
+                        theme::selection()
                     } else {
                         Color32::WHITE
                     },
@@ -346,6 +416,9 @@ impl Selection {
                         StrokeKind::Inside,
                     );
                 }
+                response.widget_info(|| {
+                    WidgetInfo::selected(WidgetType::Checkbox, enabled, checked, &pkg.name)
+                });
                 let left = r.left_top() + vec2(42., 6.);
                 let meta = format!("{}   {}", pkg.source, pkg.version);
                 let edge = r.right() - 14.;
@@ -389,4 +462,17 @@ impl Selection {
             ));
         }
     }
+}
+
+fn preview_catalog(names: &[String]) -> Vec<Package> {
+    names
+        .iter()
+        .map(|name| Package {
+            name: name.clone(),
+            version: String::new(),
+            source: "extra".into(),
+            summary: tr("Preview").to_owned(),
+            installed: false,
+        })
+        .collect()
 }

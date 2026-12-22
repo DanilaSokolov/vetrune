@@ -1,3 +1,4 @@
+mod accessibility;
 mod app_data;
 mod appicons;
 mod arch_install;
@@ -16,7 +17,7 @@ mod fileops;
 mod files;
 mod fingerprint;
 mod foldericons;
-mod glyph;
+mod gallery;
 mod greeter;
 mod i18n;
 mod installer;
@@ -39,6 +40,8 @@ mod notes;
 mod notifications;
 mod packages;
 mod pins;
+#[cfg(target_os = "linux")]
+mod portal;
 mod power;
 #[path = "../shared/preferences.rs"]
 mod preferences;
@@ -55,9 +58,11 @@ mod theme;
 mod tools;
 mod tour;
 mod tour_art;
+mod wallpapers;
 mod watch;
 mod windows;
 use eframe::egui::*;
+use vetrune_ui::glyph;
 
 #[derive(Default)]
 struct Shell {
@@ -78,12 +83,10 @@ struct Shell {
 }
 
 fn landscape(ctx: &Context, variant: usize) -> (TextureHandle, TextureHandle) {
-    if variant == 4
-        && let Some(pixels) = theme::wallpaper()
-    {
+    let (width, height) = display::size();
+    if let Some(pixels) = wallpapers::pixels(variant, width, height) {
         return upload_landscape(ctx, pixels);
     }
-    let (width, height) = display::size();
     let mut pixels = Vec::with_capacity(width * height);
     for j in 0..height {
         for i in 0..width {
@@ -124,9 +127,7 @@ impl eframe::App for Shell {
             } else {
                 self.checked_welcome = true;
                 let welcome = if std::env::var_os("VETRUNE_LIVE_STARTED").is_some()
-                    && std::path::Path::new("/run/archiso/bootmnt").is_dir()
-                    && std::path::Path::new("/usr/local/lib/vetrune-live/vetrune-install-helper")
-                        .is_file()
+                    && arch_install::live_available()
                 {
                     std::env::current_exe().and_then(|exe| {
                         let mut child = std::process::Command::new(exe)
@@ -137,6 +138,8 @@ impl eframe::App for Shell {
                         });
                         Ok(())
                     })
+                } else if std::env::var("VETRUNE_GALLERY").as_deref() == Ok("1") {
+                    gallery::launch()
                 } else {
                     tour::launch(true)
                 };
@@ -362,6 +365,12 @@ fn main() -> eframe::Result {
         _ => mode.as_deref().and_then(|s| s.to_str()),
     };
     match command {
+        Some("--ui-gallery" | "vetrune-ui-gallery") => {
+            if windows::activate_existing(gallery::ID) {
+                return Ok(());
+            }
+            return gallery::run();
+        }
         Some("vetrune-calendar" | "--calendar") => {
             if windows::activate_existing("vetrune-calendar") {
                 return Ok(());
@@ -393,26 +402,16 @@ fn main() -> eframe::Result {
         return editor::run(args.next().map(Into::into));
     }
     match std::env::args().nth(1).as_deref() {
+        #[cfg(target_os = "linux")]
+        Some("--portal-dialog") => return portal::dialog(),
         Some("--tour") => return tour::run(false),
         Some("--welcome") => return tour::run(true),
         #[cfg(target_os = "linux")]
-        Some("--live-install") if !std::path::Path::new("/run/archiso/bootmnt").is_dir() => {
+        Some("--live-install") if !distro::is_arch() => {
             return distro_install::run_live();
         }
         Some("--arch-install-preview") => return arch_install::run(true),
-        Some("--arch-install" | "--live-install") => {
-            if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
-                || !std::path::Path::new("/run/archiso/bootmnt").is_dir()
-                || !std::path::Path::new("/usr/local/lib/vetrune-live/vetrune-install-helper")
-                    .is_file()
-            {
-                eprintln!(
-                    "Installation requires the Vetrune Arch Live ISO. Use --arch-install-preview for a read-only preview."
-                );
-                std::process::exit(2);
-            }
-            return arch_install::run(false);
-        }
+        Some("--arch-install" | "--live-install") => return arch_install::run(false),
         Some("--store") => return store::run(),
         Some("--energy") => return monitor::run(true),
         Some("--monitor") => return monitor::run(false),
@@ -472,6 +471,10 @@ fn main() -> eframe::Result {
     }
     #[cfg(target_os = "linux")]
     let _polkit_agent = fingerprint::access::Agent::start();
+    #[cfg(target_os = "linux")]
+    accessibility::autostart();
+    #[cfg(target_os = "linux")]
+    portal::start();
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_decorations(false)
@@ -483,8 +486,7 @@ fn main() -> eframe::Result {
         "Desktop",
         options,
         Box::new(|cc| {
-            install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(Shell::default()))
         }),
     )

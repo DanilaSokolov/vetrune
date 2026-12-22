@@ -20,7 +20,7 @@ pub mod live;
 use crate::{
     brand,
     i18n::{self, tr},
-    theme::rgb,
+    theme::{self, rgb},
 };
 use backend::Package;
 use eframe::egui::*;
@@ -83,8 +83,7 @@ fn open(system: Option<live::System>) -> eframe::Result {
         "Vetrune Desktop",
         opts,
         Box::new(move |cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(Wizard {
                 system,
                 ..Default::default()
@@ -279,7 +278,7 @@ impl Wizard {
                 c,
                 11.,
                 if selected {
-                    rgb(0x2266dc)
+                    theme::accent()
                 } else {
                     rgb(0xcad9ec)
                 },
@@ -365,14 +364,14 @@ impl Wizard {
                                     .min_size(vec2(ui.available_width(), 48.))
                                     .corner_radius(12)
                                     .fill(if selected {
-                                        rgb(0xe5f1ff)
+                                        theme::selection()
                                     } else {
                                         Color32::WHITE
                                     })
                                     .stroke(Stroke::new(
                                         if selected { 1.6_f32 } else { 1_f32 },
                                         if selected {
-                                            rgb(0x2473ec)
+                                            theme::accent()
                                         } else {
                                             rgb(0xdce4ed)
                                         },
@@ -544,10 +543,7 @@ impl Wizard {
                 .add_enabled(
                     (self.page != 6 || self.accepted)
                         && !self.wifi.as_ref().is_some_and(Wifi::busy),
-                    Button::new(RichText::new(tr(action)).size(15.).color(Color32::WHITE))
-                        .min_size(vec2(155., 38.))
-                        .corner_radius(11)
-                        .fill(rgb(0x2066dc)),
+                    theme::palette().primary(RichText::new(tr(action)).size(15.)).min_size(vec2(155.,38.)),
                 )
                 .clicked()
             {
@@ -571,7 +567,7 @@ impl Wizard {
                 && !self.wifi.as_ref().is_some_and(Wifi::busy)
                 && ui
                     .add(
-                        Button::new(tr("Back"))
+                        theme::palette().secondary(tr("Back"))
                             .min_size(vec2(95., 38.))
                             .corner_radius(11),
                     )
@@ -588,11 +584,7 @@ impl Wizard {
     }
 }
 fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
-    Frame::new()
-        .fill(Color32::WHITE)
-        .corner_radius(14.)
-        .inner_margin(16.)
-        .stroke(Stroke::new(1_f32, rgb(0xdfe7f1)))
+    vetrune_ui::frames::card()
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 9.;
@@ -611,18 +603,18 @@ impl eframe::App for Wizard {
         SidePanel::left("steps")
             .resizable(false)
             .exact_width(218.)
-            .frame(Frame::new().fill(rgb(0xe6effa)).inner_margin(13.))
+            .frame(Frame::new().fill(theme::palette().sidebar_fill()).inner_margin(13.))
             .show(ctx, |ui| self.sidebar(ui));
         TopBottomPanel::bottom("navigation")
             .exact_height(72.)
             .frame(
                 Frame::new()
-                    .fill(rgb(0xf6f9fd))
+                    .fill(theme::palette().background())
                     .inner_margin(Margin::symmetric(28, 12)),
             )
             .show(ctx, |ui| self.footer(ui));
         CentralPanel::default()
-            .frame(Frame::new().fill(rgb(0xf6f9fd)).inner_margin(28.))
+            .frame(Frame::new().fill(theme::palette().background()).inner_margin(28.))
             .show(ctx, |ui| {
                 ui.style_mut().override_text_style = Some(TextStyle::Body);
                 ui.style_mut()

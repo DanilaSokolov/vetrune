@@ -1,6 +1,6 @@
 use crate::i18n::tr;
 use crate::keyboard::{Action, Binding, CapsLock, KEYS, Keyboard};
-use eframe::egui::{self, Color32, Frame, RichText, ScrollArea, Stroke, Ui};
+use eframe::egui::{self, Color32, RichText, ScrollArea, Ui};
 
 /// Keyboard and layout controls embedded in the System Settings application.
 ///
@@ -108,19 +108,20 @@ impl Settings {
             ui.add_space(4. * scale);
             ui.horizontal(|ui| {
                 ui.spacing_mut().interact_size.y = 27. * scale;
-                if ui.button(tr("keyboard.reset_all")).clicked() {
+                if ui
+                    .add(crate::theme::palette().secondary(tr("keyboard.reset_all")))
+                    .clicked()
+                {
                     self.draft = self.defaults.clone();
                     self.read_error = None;
                     self.error = None;
                 }
                 let can_apply = self.read_error.is_none() && self.validation_error().is_none();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let apply = egui::Button::new(
-                        RichText::new(tr("Apply")).color(Color32::WHITE).strong(),
-                    )
-                    .fill(crate::theme::accent())
-                    .corner_radius(8)
-                    .min_size(egui::vec2(106., 27.) * scale);
+                    let apply = crate::theme::palette()
+                        .primary(RichText::new(tr("Apply")).strong())
+                        .corner_radius(8)
+                        .min_size(egui::vec2(106., 27.) * scale);
                     if ui.add_enabled(can_apply, apply).clicked() {
                         self.apply();
                     }
@@ -191,9 +192,7 @@ impl Settings {
             let mut reset = false;
             let mut enable = false;
 
-            let frame = Frame::NONE
-                .fill(Color32::from_white_alpha(95))
-                .stroke(Stroke::new(1_f32, Color32::from_black_alpha(12)))
+            let frame = vetrune_ui::frames::card()
                 .corner_radius(10)
                 .inner_margin(8.);
             frame.show(ui, |ui| {

@@ -8,8 +8,8 @@ use crate::{
 };
 use config::{Config, Cursor, Shell};
 use eframe::egui::{
-    self, Align2, Color32, Context, Event, FontId, Frame, Id, Key, Pos2, Rect, ResizeDirection,
-    Sense, Stroke, StrokeKind, Vec2, ViewportCommand, Visuals, pos2,
+    self, Align2, Color32, Context, Event, FontId, Frame, Id, Key, Pos2, Rect, Sense, Stroke,
+    StrokeKind, Vec2, ViewportCommand, Visuals,
 };
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use settings::Settings;
@@ -19,11 +19,11 @@ use std::{
     thread,
     time::Duration,
 };
+use vetrune_ui::frames::pill;
+use vetrune_ui::window::{RESIZE_EDGE, resize_handles};
 
 const DEFAULT_ROWS: u16 = 24;
 const DEFAULT_COLS: u16 = 80;
-const RESIZE_EDGE: f32 = 9.0;
-const RESIZE_CORNER: f32 = 14.0;
 
 pub fn run() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -41,8 +41,7 @@ pub fn run() -> eframe::Result {
         "vetrune-terminal",
         options,
         Box::new(|cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             let settings = Settings::load();
             let shell = [settings.active.shell, Shell::Bash, Shell::Sh]
                 .into_iter()
@@ -293,14 +292,11 @@ impl eframe::App for TerminalApp {
                     Id::new("terminal-title-bar"),
                     Sense::click_and_drag(),
                 );
-                if drag.drag_started() {
-                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                }
-                if drag.double_clicked() {
-                    let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                    ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-                }
-                crate::material::lights(ui, header.left_center() + Vec2::new(23., 0.));
+                vetrune_ui::window::title_bar(&drag);
+                crate::accessibility::window_controls(
+                    ui,
+                    header.left_center() + Vec2::new(23., 0.),
+                );
                 let mut font_size = self.settings.active.font_size;
                 zoom_controls(ui, controls, &mut font_size);
                 if font_size != self.settings.active.font_size {
@@ -369,88 +365,6 @@ impl eframe::App for TerminalApp {
             });
         self.settings.show(ctx);
     }
-}
-
-fn resize_handles(ui: &mut egui::Ui, outer: Rect, disabled: bool) -> bool {
-    if disabled {
-        return false;
-    }
-
-    let left = outer.left();
-    let right = outer.right();
-    let top = outer.top();
-    let bottom = outer.bottom();
-    let c = RESIZE_CORNER;
-    let e = RESIZE_EDGE;
-    let zones = [
-        (
-            Rect::from_min_max(pos2(left, top), pos2(left + c, top + c)),
-            ResizeDirection::NorthWest,
-            "nw",
-            egui::CursorIcon::ResizeNorthWest,
-        ),
-        (
-            Rect::from_min_max(pos2(right - c, top), pos2(right, top + c)),
-            ResizeDirection::NorthEast,
-            "ne",
-            egui::CursorIcon::ResizeNorthEast,
-        ),
-        (
-            Rect::from_min_max(pos2(left, bottom - c), pos2(left + c, bottom)),
-            ResizeDirection::SouthWest,
-            "sw",
-            egui::CursorIcon::ResizeSouthWest,
-        ),
-        (
-            Rect::from_min_max(pos2(right - c, bottom - c), pos2(right, bottom)),
-            ResizeDirection::SouthEast,
-            "se",
-            egui::CursorIcon::ResizeSouthEast,
-        ),
-        (
-            Rect::from_min_max(pos2(left + c, top), pos2(right - c, top + e)),
-            ResizeDirection::North,
-            "n",
-            egui::CursorIcon::ResizeNorth,
-        ),
-        (
-            Rect::from_min_max(pos2(left + c, bottom - e), pos2(right - c, bottom)),
-            ResizeDirection::South,
-            "s",
-            egui::CursorIcon::ResizeSouth,
-        ),
-        (
-            Rect::from_min_max(pos2(left, top + c), pos2(left + e, bottom - c)),
-            ResizeDirection::West,
-            "w",
-            egui::CursorIcon::ResizeWest,
-        ),
-        (
-            Rect::from_min_max(pos2(right - e, top + c), pos2(right, bottom - c)),
-            ResizeDirection::East,
-            "e",
-            egui::CursorIcon::ResizeEast,
-        ),
-    ];
-
-    let mut hovered = false;
-    for (rect, direction, name, cursor) in zones {
-        let hit = ui.interact(
-            rect,
-            Id::new(("terminal-resize", name)),
-            Sense::click_and_drag(),
-        );
-        if hit.hovered() {
-            hovered = true;
-            ui.ctx().set_cursor_icon(cursor);
-        }
-        // Wayland requires the serial from the original button press.
-        if hit.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
-            ui.ctx()
-                .send_viewport_cmd(ViewportCommand::BeginResize(direction));
-        }
-    }
-    hovered
 }
 
 struct Grid {
@@ -554,13 +468,7 @@ fn settings_button(ui: &mut egui::Ui, center: Pos2, warning: Option<String>) -> 
 
 fn zoom_controls(ui: &mut egui::Ui, rect: Rect, size: &mut u8) {
     let p = ui.painter().clone();
-    p.rect(
-        rect,
-        15,
-        Color32::from_white_alpha(155),
-        Stroke::new(1_f32, Color32::from_black_alpha(23)),
-        StrokeKind::Inside,
-    );
+    p.add(pill().paint(rect.shrink2(Vec2::new(5., 3.))));
     for (step, hint) in [
         (-1, "Decrease text size"),
         (0, "Reset text size"),

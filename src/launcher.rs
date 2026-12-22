@@ -11,6 +11,7 @@ use std::process::Command;
 
 #[derive(Clone)]
 enum LaunchTarget {
+    Gallery,
     Tour,
     Command(&'static str),
     DesktopFile(PathBuf),
@@ -137,6 +138,7 @@ impl AppEntry {
     fn id(&self) -> String {
         match &self.target {
             LaunchTarget::Command(cmd) => cmd.to_string(),
+            LaunchTarget::Gallery => crate::gallery::ID.into(),
             LaunchTarget::Tour => "vetrune-tour".into(),
             LaunchTarget::DesktopFile(path) => format!(
                 "xdg:{}",
@@ -156,6 +158,15 @@ fn catalog() -> Vec<AppEntry> {
         category: Category::Utilities,
         search: "vetrune tour welcome desktop tour знакомство с vetrune тур справка".into(),
         target: LaunchTarget::Tour,
+    });
+    apps.push(AppEntry {
+        startup_class: Some(crate::gallery::ID.into()),
+        name: crate::gallery::TITLE.into(),
+        detail: tr("Component library").into(),
+        icon: "ui-gallery".into(),
+        category: Category::Development,
+        search: "vetrune ui gallery egui rust components галерея интерфейс компоненты библиотека".into(),
+        target: LaunchTarget::Gallery,
     });
     apps.extend(discover_desktop_apps());
     apps.sort_by_cached_key(|app| app.name.to_lowercase());
@@ -430,8 +441,7 @@ pub fn run(general: bool) -> eframe::Result {
             ..Default::default()
         },
         Box::new(move |cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(Launcher::new(general)))
         }),
     )
@@ -632,7 +642,23 @@ fn parse_desktop_text(text: &str) -> Option<DesktopMeta> {
                 keywords.push_str(value);
             }
             "Name[ru]" | "Name[ru_RU]" => translated_name = Some(value.to_owned()),
-            "Exec" if !value.is_empty() => has_exec = true,
+            "Exec" if !value.is_empty() => {
+                // Older Docker images and user directories may still have installer shortcuts.
+                let mut args = value.split_ascii_whitespace().map(|s| s.trim_matches('"'));
+                if args
+                    .next()
+                    .is_some_and(|bin| Path::new(bin).ends_with("desktop"))
+                {
+                    match args.next() {
+                        Some("--arch-install-preview") if !crate::distro::is_arch() => return None,
+                        Some("--arch-install") if !crate::arch_install::live_available() => {
+                            return None;
+                        }
+                        _ => {}
+                    }
+                }
+                has_exec = true;
+            }
             "TryExec" => {
                 if !value.is_empty() {
                     try_exec = Some(value.to_owned());
@@ -830,6 +856,7 @@ fn launch_target(target: &LaunchTarget) -> Result<(), String> {
             .spawn()
             .map(|_| ())
             .map_err(|error| format!("{} {command} — {error}", tr("Unable to open"))),
+        LaunchTarget::Gallery => crate::gallery::launch().map_err(|e| e.to_string()),
         LaunchTarget::Tour => crate::tour::launch(false).map_err(|e| e.to_string()),
         LaunchTarget::DesktopFile(path) => {
             if parse_desktop_file(path).is_none() {

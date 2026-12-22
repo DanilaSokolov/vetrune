@@ -1,0 +1,101 @@
+# Vetrune application platform
+
+This guide maps the desktop features to their Rust entry points. The [main README](../README.md) covers package installation, distribution builds and running the full desktop.
+
+## Built-in applications
+
+Files, Settings, Store, Monitor, Terminal, Editor, Calendar, Notes, Mail, the launcher and installers share Vetrune UI. Use `theme::init` at startup and refresh the palette on settings changes. The library provides surfaces, window controls, toolbar icons, toggles, dialogs and buttons. Applications retain their specialized views such as the terminal grid and CPU graphs. The greeter uses a separate dark theme.
+
+[Wallpaper settings](../src/settings/wallpapers.rs) load 480 × 270 previews for the active collection. The [shell](../src/wallpapers.rs) loads the chosen JPEG and crops it to fill the primary display. Settings IDs 0–3 select the original gradients and 4 selects optional theme artwork. IDs 5–39 refer to the [bundled artwork](../share/vetrune/wallpapers/). Keep these IDs stable when adding new collections. The native compositor draws its default gradient on secondary outputs.
+
+## Popular applications
+
+The Store and Arch installer use [the same ranking code](../src/packages/popular.rs). [Arch Pkgstats](https://pkgstats.archlinux.de/methodology) measures package presence among participating systems. [Debian Popcon](https://popcon.debian.org/) provides the regular usage ranking. These are estimates from participating systems. No installed package list is uploaded. Local AppStream data identifies graphical applications when available. Minimal installations fall back to the Store categories.
+
+The Store resolves up to 100 candidates against APT or pacman, then displays up to 24 results. The Arch installer uses the local ISO catalog and keeps all extra packages optional. AUR search is separate. The public feeds refresh in a background worker when opening the page with a missing or expired cache. Names are stored per distribution in `$XDG_CACHE_HOME/vetrune/popular` (default `~/.cache/vetrune/popular`) for 24 hours. If a request fails, the last successful list remains usable. Without a cache the page displays Featured.
+
+## Explore the gallery
+
+Run `cargo run --locked -- --ui-gallery` from the repository root or open **Applications → Development → Vetrune UI Gallery**. To run an isolated Debian preview with a separate home volume, use
+
+```sh
+VETRUNE_GALLERY=1 VETRUNE_PORT=6088 VETRUNE_LANGUAGE=en VETRUNE_RESOLUTION=1440x900 \
+  docker compose -p vetrune-gallery -f compose.wayland.yaml up -d --build
+```
+
+Open [noVNC on localhost](http://127.0.0.1:6088/vnc.html?autoconnect=1&resize=scale). The preview uses software graphics and has no VNC password. Keep the port on loopback. Use `VETRUNE_LANGUAGE=ru` for Russian. To stop only this project and keep its home volume, run
+
+```sh
+docker compose -p vetrune-gallery -f compose.wayland.yaml down
+```
+
+[English screenshot](screenshots/ui-gallery.png) · [Russian screenshot](screenshots/ui-gallery-ru.png) · [Live Docker session](screenshots/ui-gallery-docker-ru.png)
+
+The [gallery](../src/gallery.rs) uses the same widgets as the shell. Try changing the accent and zoom, toggling a control, copying an icon key and opening a dialog. Use Reset to return to the initial preview. Changes stay local to the gallery. The launcher entry is in [launcher.rs](../src/launcher.rs). The launch flag and session startup live in [main.rs](../src/main.rs).
+
+## Build a Vetrune application
+
+The [vetrune-ui crate](../ui/) contains the palette, widgets, vector glyphs and window controls. Keep desktop preferences and translations in the host application. Add shared controls to the library and an interactive example to the gallery. Register new localized strings in both [English](../locales/en/) and [Russian](../locales/ru/).
+
+The [SDK](../sdk/README.md) generates a self-contained source tree. From the repository root, run
+
+```sh
+mkdir -p target
+rustc --edition=2024 -O sdk/vetrune-sdk.rs -o target/vetrune-sdk
+./target/vetrune-sdk new hello-vetrune
+cd hello-vetrune
+cargo run
+```
+
+The generator embeds the template and local UI sources at compile time. Rebuild it when either changes. Existing apps retain their own copy under `vendor/vetrune-ui`. Cargo fetches third-party crates on the first build.
+
+## Accessibility
+
+The shell and SDK use eframe with AccessKit enabled. Provide a keyboard-focusable response and meaningful widget information for custom-painted controls. Pass translated labels to `window::controls_with_labels`. The [desktop wrapper](../src/accessibility.rs) provides window actions, AT-SPI status and screen reader startup.
+
+On Linux, open **Settings → Accessibility** to query or enable the accessibility bus. Install Orca and configure speech output on the host to hear announcements. Automatic startup is opt-in. The preference is stored in `$XDG_CONFIG_HOME/vetrune/orca-autostart`, with `~/.config` as the default configuration root. The Docker preview includes AT-SPI. It does not provide an audio bridge to the browser.
+
+Check keyboard navigation by moving focus through the gallery with Tab and Shift+Tab. Toggle a switch with Space and verify the name, role and new state with a screen reader. An AccessKit tree check can verify the state change independently of speech. Further work includes auditing custom-painted views across all applications and checking announcements with Orca on a Linux session.
+
+## Desktop Portal
+
+[The Linux session backend](../src/portal.rs) owns `org.freedesktop.impl.portal.desktop.vetrune` while the shell runs. Third-party applications should call `org.freedesktop.portal.FileChooser` on `org.freedesktop.portal.Desktop`. The session requires D-Bus, `xdg-desktop-portal` and the [Vetrune descriptors](../share/xdg-desktop-portal/) installed under `/usr/share/xdg-desktop-portal`. Select the session with `XDG_CURRENT_DESKTOP=Vetrune`. Restart the session after installing descriptors.
+
+Each request starts a separate [Rust dialog](../src/portal/chooser.rs). The backend checks the portal caller, tracks cancellation by request path and passes options and results over private pipes. OpenFile supports multiple files and directories. SaveFile and SaveFiles return destinations after confirmation. The calling application writes the files. Filters, choices and local file URIs are supported. The portal frontend handles sandbox permissions.
+
+Inspect the backend and frontend from a terminal inside the session.
+
+```sh
+for service in org.freedesktop.impl.portal.desktop.vetrune org.freedesktop.portal.Desktop
+do
+  gdbus introspect --session --dest "$service" --object-path /org/freedesktop/portal/desktop
+done
+```
+
+Run `cargo run --locked --example portal` inside the Linux session. The [example client](../examples/portal.rs) uses the public FileChooser interface and waits for a file URI or cancellation. It does not read or write the selected file. Check overwrite confirmation separately from a client using SaveFile. The Docker preview lacks a FUSE document mount, so sandboxed file grants need a native session. A terminal command that exits immediately after receiving a request handle may close its own request. Parent-window attachment and modal behavior remain open work. Other portal interfaces depend on installed fallback backends.
+
+References include the [FileChooser backend interface](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.impl.portal.FileChooser.html) and [portal selection rules](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html).
+
+[Screenshot of the file chooser in Docker](screenshots/portal-docker-ru.png)
+
+## Renderer
+
+The [wgpu renderer](../viewer/src/render.rs) serves the Metal and Vulkan paths. [Layer decoding](../shared/wire.rs) keeps the base revision and changed rectangle for incremental frames. The GPU upload uses the rectangle only when the cached texture has the matching base revision. A missed revision forces a full upload. This metadata is local to the decoder and leaves the wire layout unchanged.
+
+A scene without a glass pass can release the full-size temporary RGBA texture. Its nominal payload is 31.64 MiB at 3840 × 2160 and 56.25 MiB at 5120 × 2880. These figures are width × height × four bytes. Actual driver allocation and frame time require GPU measurements.
+
+Run these checks on Linux from the repository root.
+
+```sh
+cargo check --locked --workspace
+cargo check --locked --manifest-path compositor/Cargo.toml --features drm
+cargo check --locked --manifest-path viewer/Cargo.toml
+```
+
+For runtime validation, feed a recorded layer stream to `vetrune-viewer --check` on each GPU backend. Check moving windows, skipped frame revisions and transitions between glass and opaque scenes. Confirm memory behavior on a physical Vulkan device separately from the browser preview.
+
+## Validation record
+
+In the Debian ARM64 Docker preview, a noVNC session displayed the Russian gallery at 1440 × 900. AT-SPI reported the gallery process, Russian control names and the change in checked state of the Notifications switch. The Rust example received the selected temporary file URI through the public OpenFile request. When a short-lived client disconnected, the frontend sent Request.Close. The SaveFile and SaveFiles signatures were inspected. End-to-end saving, audible Orca output and document grants to sandboxed applications still require verification.
+
+The macOS viewer rendered a three-layer 1440 × 900 frame on Apple M4 Pro with Metal readback. Linux x86-64 compilation checks covered the desktop, the DRM/KMS compositor and the Vulkan viewer. Hardware Vulkan performance and power consumption remain unmeasured.

@@ -6,6 +6,8 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use vetrune_ui::Palette;
+pub use vetrune_ui::rgb;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
@@ -28,11 +30,12 @@ pub struct Theme {
 }
 impl Default for Theme {
     fn default() -> Self {
+        let palette = Palette::default();
         Self {
             name: "Vetrune".into(),
-            accent: rgb(0x007aff),
-            surface: None,
-            sidebar: Color32::from_white_alpha(75),
+            accent: palette.accent,
+            surface: palette.surface,
+            sidebar: palette.sidebar,
             dock: Color32::TRANSPARENT,
             menu: Color32::TRANSPARENT,
             notification_opacity: 0,
@@ -49,9 +52,6 @@ impl Default for Theme {
     }
 }
 
-pub fn rgb(n: u32) -> Color32 {
-    Color32::from_rgb((n >> 16) as u8, (n >> 8) as u8, n as u8)
-}
 pub fn parse_color(s: &str) -> Option<Color32> {
     let hex = s.strip_prefix('#')?;
     if hex.len() != 6 || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -174,6 +174,13 @@ thread_local! { static ACTIVE: RefCell<(Theme,u64)> = RefCell::new((Theme::defau
 pub fn inspect<T>(f: impl FnOnce(&Theme) -> T) -> T {
     ACTIVE.with_borrow(|(t, _)| f(t))
 }
+pub fn palette() -> Palette {
+    inspect(|t| Palette {
+        accent: t.accent,
+        surface: t.surface,
+        sidebar: t.sidebar,
+    })
+}
 pub fn accent() -> Color32 {
     inspect(|t| t.accent)
 }
@@ -181,7 +188,7 @@ pub fn classic() -> bool {
     inspect(|t| t.classic)
 }
 pub fn selection() -> Color32 {
-    Color32::WHITE.lerp_to_gamma(accent(), 0.15)
+    palette().selection()
 }
 pub fn mac_icons() -> bool {
     inspect(|t| t.mac_icons)
@@ -193,13 +200,22 @@ pub fn revision() -> u64 {
     ACTIVE.with_borrow(|(_, n)| *n)
 }
 
+/// Initialize each native application's egui context before constructing its widgets.
+pub fn init(ctx: &Context) {
+    ctx.set_visuals(Visuals::light());
+    refresh(ctx);
+}
+
 pub fn refresh(ctx: &Context) {
     let next = resolve(&Config::load());
     let (changed, fonts) = ACTIVE.with_borrow_mut(|(t, n)| {
         if *t == next && *n > 0 {
             return (false, false);
         }
-        let fonts = t.local_fonts != next.local_fonts || t.dir != next.dir || t.epoch != next.epoch;
+        let fonts = *n == 0
+            || t.local_fonts != next.local_fonts
+            || t.dir != next.dir
+            || t.epoch != next.epoch;
         *t = next;
         *n = n.wrapping_add(1);
         (true, fonts)
@@ -208,21 +224,7 @@ pub fn refresh(ctx: &Context) {
         if fonts {
             crate::install_fonts(ctx);
         }
-        ctx.style_mut(|s| {
-            s.visuals.window_corner_radius = CornerRadius::same(18);
-            s.visuals.menu_corner_radius = CornerRadius::same(14);
-            for w in [
-                &mut s.visuals.widgets.active,
-                &mut s.visuals.widgets.hovered,
-                &mut s.visuals.widgets.inactive,
-            ] {
-                w.corner_radius = CornerRadius::same(9);
-            }
-            s.visuals.selection.bg_fill = selection();
-            s.visuals.hyperlink_color = accent();
-            s.visuals.selection.stroke = Stroke::new(1_f32, accent());
-        });
-        ctx.request_repaint();
+        palette().apply(ctx);
     }
 }
 
@@ -258,7 +260,7 @@ pub fn font(name: &str, system_file: &str) -> Option<Vec<u8>> {
 
 /// Fixed names and decode limits keep malformed optional artwork from replacing
 /// a working built-in icon or wallpaper.
-fn artwork(dir: &Path, name: &str, max: u32) -> Option<image::DynamicImage> {
+pub(crate) fn artwork(dir: &Path, name: &str, max: u32) -> Option<image::DynamicImage> {
     let path = dir.join(name);
     let meta = fs::symlink_metadata(&path).ok()?;
     if !meta.is_file() || meta.len() > 32 * 1024 * 1024 {
@@ -273,20 +275,9 @@ fn artwork(dir: &Path, name: &str, max: u32) -> Option<image::DynamicImage> {
     reader.decode().ok()
 }
 
-pub fn wallpaper() -> Option<Vec<Color32>> {
+pub fn wallpaper() -> Option<image::DynamicImage> {
     let root = assets()?;
-    let image =
-        artwork(&root, "wallpaper.jpg", 8192).or_else(|| artwork(&root, "wallpaper.png", 8192))?;
-    let (w, h) = crate::display::size();
-    let fitted = image
-        .resize_to_fill(w as u32, h as u32, image::imageops::FilterType::Triangle)
-        .into_rgb8();
-    Some(
-        fitted
-            .pixels()
-            .map(|p| Color32::from_rgb(p[0], p[1], p[2]))
-            .collect(),
-    )
+    artwork(&root, "wallpaper.jpg", 8192).or_else(|| artwork(&root, "wallpaper.png", 8192))
 }
 
 pub fn draw_app(p: &Painter, rect: Rect, key: &str) -> bool {

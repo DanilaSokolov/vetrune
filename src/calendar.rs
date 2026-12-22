@@ -10,6 +10,7 @@ use chrono::{Datelike, Duration as DateDuration, Local, NaiveDate, NaiveTime};
 use eframe::egui::*;
 use serde::{Deserialize, Serialize};
 use std::io;
+use vetrune_ui::frames;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Event {
@@ -43,8 +44,7 @@ pub fn run() -> eframe::Result {
         "vetrune-calendar",
         options,
         Box::new(|cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             let today = Local::now().date_naive();
             let (store, contents) = match crate::app_data::open("calendar") {
                 Ok(value) => value,
@@ -336,33 +336,25 @@ impl eframe::App for CalendarApp {
             (60_000 - now.timestamp_millis().rem_euclid(60_000)) as u64 + 1,
         ));
         CentralPanel::default()
-            .frame(Frame::new().fill(Color32::WHITE).corner_radius(22))
+            .frame(
+                Frame::NONE
+                    .fill(Color32::TRANSPARENT)
+                    .corner_radius(24)
+                    .inner_margin(7.),
+            )
             .show(ctx, |ui| {
                 let area = ui.max_rect();
                 let split = area.right() - (area.width() * 0.34).clamp(265., 390.);
                 let mut side = area;
                 side.min.x = split;
-                ui.painter().rect_filled(
-                    side,
-                    CornerRadius {
-                        ne: 22,
-                        se: 22,
-                        ..Default::default()
-                    },
-                    rgb(0xf2f4f8),
-                );
+                theme::palette().sheet(ui, side, Color32::WHITE, theme::classic());
                 let top = area.top() + 27.;
-                crate::material::lights(ui, pos2(area.left() + 23., top));
+                crate::accessibility::window_controls(ui, pos2(area.left() + 23., top));
                 let title_rect = Rect::from_min_max(
                     area.min + vec2(80., 0.),
                     pos2(area.right() - 62., top + 23.),
                 );
-                if ui
-                    .interact(title_rect, ui.id().with("drag"), Sense::drag())
-                    .drag_started()
-                {
-                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                }
+                vetrune_ui::window::drag_area(ui, title_rect, ui.id().with("drag"));
                 ui.painter().text(
                     pos2(area.left() + 91., top),
                     Align2::LEFT_CENTER,
@@ -394,17 +386,19 @@ impl eframe::App for CalendarApp {
             self.delete_window(ctx, id);
         }
         if let Some(error) = self.error.clone() {
-            Modal::new(Id::new("calendar-error")).show(ctx, |ui| {
-                ui.set_max_width(380.);
-                ui.heading(tr("Calendar error"));
-                ui.label(error);
-                if ui.button(tr("Close")).clicked() {
-                    if self.store.is_none() {
-                        ctx.send_viewport_cmd(ViewportCommand::Close);
+            Modal::new(Id::new("calendar-error"))
+                .frame(frames::dialog())
+                .show(ctx, |ui| {
+                    ui.set_max_width(380.);
+                    ui.heading(tr("Calendar error"));
+                    ui.label(error);
+                    if ui.button(tr("Close")).clicked() {
+                        if self.store.is_none() {
+                            ctx.send_viewport_cmd(ViewportCommand::Close);
+                        }
+                        self.error = None;
                     }
-                    self.error = None;
-                }
-            });
+                });
         }
     }
 }
@@ -417,7 +411,7 @@ impl CalendarApp {
         let top = r.top() + 22.;
         let today = Local::now().date_naive();
         let ink = rgb(0x222630);
-        let accent = rgb(0xe53b43);
+        let accent = theme::accent();
         let month = tr(month_name(self.month.month()));
         ui.painter().text(
             pos2(r.left() + 5., top),
@@ -426,23 +420,19 @@ impl CalendarApp {
             FontId::proportional(25.),
             ink,
         );
-        for (offset, dir, icon) in [(137., -1, "back"), (16., 1, "forward")] {
+        for (offset, dir, icon, label) in [
+            (137., -1, "back", "Previous month"),
+            (16., 1, "forward", "Next month"),
+        ] {
             let point = pos2(r.right() - offset, top);
-            let hit = ui.interact(
-                Rect::from_center_size(point, Vec2::splat(32.)),
-                ui.id().with(icon),
-                Sense::click(),
-            );
-            ui.painter().circle_filled(
+            let hit = theme::palette().icon_button_at(
+                ui,
+                ui.id().with(("month", icon)),
                 point,
-                16.,
-                if hit.hovered() {
-                    rgb(0xe2e6ed)
-                } else {
-                    rgb(0xf1f3f6)
-                },
+                icon,
+                tr(label),
+                false,
             );
-            crate::glyph::draw(ui.painter(), point, 17., icon, ink);
             if hit.clicked() {
                 self.month_shift(dir);
             }
@@ -450,9 +440,9 @@ impl CalendarApp {
         if ui
             .put(
                 Rect::from_center_size(pos2(r.right() - 76., top), vec2(79., 32.)),
-                Button::new(tr("Today"))
-                    .fill(rgb(0xf1f3f6))
-                    .stroke(Stroke::NONE)
+                theme::palette()
+                    .primary(tr("Today"))
+                    .min_size(vec2(79., 32.))
                     .corner_radius(16),
             )
             .clicked()
@@ -557,23 +547,14 @@ impl CalendarApp {
             rgb(0x262b36),
         );
         let plus = pos2(r.right() - 17., top);
-        let hit = ui
-            .interact(
-                Rect::from_center_size(plus, Vec2::splat(34.)),
-                ui.id().with("add-event"),
-                Sense::click(),
-            )
-            .on_hover_text(tr("New event"));
-        ui.painter().circle_filled(
+        let hit = theme::palette().icon_button_at(
+            ui,
+            ui.id().with("add-event"),
             plus,
-            16.,
-            if hit.hovered() {
-                rgb(0xce2830)
-            } else {
-                rgb(0xe53b43)
-            },
+            "plus",
+            tr("New event"),
+            false,
         );
-        crate::glyph::draw(ui.painter(), plus, 18., "plus", Color32::WHITE);
         if hit.clicked()
             || (self.editor.is_none()
                 && self.delete.is_none()
@@ -598,78 +579,59 @@ impl CalendarApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for event in events {
-                    let card = Frame::new()
-                        .fill(Color32::WHITE)
-                        .corner_radius(14)
-                        .inner_margin(14)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            let (line, _) = ui.allocate_exact_size(
-                                vec2(ui.available_width(), 22.),
-                                Sense::hover(),
-                            );
-                            let time = if event.all_day {
-                                tr("All day").into()
-                            } else {
-                                format!("{} – {}", event.start, event.end)
-                            };
-                            let accent = theme::accent();
-                            ui.painter().circle_filled(
-                                line.left_center() + vec2(4., 0.),
-                                4.,
-                                accent,
-                            );
-                            ui.painter().text(
-                                line.left_center() + vec2(16., 0.),
-                                Align2::LEFT_CENTER,
-                                time,
-                                FontId::proportional(13.),
-                                accent,
-                            );
-                            let bin = line.right_center() - vec2(9., 0.);
-                            let remove = ui
-                                .interact(
-                                    Rect::from_center_size(bin, Vec2::splat(27.)),
-                                    ui.id().with(("remove", event.id)),
-                                    Sense::click(),
-                                )
-                                .on_hover_text(tr("Delete"));
-                            crate::glyph::draw(
-                                ui.painter(),
-                                bin,
-                                16.,
-                                "trash",
-                                if remove.hovered() {
-                                    rgb(0xe53b43)
-                                } else {
-                                    rgb(0x798290)
-                                },
-                            );
-                            if remove.clicked() {
-                                self.delete = Some(event.id);
-                            }
+                    let card = frames::card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let (line, _) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), 22.), Sense::hover());
+                        let time = if event.all_day {
+                            tr("All day").into()
+                        } else {
+                            format!("{} – {}", event.start, event.end)
+                        };
+                        let accent = theme::accent();
+                        ui.painter()
+                            .circle_filled(line.left_center() + vec2(4., 0.), 4., accent);
+                        ui.painter().text(
+                            line.left_center() + vec2(16., 0.),
+                            Align2::LEFT_CENTER,
+                            time,
+                            FontId::proportional(13.),
+                            accent,
+                        );
+                        let bin = line.right_center() - vec2(9., 0.);
+                        let remove = theme::palette().icon_button_at(
+                            ui,
+                            ui.id().with(("remove", event.id)),
+                            bin,
+                            "trash",
+                            tr("Delete"),
+                            false,
+                        );
+                        if remove.clicked() {
+                            self.delete = Some(event.id);
+                        }
+                        ui.add(
+                            Label::new(
+                                RichText::new(event.title)
+                                    .size(16.)
+                                    .strong()
+                                    .color(rgb(0x20242a)),
+                            )
+                            .wrap()
+                            .sense(Sense::hover()),
+                        );
+                        if !event.description.is_empty() {
                             ui.add(
                                 Label::new(
-                                    RichText::new(event.title)
-                                        .size(16.)
-                                        .strong()
-                                        .color(rgb(0x20242a)),
+                                    RichText::new(event.description)
+                                        .size(13.)
+                                        .color(rgb(0x626b78)),
                                 )
                                 .wrap()
                                 .sense(Sense::hover()),
                             );
-                            if !event.description.is_empty() {
-                                ui.add(
-                                    Label::new(
-                                        RichText::new(event.description)
-                                            .size(13.)
-                                            .color(rgb(0x626b78)),
-                                    )
-                                    .wrap()
-                                    .sense(Sense::hover()),
-                                );
-                            }
-                        });
+                        }
+                    });
                     let mut clickable = card.response.rect;
                     clickable.max.x -= 38.;
                     if ui
@@ -688,55 +650,52 @@ impl CalendarApp {
     fn editor_window(&mut self, ctx: &Context) {
         let mut save = false;
         let mut cancel = false;
-        Modal::new(Id::new("event-editor")).show(ctx, |ui| {
-            ui.set_width(380.);
-            ui.heading(if self.editor.as_ref().is_some_and(|e| e.id.is_some()) {
-                tr("Edit event")
-            } else {
-                tr("New event")
-            });
-            ui.add_space(6.);
-            let editor = self.editor.as_mut().unwrap();
-            ui.label(tr("Date (YYYY-MM-DD)"));
-            ui.add(TextEdit::singleline(&mut editor.date_text).desired_width(f32::INFINITY));
-            ui.label(tr("Title"));
-            ui.add(TextEdit::singleline(&mut editor.title).desired_width(f32::INFINITY));
-            ui.checkbox(&mut editor.all_day, tr("All day"));
-            if !editor.all_day {
-                ui.horizontal(|ui| {
-                    ui.label(tr("From"));
-                    ui.add(TextEdit::singleline(&mut editor.start).desired_width(90.));
-                    ui.label(tr("To"));
-                    ui.add(TextEdit::singleline(&mut editor.end).desired_width(90.));
+        Modal::new(Id::new("event-editor"))
+            .frame(frames::dialog())
+            .show(ctx, |ui| {
+                ui.set_width(380.);
+                ui.heading(if self.editor.as_ref().is_some_and(|e| e.id.is_some()) {
+                    tr("Edit event")
+                } else {
+                    tr("New event")
                 });
-            }
-            ui.label(tr("Description"));
-            ScrollArea::vertical().max_height(100.).show(ui, |ui| {
-                ui.add(
-                    TextEdit::multiline(&mut editor.description)
-                        .desired_rows(4)
-                        .desired_width(f32::INFINITY),
-                );
-            });
-            if !editor.error.is_empty() {
-                ui.colored_label(Color32::from_rgb(190, 56, 55), &editor.error);
-            }
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    cancel = true;
+                ui.add_space(6.);
+                let editor = self.editor.as_mut().unwrap();
+                ui.label(tr("Date (YYYY-MM-DD)"));
+                ui.add(TextEdit::singleline(&mut editor.date_text).desired_width(f32::INFINITY));
+                ui.label(tr("Title"));
+                ui.add(TextEdit::singleline(&mut editor.title).desired_width(f32::INFINITY));
+                ui.checkbox(&mut editor.all_day, tr("All day"));
+                if !editor.all_day {
+                    ui.horizontal(|ui| {
+                        ui.label(tr("From"));
+                        ui.add(TextEdit::singleline(&mut editor.start).desired_width(90.));
+                        ui.label(tr("To"));
+                        ui.add(TextEdit::singleline(&mut editor.end).desired_width(90.));
+                    });
                 }
-                if ui
-                    .add(
-                        Button::new(RichText::new(tr("Save")).color(Color32::WHITE))
-                            .fill(theme::accent()),
-                    )
-                    .clicked()
-                {
-                    save = true;
+                ui.label(tr("Description"));
+                ScrollArea::vertical().max_height(100.).show(ui, |ui| {
+                    ui.add(
+                        TextEdit::multiline(&mut editor.description)
+                            .desired_rows(4)
+                            .desired_width(f32::INFINITY),
+                    );
+                });
+                if !editor.error.is_empty() {
+                    ui.colored_label(Color32::from_rgb(190, 56, 55), &editor.error);
                 }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape))
+                    {
+                        cancel = true;
+                    }
+                    if ui.add(theme::palette().primary(tr("Save"))).clicked() {
+                        save = true;
+                    }
+                });
             });
-        });
         if cancel {
             self.editor = None;
         } else if save {
@@ -747,24 +706,26 @@ impl CalendarApp {
     fn delete_window(&mut self, ctx: &Context, id: u64) {
         let mut cancel = false;
         let mut remove = false;
-        Modal::new(Id::new("delete-event")).show(ctx, |ui| {
-            ui.heading(tr("Delete event?"));
-            ui.label(tr("This event will be permanently deleted."));
-            ui.horizontal(|ui| {
-                if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    cancel = true;
-                }
-                if ui
-                    .add(
-                        Button::new(RichText::new(tr("Delete")).color(Color32::WHITE))
-                            .fill(Color32::from_rgb(205, 61, 58)),
-                    )
-                    .clicked()
-                {
-                    remove = true;
-                }
+        Modal::new(Id::new("delete-event"))
+            .frame(frames::dialog())
+            .show(ctx, |ui| {
+                ui.heading(tr("Delete event?"));
+                ui.label(tr("This event will be permanently deleted."));
+                ui.horizontal(|ui| {
+                    if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape))
+                    {
+                        cancel = true;
+                    }
+                    if ui
+                        .add(
+                            theme::palette().destructive(tr("Delete")),
+                        )
+                        .clicked()
+                    {
+                        remove = true;
+                    }
+                });
             });
-        });
         if cancel {
             self.delete = None;
         } else if remove {

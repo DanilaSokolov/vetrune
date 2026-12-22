@@ -11,11 +11,13 @@ FROM rust:slim-trixie AS build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
 WORKDIR /src
 COPY Cargo.* ./
-RUN mkdir src && echo 'fn main(){}' > src/main.rs && cargo build --release --locked -j 4 && rm src/main.rs
+COPY ui/Cargo.toml ui/
+RUN mkdir src ui/src && touch ui/src/lib.rs && echo 'fn main(){}' > src/main.rs && cargo build --release --locked -j 4 && rm src/main.rs ui/src/lib.rs
+COPY ui/src ui/src
 COPY shared/keyboard.rs shared/display.rs shared/preferences.rs shared/landscape.rs shared/monitors.rs shared/
 COPY locales locales
 COPY src src
-RUN touch src/main.rs && cargo test --release --locked -j 4 && cargo build --release --locked -j 4 && strip target/release/desktop
+RUN touch src/main.rs ui/src/lib.rs && cargo test --release --locked -j 4 && cargo build --release --locked -j 4 && strip target/release/desktop
 FROM rust:slim-trixie AS vnc-build
 WORKDIR /vnc
 COPY docker/bridge/ ./
@@ -35,9 +37,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-bin 
 COPY --from=compositor /compositor/target/release/vetrune-compositor /usr/local/bin/
 COPY --chmod=0440 docker/vetrune-store.sudoers /etc/sudoers.d/vetrune-store
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo && visudo -c && touch /etc/vetrune-demo
+RUN apt-get update && apt-get install -y --no-install-recommends xdg-desktop-portal curl
 COPY --from=build /src/target/release/desktop /usr/local/bin/
 COPY share /usr/local/share/
-COPY docker/vetrune-install-preview.desktop /usr/local/share/applications/
+COPY share/xdg-desktop-portal /usr/share/xdg-desktop-portal
 ENV XDG_CURRENT_DESKTOP=Vetrune
 RUN for app in editor files settings terminal apps store monitor calendar notes mail; do ln -s /usr/local/bin/desktop "/usr/local/bin/vetrune-$app" || exit 1; done
 COPY wayland.sh /wayland.sh

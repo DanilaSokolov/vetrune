@@ -1,13 +1,14 @@
 use super::*;
 use crate::{
-    appicons, material,
+    appicons,
     theme::{self, rgb},
 };
 use chrono::{DateTime, Local};
+use vetrune_ui::frames;
 
-fn primary(text: &str) -> Button<'_> {
-    Button::new(RichText::new(text).color(Color32::WHITE).size(14.))
-        .fill(theme::accent())
+fn primary(text: &str) -> Button<'static> {
+    theme::palette()
+        .primary(RichText::new(text).size(14.))
         .corner_radius(15)
         .min_size(vec2(100., 31.))
 }
@@ -60,25 +61,22 @@ fn server(ui: &mut Ui, label: &str, host: &mut String, port: &mut u16, hint: &st
 impl Mail {
     pub(super) fn show(&mut self, ctx: &Context) {
         CentralPanel::default()
-            .frame(Frame::new().fill(Color32::WHITE).corner_radius(22))
+            .frame(
+                Frame::NONE
+                    .fill(Color32::TRANSPARENT)
+                    .corner_radius(24)
+                    .inner_margin(7.),
+            )
             .show(ctx, |ui| {
                 let r = ui.max_rect();
                 let split = r.left() + (r.width() * 0.355).clamp(274., 390.);
                 let top = r.top() + 27.;
                 let mut rail = r;
                 rail.max.x = split;
-                ui.painter().rect_filled(
-                    rail,
-                    CornerRadius {
-                        nw: 22,
-                        sw: 22,
-                        ..Default::default()
-                    },
-                    rgb(0xeff3fa),
-                );
+                theme::palette().sheet(ui, rail, Color32::WHITE, theme::classic());
                 ui.painter()
                     .vline(split, r.y_range(), Stroke::new(1_f32, rgb(0xe1e6ed)));
-                material::lights(ui, pos2(r.left() + 23., top));
+                crate::accessibility::window_controls(ui, pos2(r.left() + 23., top));
                 ui.painter().text(
                     pos2(r.left() + 91., top),
                     Align2::LEFT_CENTER,
@@ -87,12 +85,7 @@ impl Mail {
                     rgb(0x20252c),
                 );
                 let drag = Rect::from_min_max(r.min + vec2(80., 0.), pos2(split - 113., top + 20.));
-                if ui
-                    .interact(drag, ui.id().with("drag"), Sense::drag())
-                    .drag_started()
-                {
-                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
-                }
+                vetrune_ui::window::drag_area(ui, drag, ui.id().with("drag"));
                 if let Some(error) = &self.fatal {
                     ui.centered_and_justified(|ui| {
                         ui.label(format!("{}\n{}", tr("Could not open local mail"), error));
@@ -185,7 +178,8 @@ impl Mail {
         if left
             .add_enabled(
                 !busy,
-                Button::new(tr("Open local mail"))
+                theme::palette()
+                    .primary(tr("Open local mail"))
                     .corner_radius(14)
                     .min_size(vec2(160., 30.)),
             )
@@ -197,98 +191,102 @@ impl Mail {
         }
         let mut right = ui.new_child(UiBuilder::new().max_rect(pane));
         right.add_enabled_ui(!busy, |ui| {
-            ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.add_space(((pane.height() - 433.) / 2.).max(0.));
-                    ui.label(
-                        RichText::new(tr("Connect your mailbox"))
-                            .size(23.)
-                            .color(rgb(0x212a39)),
-                    );
-                    ui.add_space(9.);
-                    field(
-                        ui,
-                        "Email address",
-                        &mut self.form.email,
-                        "name@example.org",
-                    );
-                    field(
-                        ui,
-                        "Mail login",
-                        &mut self.form.login,
-                        tr("Same as email address"),
-                    );
-                    server(
-                        ui,
-                        "IMAP · TLS",
-                        &mut self.form.imap,
-                        &mut self.form.imap_port,
-                        "imap.example.org",
-                    );
-                    server(
-                        ui,
-                        "SMTP",
-                        &mut self.form.smtp,
-                        &mut self.form.smtp_port,
-                        "smtp.example.org",
-                    );
-                    ui.horizontal(|ui| {
-                        if ui
-                            .selectable_label(!self.form.starttls, "TLS · 465")
-                            .clicked()
-                        {
-                            self.form.starttls = false;
-                            self.form.smtp_port = 465;
-                        }
-                        if ui
-                            .selectable_label(self.form.starttls, "STARTTLS · 587")
-                            .clicked()
-                        {
-                            self.form.starttls = true;
-                            self.form.smtp_port = 587;
-                        }
-                    });
-                    ui.add_space(4.);
-                    ui.label(tr("Password"));
-                    let pw = ui.add_sized(
-                        [ui.available_width(), 29.],
-                        TextEdit::singleline(&mut *self.secret)
-                            .hint_text(tr("Password"))
-                            .password(true)
-                            .char_limit(1024)
-                            .margin(vec2(8., 5.)),
-                    );
-                    ui.add_space(10.);
-                    let ok = !self.secret.is_empty()
-                        && self.form.email.contains('@')
-                        && !self.form.imap.trim().is_empty()
-                        && !self.form.smtp.trim().is_empty();
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(ok, primary(tr("Connect"))).clicked()
-                            || (ok && pw.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
-                        {
-                            for s in [
-                                &mut self.form.email,
-                                &mut self.form.login,
-                                &mut self.form.imap,
-                                &mut self.form.smtp,
-                            ] {
-                                *s = s.trim().to_owned();
+            frames::card().show(ui, |ui| {
+                ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add_space(((pane.height() - 433.) / 2.).max(0.));
+                        ui.label(
+                            RichText::new(tr("Connect your mailbox"))
+                                .size(23.)
+                                .color(rgb(0x212a39)),
+                        );
+                        ui.add_space(9.);
+                        field(
+                            ui,
+                            "Email address",
+                            &mut self.form.email,
+                            "name@example.org",
+                        );
+                        field(
+                            ui,
+                            "Mail login",
+                            &mut self.form.login,
+                            tr("Same as email address"),
+                        );
+                        server(
+                            ui,
+                            "IMAP · TLS",
+                            &mut self.form.imap,
+                            &mut self.form.imap_port,
+                            "imap.example.org",
+                        );
+                        server(
+                            ui,
+                            "SMTP",
+                            &mut self.form.smtp,
+                            &mut self.form.smtp_port,
+                            "smtp.example.org",
+                        );
+                        ui.horizontal(|ui| {
+                            if ui
+                                .selectable_label(!self.form.starttls, "TLS · 465")
+                                .clicked()
+                            {
+                                self.form.starttls = false;
+                                self.form.smtp_port = 465;
                             }
-                            self.start(ui.ctx(), Job::Connect);
-                        }
-                        if !self.password.is_empty() && ui.button(tr("Cancel")).clicked() {
-                            self.secret.zeroize();
-                            self.setup = false;
-                            self.status = "";
-                        }
-                        if !self.password.is_empty() && ui.button(tr("Disconnect")).clicked() {
-                            self.disconnect();
-                        }
+                            if ui
+                                .selectable_label(self.form.starttls, "STARTTLS · 587")
+                                .clicked()
+                            {
+                                self.form.starttls = true;
+                                self.form.smtp_port = 587;
+                            }
+                        });
+                        ui.add_space(4.);
+                        ui.label(tr("Password"));
+                        let pw = ui.add_sized(
+                            [ui.available_width(), 29.],
+                            TextEdit::singleline(&mut *self.secret)
+                                .hint_text(tr("Password"))
+                                .password(true)
+                                .char_limit(1024)
+                                .margin(vec2(8., 5.)),
+                        );
+                        ui.add_space(10.);
+                        let ok = !self.secret.is_empty()
+                            && self.form.email.contains('@')
+                            && !self.form.imap.trim().is_empty()
+                            && !self.form.smtp.trim().is_empty();
+                        ui.horizontal(|ui| {
+                            if ui.add_enabled(ok, primary(tr("Connect"))).clicked()
+                                || (ok
+                                    && pw.lost_focus()
+                                    && ui.input(|i| i.key_pressed(Key::Enter)))
+                            {
+                                for s in [
+                                    &mut self.form.email,
+                                    &mut self.form.login,
+                                    &mut self.form.imap,
+                                    &mut self.form.smtp,
+                                ] {
+                                    *s = s.trim().to_owned();
+                                }
+                                self.start(ui.ctx(), Job::Connect);
+                            }
+                            if !self.password.is_empty() && ui.button(tr("Cancel")).clicked() {
+                                self.secret.zeroize();
+                                self.setup = false;
+                                self.status = "";
+                            }
+                            if !self.password.is_empty() && ui.button(tr("Disconnect")).clicked() {
+                                self.disconnect();
+                            }
+                        });
                     });
-                });
+            });
         });
     }
 
@@ -634,45 +632,48 @@ impl Mail {
             self.confirm = None;
             return;
         };
-        Modal::new(Id::new("confirm-mail")).show(ctx, |ui| {
-            ui.set_width(360.);
-            ui.heading(tr(if send {
-                "Send this message?"
-            } else {
-                "Delete draft?"
-            }));
-            let d = &self.local.drafts[i];
-            if send {
-                ui.label(format!("{}  →  {}", self.local.account.email, d.to));
-                if d.uncertain {
-                    ui.colored_label(
-                        Color32::DARK_RED,
-                        tr("Delivery unknown. Check before resending."),
-                    );
-                }
-            }
-            ui.label(heading(&d.subject));
-            ui.add_space(10.);
-            ui.horizontal(|ui| {
-                if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
-                    self.confirm = None;
-                }
-                if ui
-                    .add(primary(tr(if send { "Send mail" } else { "Delete" })))
-                    .clicked()
-                {
-                    self.confirm = None;
-                    if send {
-                        self.start(ctx, Job::Send);
-                    } else {
-                        self.local.drafts.remove(i);
-                        self.index = None;
-                        self.changed();
-                        self.save();
+        Modal::new(Id::new("confirm-mail"))
+            .frame(frames::dialog())
+            .show(ctx, |ui| {
+                ui.set_width(360.);
+                ui.heading(tr(if send {
+                    "Send this message?"
+                } else {
+                    "Delete draft?"
+                }));
+                let d = &self.local.drafts[i];
+                if send {
+                    ui.label(format!("{}  →  {}", self.local.account.email, d.to));
+                    if d.uncertain {
+                        ui.colored_label(
+                            Color32::DARK_RED,
+                            tr("Delivery unknown. Check before resending."),
+                        );
                     }
                 }
+                ui.label(heading(&d.subject));
+                ui.add_space(10.);
+                ui.horizontal(|ui| {
+                    if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape))
+                    {
+                        self.confirm = None;
+                    }
+                    if ui
+                        .add(primary(tr(if send { "Send mail" } else { "Delete" })))
+                        .clicked()
+                    {
+                        self.confirm = None;
+                        if send {
+                            self.start(ctx, Job::Send);
+                        } else {
+                            self.local.drafts.remove(i);
+                            self.index = None;
+                            self.changed();
+                            self.save();
+                        }
+                    }
+                });
             });
-        });
     }
 }
 

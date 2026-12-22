@@ -2,7 +2,7 @@
 use crate::{
     glyph,
     i18n::{self, tr},
-    theme::rgb,
+    theme::{self, rgb},
 };
 use eframe::egui::*;
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ use std::{
     io,
     time::{Duration, Instant},
 };
+use vetrune_ui::frames;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Note {
@@ -43,8 +44,7 @@ pub fn run() -> eframe::Result {
         "vetrune-notes",
         options,
         Box::new(|cc| {
-            crate::install_fonts(&cc.egui_ctx);
-            cc.egui_ctx.set_visuals(Visuals::light());
+            crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(NotesApp::load()))
         }),
     )
@@ -233,7 +233,7 @@ impl NotesApp {
                             rect,
                             12.,
                             if active {
-                                rgb(0xffdf86)
+                                theme::selection()
                             } else {
                                 Color32::from_black_alpha(10)
                             },
@@ -297,8 +297,8 @@ impl NotesApp {
                     ui.add_space(9.);
                     if ui
                         .add(
-                            Button::new(tr("New note"))
-                                .fill(rgb(0xffdf86))
+                            theme::palette()
+                                .primary(tr("New note"))
                                 .corner_radius(15.)
                                 .min_size(vec2(165., 32.)),
                         )
@@ -356,28 +356,15 @@ impl NotesApp {
         let top = r.top() + 27.;
         let mut rail = r;
         rail.max.x = split;
-        ui.painter().rect_filled(
-            rail,
-            CornerRadius {
-                nw: 22,
-                sw: 22,
-                ..Default::default()
-            },
-            rgb(0xf0f1f5),
-        );
+        theme::palette().sheet(ui, rail, Color32::WHITE, theme::classic());
         ui.painter().vline(
             split,
             r.y_range(),
             Stroke::new(1_f32, Color32::from_black_alpha(24)),
         );
         let drag = Rect::from_min_max(r.min + vec2(80., 0.), pos2(r.right() - 115., top + 23.));
-        if ui
-            .interact(drag, ui.id().with("drag"), Sense::drag())
-            .drag_started()
-        {
-            ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
-        }
-        crate::material::lights(ui, pos2(r.left() + 23., top));
+        vetrune_ui::window::drag_area(ui, drag, ui.id().with("drag"));
+        crate::accessibility::window_controls(ui, pos2(r.left() + 23., top));
         ui.painter().text(
             pos2(r.left() + 91., top),
             Align2::LEFT_CENTER,
@@ -449,24 +436,16 @@ impl NotesApp {
 }
 
 fn tool(ui: &mut Ui, center: Pos2, key: &str, tip: &str, active: bool) -> bool {
-    let hit = ui
-        .interact(
-            Rect::from_center_size(center, Vec2::splat(33.)),
-            ui.id().with(key),
-            Sense::click(),
+    theme::palette()
+        .icon_button_at(
+            ui,
+            ui.id().with(("notes-tool", key)),
+            center,
+            key,
+            tip,
+            active,
         )
-        .on_hover_text(tip);
-    ui.painter().circle_filled(
-        center,
-        16.,
-        if active {
-            rgb(0xffdc72)
-        } else {
-            Color32::from_black_alpha(if hit.hovered() { 26 } else { 10 })
-        },
-    );
-    glyph::draw(ui.painter(), center, 17., key, rgb(0x343842));
-    hit.clicked()
+        .clicked()
 }
 
 impl eframe::App for NotesApp {
@@ -482,50 +461,59 @@ impl eframe::App for NotesApp {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
         CentralPanel::default()
-            .frame(Frame::new().fill(rgb(0xffffff)).corner_radius(22))
+            .frame(
+                Frame::NONE
+                    .fill(Color32::TRANSPARENT)
+                    .corner_radius(24)
+                    .inner_margin(7.),
+            )
             .show(ctx, |ui| self.panel(ui));
         if self.confirm_delete && self.error.is_none() {
-            Modal::new(Id::new("delete-note")).show(ctx, |ui| {
-                ui.heading(tr("Delete note?"));
-                ui.label(tr("This note will be permanently deleted."));
-                ui.add_space(8.);
-                ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape))
-                    {
-                        self.confirm_delete = false;
-                    }
-                    if ui
-                        .add(
-                            Button::new(RichText::new(tr("Delete")).color(Color32::WHITE))
-                                .fill(rgb(0xcd3d3a)),
-                        )
-                        .clicked()
-                    {
-                        self.delete();
-                    }
-                });
-            });
-        }
-        if let Some(error) = self.error.clone() {
-            Modal::new(Id::new("notes-error")).show(ctx, |ui| {
-                ui.set_max_width(380.);
-                ui.heading(tr("Notes error"));
-                ui.label(error);
-                if self.store.is_none() {
-                    if ui.button(tr("Close")).clicked() {
-                        ctx.send_viewport_cmd(ViewportCommand::Close);
-                    }
-                } else {
+            Modal::new(Id::new("delete-note"))
+                .frame(frames::dialog())
+                .show(ctx, |ui| {
+                    ui.heading(tr("Delete note?"));
+                    ui.label(tr("This note will be permanently deleted."));
+                    ui.add_space(8.);
                     ui.horizontal(|ui| {
-                        if ui.button(tr("Retry")).clicked() {
-                            self.save();
+                        if ui.button(tr("Cancel")).clicked()
+                            || ui.input(|i| i.key_pressed(Key::Escape))
+                        {
+                            self.confirm_delete = false;
                         }
-                        if ui.button(tr("Close")).clicked() {
-                            self.error = None;
+                        if ui
+                            .add(
+                                theme::palette().destructive(tr("Delete")),
+                            )
+                            .clicked()
+                        {
+                            self.delete();
                         }
                     });
-                }
-            });
+                });
+        }
+        if let Some(error) = self.error.clone() {
+            Modal::new(Id::new("notes-error"))
+                .frame(frames::dialog())
+                .show(ctx, |ui| {
+                    ui.set_max_width(380.);
+                    ui.heading(tr("Notes error"));
+                    ui.label(error);
+                    if self.store.is_none() {
+                        if ui.button(tr("Close")).clicked() {
+                            ctx.send_viewport_cmd(ViewportCommand::Close);
+                        }
+                    } else {
+                        ui.horizontal(|ui| {
+                            if ui.button(tr("Retry")).clicked() {
+                                self.save();
+                            }
+                            if ui.button(tr("Close")).clicked() {
+                                self.error = None;
+                            }
+                        });
+                    }
+                });
         }
         if let Some(due) = self.save_due {
             if due <= Instant::now() {

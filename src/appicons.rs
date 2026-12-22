@@ -148,6 +148,7 @@ pub fn draw(p: &Painter, r: Rect, key: &str) {
         "monitor" => system::monitor(&mut icon),
         "settings" => system::settings(&mut icon),
         "applications" => collection(&mut icon),
+        "ui-gallery" => gallery(&mut icon),
         "tour" => tour(&mut icon),
         "store" => store(&mut icon),
         "trash" | "trash-full" => bin(&mut icon, key == "trash-full"),
@@ -333,6 +334,28 @@ fn collection(i: &mut Icon) {
             dark,
         );
     }
+}
+
+fn gallery(i: &mut Icon) {
+    i.shadow(32., 56., 34.);
+    for (y, light, dark) in [
+        (42., 0x9382ff, 0x5533bd),
+        (31., 0x7cdfff, 0x204de0),
+        (20., 0xf6ffff, 0x57bfff),
+    ] {
+        i.facet(
+            &[(3., y), (32., y - 16.), (61., y), (32., y + 16.)],
+            6.,
+            light,
+            dark,
+        );
+    }
+    i.facet(
+        &[(20., 20.), (32., 13.), (44., 20.), (32., 27.)],
+        3.,
+        0x6075f5,
+        0x3734ba,
+    );
 }
 
 fn store(i: &mut Icon) {

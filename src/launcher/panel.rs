@@ -144,12 +144,8 @@ impl eframe::App for Launcher {
         let glass = crate::windows::wayland() && !theme::classic();
         CentralPanel::default()
             .frame(
-                Frame::NONE
-                    .fill(if glass {
-                        fill.gamma_multiply(0.28)
-                    } else {
-                        fill.gamma_multiply(0.94)
-                    })
+                theme::palette().window()
+                    .fill(fill.gamma_multiply(if glass { 0.28 } else { 0.94 }))
                     .corner_radius(26)
                     .stroke(Stroke::new(1_f32, Color32::from_white_alpha(210)))
                     .inner_margin(Margin::symmetric(21, 13)),
@@ -419,10 +415,7 @@ impl Launcher {
         Popup::menu(&more)
             .width(235.)
             .frame(
-                Frame::popup(ui.style())
-                    .corner_radius(16)
-                    .inner_margin(9)
-                    .fill(Color32::from_white_alpha(248)),
+                vetrune_ui::frames::menu().inner_margin(9),
             )
             .show(|ui| {
                 ui.set_width(235.);
@@ -536,7 +529,15 @@ impl Launcher {
             }
             let response = ui.interact(rect, Id::new(("category", cat)), Sense::click());
             let selected = self.category == cat;
-            if selected || response.hovered() {
+            response.widget_info(|| {
+                WidgetInfo::selected(
+                    WidgetType::SelectableLabel,
+                    ui.is_enabled(),
+                    selected,
+                    label,
+                )
+            });
+            if selected || response.hovered() || response.has_focus() {
                 p.rect_filled(
                     rect,
                     15,
@@ -646,6 +647,9 @@ impl Launcher {
                     .apps
                     .iter()
                     .find(|a| match &a.target {
+                        LaunchTarget::Gallery => {
+                            crate::class_matches(&win.class, crate::gallery::ID)
+                        }
                         LaunchTarget::Command(cmd) => crate::class_matches(&win.class, cmd),
                         _ => a.name.eq_ignore_ascii_case(&win.class),
                     })
@@ -673,6 +677,14 @@ impl Launcher {
                 )
             }
         };
+        hit.widget_info(|| {
+            WidgetInfo::selected(
+                WidgetType::SelectableLabel,
+                ui.is_enabled(),
+                selected,
+                &name,
+            )
+        });
         let press = hit.is_pointer_button_down_on();
         let hover_t = ui
             .ctx()

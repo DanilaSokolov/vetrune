@@ -1,0 +1,10 @@
+[package]
+name = "vetrune-ui"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Reusable egui components and window decorations for Vetrune"
+repository = "https://github.com/DanilaSokolov/vetrune"
+
+[dependencies]
+egui = { version = "0.32", default-features = false }

@@ -4,6 +4,10 @@
 //! their worker thread. No command is passed through a shell, and none of the
 //! backends can install, update, or remove a package.
 
+mod appstream;
+pub(crate) mod catalog;
+pub(crate) mod popular;
+
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
@@ -319,6 +323,10 @@ fn debian_metadata(
     let mut packages = Vec::new();
     let installed = dpkg_installed(names, errors);
     for fields in apt_stanzas(&output.stdout) {
+        // APT can also return installed-only entries from dpkg's status file.
+        if fallback.is_empty() && !fields.contains_key("Filename") {
+            continue;
+        }
         let Some(name) = fields.get("Package").cloned() else {
             continue;
         };

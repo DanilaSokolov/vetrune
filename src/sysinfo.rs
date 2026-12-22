@@ -70,11 +70,7 @@ impl SystemInfo {
                 let gap = (12. * scale).round();
                 ui.spacing_mut().item_spacing = Vec2::splat(gap);
                 let wide = ui.available_width() >= 2. * 345. * scale + gap;
-                let panel = Frame::NONE
-                    .fill(Color32::from_white_alpha(242))
-                    .stroke(Stroke::new(1_f32, Color32::from_black_alpha(12)))
-                    .corner_radius(15)
-                    .inner_margin((14. * scale).round() as i8);
+                let panel = vetrune_ui::frames::card().inner_margin((14. * scale).round() as i8);
                 panel.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     header(ui, &self.linux_distribution, scale);

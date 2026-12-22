@@ -1,0 +1,12 @@
+[workspace]
+members = ["vendor/vetrune-ui"]
+resolver = "3"
+
+[package]
+name = "@APP@"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+vetrune-ui = { path = "vendor/vetrune-ui" }
+eframe = { version = "0.32", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
