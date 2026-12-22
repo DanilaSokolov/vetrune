@@ -144,7 +144,10 @@ make_rpm() {
     install_runtime "$staging" "$rpm_lock" "$rpm_fingerprint"
     local top=$work/rpm-top
     mkdir -p "$top/SOURCES" "$top/SPECS" "$top/BUILD" "$top/BUILDROOT" "$top/RPMS" "$top/SRPMS"
-    tar -C "$staging" -czf "$top/SOURCES/vetrune-runtime.tar.gz" .
+    # Some emulated Fedora hosts lack the syscalls used by GNU tar on extraction.
+    local archiver=tar
+    if command -v bsdtar >/dev/null; then archiver=bsdtar; fi
+    "$archiver" -C "$staging" -czf "$top/SOURCES/vetrune-runtime.tar.gz" .
     cat > "$top/SPECS/vetrune-desktop.spec" <<SPEC
 Name:           vetrune-desktop
 Version:        ${version}
@@ -204,7 +207,7 @@ native applications and selectable monitor configuration.
 
 %prep
 mkdir -p payload
-tar -xzf %{SOURCE0} -C payload
+${archiver} -xzf %{SOURCE0} -C payload
 
 %build
 

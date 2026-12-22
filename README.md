@@ -118,7 +118,7 @@ sudo apt install build-essential pkg-config libxkbcommon-dev libseat-dev \
 ```sh
 sudo dnf install gcc gcc-c++ make pkgconf-pkg-config libxkbcommon-devel \
   libseat-devel libinput-devel systemd-devel libdrm-devel pam-devel \
-  wayland-devel rpm-build tar gzip findutils file
+  wayland-devel rpm-build tar bsdtar gzip findutils file
 ```
 
 **Arch Linux**

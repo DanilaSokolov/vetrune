@@ -8,6 +8,9 @@ backup=('etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
 arch=('x86_64' 'aarch64')
 license=('MIT')
+# Cargo uses lld to link Rust with native objects. Keep makepkg from
+# converting C objects in dependency archives to GCC-only LTO bytecode.
+options=('!lto')
 depends=(
     'coreutils'
     'pam'
