@@ -1,10 +1,12 @@
 # Vetrune Desktop
 
-[Русская документация](README.ru.md) · [Screenshots](#screenshots) · [Arch installer](#arch-linux-installation-walkthrough) · [Try Vetrune](#try-vetrune) · [Build](#build-from-source) · [Install](#install-on-linux) · [MIT license](LICENSE)
+**Vetrune is an experimental Linux desktop environment written in Rust.** Its Wayland compositor uses Smithay for window management and input. The desktop includes a Dock, file manager, terminal, text editor and system monitor.
 
-Vetrune is an experimental Linux desktop environment written in Rust. It pairs a Wayland compositor built on Smithay with a desktop shell, a Dock and a set of native applications. Run it in a window to explore the desktop, or start a Linux session directly on DRM/KMS with Vulkan.
+[**Download nightly**](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Try in Docker](#try-vetrune) · [Screenshots](#screenshots) · [Install on Linux](#install-on-linux) · [Build from source](#build-from-source) · [Русский](README.ru.md)
 
-![Vetrune Desktop with Files, Terminal and the Dock](docs/screenshots/desktop.png)
+[![Vetrune on Debian with Files, Terminal and the Dock](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)
+
+Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
 ## Linux builds
 
@@ -14,33 +16,19 @@ Vetrune is an experimental Linux desktop environment written in Rust. It pairs a
 | Fedora 44 | [![Fedora 44 build](https://github.com/DanilaSokolov/vetrune/actions/workflows/fedora.yml/badge.svg)](https://github.com/DanilaSokolov/vetrune/actions/workflows/fedora.yml) | `.rpm` and `.run` | [Guide](linux/packages/README.md) |
 | Arch Linux | [![Arch Linux build](https://github.com/DanilaSokolov/vetrune/actions/workflows/arch.yml/badge.svg)](https://github.com/DanilaSokolov/vetrune/actions/workflows/arch.yml) | `.pkg.tar.zst` | [Guide](arch/README.md) |
 
-[Stable releases](https://github.com/DanilaSokolov/vetrune/releases/latest) · [Latest nightly build](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Release workflow](https://github.com/DanilaSokolov/vetrune/actions/workflows/release.yml)
+[All releases](https://github.com/DanilaSokolov/vetrune/releases) · [Arch Linux installer walkthrough](#arch-linux-installation-walkthrough) · [Release workflow](https://github.com/DanilaSokolov/vetrune/actions/workflows/release.yml) · [MIT license](LICENSE)
 
 Each release includes three native packages, the Debian and Fedora graphical installers, and a single `SHA256SUMS` file. Download the file for your distribution and `SHA256SUMS` into an empty directory, then run `sha256sum --check --ignore-missing SHA256SUMS` there. Each downloaded file should report `OK`. The per-distribution workflows also retain build artifacts for 14 days.
-
-### Release channels
-
-- **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.1.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.1.0 -m "Vetrune 0.1.0"` followed by `git push origin v0.1.0`. Use a new version for the next stable release.
-
-The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
-
-## Get the source
-
-Install Git and clone the repository. All build and preview commands below start in the repository root.
-
-```sh
-git clone https://github.com/DanilaSokolov/vetrune.git
-cd vetrune
-```
 
 ## Try Vetrune
 
 ### In a browser
 
-Install Docker with Compose v2, then run this command from the project directory.
+With Git and Docker Compose v2 installed, run the following commands. This starts a local preview without replacing your desktop session.
 
 ```sh
+git clone https://github.com/DanilaSokolov/vetrune.git
+cd vetrune
 VETRUNE_LANGUAGE=en docker compose -f compose.wayland.yaml up -d --build
 ```
 
@@ -107,6 +95,8 @@ To explore the same screens from a Linux desktop, run `cargo run --release --loc
 User settings live under `$XDG_CONFIG_HOME/vetrune`, normally `~/.config/vetrune`. Terminal settings are stored in `terminal.json`. For a custom theme, copy [Iris](themes/Iris/theme.json) into a new theme directory and follow the [theme guide](THEMES.md).
 
 ## Build from source
+
+Start in the repository root. If you need a checkout, run `git clone https://github.com/DanilaSokolov/vetrune.git` and then `cd vetrune`.
 
 ### Native Linux build
 
@@ -234,6 +224,15 @@ sudo ./arch/live/build-iso.sh "$package" /var/tmp/vetrune-iso
 Boot the resulting ISO in UEFI mode with Secure Boot disabled. The [Arch installer](arch/live/README.md) requires network access and an empty internal drive of at least 32 GiB. Back up your files first. The installer is designed for a fresh installation. It does not preserve existing partitions or set up dual boot. Check the target drive and partition plan carefully before confirming. When the installation completes, remove the live medium and reboot.
 
 ## Development
+
+### Release channels
+
+- **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
+- **Stable** builds all three packages from a version tag such as `v0.1.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.1.0 -m "Vetrune 0.1.0"` followed by `git push origin v0.1.0`. Use a new version for the next stable release.
+
+The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
+
+### Project structure
 
 | Path | Purpose |
 | --- | --- |

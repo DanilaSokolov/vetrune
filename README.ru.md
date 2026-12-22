@@ -1,19 +1,36 @@
 # Vetrune Desktop
 
-[English](README.md) · [Сборки Linux](README.md#linux-builds) · [Снимки экрана](README.md#screenshots) · [Лицензия MIT](LICENSE)
+**Vetrune — экспериментальная среда рабочего стола для Linux, написанная на Rust.** За управление окнами и ввод отвечает композитор Wayland на базе Smithay. В комплект входят Dock, файловый менеджер, терминал, редактор текста и системный монитор.
 
-[Нативные установщики Arch Linux, Debian 13 и Fedora 44](linux/live/README.md) · Выбор ядра, графических драйверов и дополнительных пакетов для каждой системы.
+[**Скачать nightly**](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Запуск в Docker](#попробовать-в-docker) · [Скриншоты](README.md#screenshots) · [Установка](#готовые-сборки-для-linux) · [Сборка из исходников](README.md#build-from-source) · [English](README.md)
 
-![Vetrune](src/vetrune.svg)
+[![Vetrune в Debian с открытыми окнами «Файлы» и «Терминал»](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)
 
+Vetrune можно установить рядом с текущим рабочим столом на **Debian 13, Fedora 44 и Arch Linux**. Для запуска на оборудовании используются DRM/KMS и Vulkan. [Руководство по графике](GPU.md) описывает поддержку видеокарт и запуск через Metal на Mac.
 
-**Нативное окно с GPU** запускается через `./gpu.sh`. Для просмотра экрана входа выполните `./gpu.sh --login-preview`. На Linux без Docker используйте `./linux-native.sh`. [Инструкция по Metal, Vulkan и входу в Linux](GPU.md).
+## Попробовать в Docker
 
-На Mac выполните `./mac.sh` и [откройте рабочий стол](http://127.0.0.1:6082/vnc.html?autoconnect=1&resize=scale). Профиль использует постоянный Docker-том для /home/demo и tmpfs для двух системных шрифтов, значка «Приложения» и значков папок и Dock. Остановка через `docker compose -p vetrune-mac -f compose.mac.yaml down`. В профиле `compose.wayland.yaml` на порту 6081 каталог `local-fonts/` подключается только для чтения. Чтобы использовать резервные шрифты, отключите локальные шрифты в настройках оформления.
+Для запуска в браузере понадобятся Git и Docker с Compose v2. Команды запустят отдельный сеанс Wayland с русским интерфейсом.
+
+```sh
+git clone https://github.com/DanilaSokolov/vetrune.git
+cd vetrune
+VETRUNE_LANGUAGE=ru docker compose -f compose.wayland.yaml up -d --build
+```
+
+После сборки [откройте рабочий стол в браузере](http://127.0.0.1:6081/vnc.html?autoconnect=1&resize=scale). Подключение работает без пароля. Оставьте порт доступным только на `127.0.0.1`. Для остановки выполните `docker compose -f compose.wayland.yaml down`.
+
+### Другие способы запуска
+
+- `./gpu.sh` открывает окно с аппаратным ускорением на Linux или macOS. Для просмотра экрана входа используйте `./gpu.sh --login-preview`.
+- `./linux-native.sh` запускает Vetrune в окне на Linux без Docker.
+- `./mac.sh` запускает профиль со шрифтами и значками папок с вашего Mac. После сборки [откройте сеанс на порту 6082](http://127.0.0.1:6082/vnc.html?autoconnect=1&resize=scale). Для остановки выполните `docker compose -p vetrune-mac -f compose.mac.yaml down`.
+
+Профиль Mac хранит `/home/demo` в постоянном томе Docker и передаёт шрифты и значки через tmpfs. В обычном профиле `compose.wayland.yaml` каталог `local-fonts/` подключается только для чтения. Чтобы использовать резервные шрифты, отключите локальные шрифты в настройках оформления.
 
 ## Готовые сборки для Linux
 
-[Стабильный релиз](https://github.com/DanilaSokolov/vetrune/releases/latest) · [Сборка nightly](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Публикация в GitHub Actions](https://github.com/DanilaSokolov/vetrune/actions/workflows/release.yml)
+[Все выпуски](https://github.com/DanilaSokolov/vetrune/releases) · [Установщики Arch Linux, Debian и Fedora](linux/live/README.md) · [Лицензия MIT](LICENSE) · [Публикация в GitHub Actions](https://github.com/DanilaSokolov/vetrune/actions/workflows/release.yml)
 
 Скачайте пакет для Debian 13 (`.deb`), Fedora 44 (`.rpm`) или Arch Linux (`.pkg.tar.zst`). Для Debian и Fedora также доступны графические установщики `.run`. Все сборки предназначены для x86_64. Сохраните выбранный файл и `SHA256SUMS` в пустую папку и выполните в ней `sha256sum --check --ignore-missing SHA256SUMS`. Проверьте, что для скачанного файла выведено `OK`.
 
