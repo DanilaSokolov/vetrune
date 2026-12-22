@@ -288,7 +288,15 @@ fn class_matches(class: &str, expected: &str) -> bool {
 }
 
 fn install_fonts(ctx: &Context) {
-    ctx.set_zoom_factor(display::scale());
+    // A pending zoom rescales egui's previous screen rect. Before the first
+    // pass that is a 10,000-point placeholder, so Files could decode thousands
+    // of invisible thumbnails. Let egui-winit size the first pass at our scale.
+    let zoom = display::scale();
+    if ctx.cumulative_pass_nr() == 0 {
+        ctx.options_mut(|options| options.zoom_factor = zoom);
+    } else {
+        ctx.set_zoom_factor(zoom);
+    }
     let mut fonts = FontDefinitions::default();
     for (name, family, file) in [
         ("UI", FontFamily::Proportional, "/etc/vetrune-ui-font"),

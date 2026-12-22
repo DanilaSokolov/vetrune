@@ -140,34 +140,30 @@ pub fn detect(path: Option<&Path>, text: &str) -> &'static str {
 pub fn layout(ui: &Ui, text: &str, language: &str, font: FontId) -> Arc<Galley> {
     let canonical = canonical_language(language);
     let cache_id = ui.id().with("vetrune-syntax-layout");
+    if text.len() > MAX_HIGHLIGHT_BYTES {
+        // Large documents bypass highlighting. Don't hash the entire buffer
+        // for a cache lookup that cannot hit, or pin a previous document.
+        ui.data_mut(|data| data.remove::<LayoutCache>(cache_id));
+        return ui.fonts(|fonts| fonts.layout_job(plain_job(text, font)));
+    }
     let cache_key = cache_key(text, canonical, &font, ui.ctx().pixels_per_point());
-
-    if text.len() <= MAX_HIGHLIGHT_BYTES {
-        if let Some(entry) = ui.data(|data| data.get_temp::<LayoutCache>(cache_id)) {
-            if entry.key == cache_key {
-                return entry.galley;
-            }
-        }
+    if let Some(entry) = ui.data(|data| data.get_temp::<LayoutCache>(cache_id))
+        && entry.key == cache_key
+    {
+        return entry.galley;
     }
 
-    let job = if text.len() > MAX_HIGHLIGHT_BYTES {
-        plain_job(text, font.clone())
-    } else {
-        highlighted_job(text, canonical, font.clone())
-    };
+    let job = highlighted_job(text, canonical, font);
     let galley = ui.fonts(|fonts| fonts.layout_job(job));
-
-    if text.len() <= MAX_HIGHLIGHT_BYTES {
-        ui.data_mut(|data| {
-            data.insert_temp(
-                cache_id,
-                LayoutCache {
-                    key: cache_key,
-                    galley: galley.clone(),
-                },
-            );
-        });
-    }
+    ui.data_mut(|data| {
+        data.insert_temp(
+            cache_id,
+            LayoutCache {
+                key: cache_key,
+                galley: galley.clone(),
+            },
+        );
+    });
     galley
 }
 

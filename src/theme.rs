@@ -381,11 +381,21 @@ fn update_caret(ctx: &Context) {
         if active {
             *last = now;
         }
-        now - *last < 4.0
+        now - *last < CARET_BLINK_SECONDS
     });
     if ctx.style().visuals.text_cursor.blink != blink {
         ctx.style_mut(|style| style.visuals.text_cursor.blink = blink);
     }
+}
+
+const CARET_BLINK_SECONDS: f64 = 4.;
+
+/// Text fields and the custom PTY cursor share the same idle deadline.
+pub fn caret_blink_age(ctx: &Context) -> Option<std::time::Duration> {
+    let now = ctx.input(|i| i.time);
+    let last = ctx.data(|data| data.get_temp::<f64>(Id::new("vetrune-caret-input")))?;
+    let seconds = (now - last).max(0.);
+    (seconds < CARET_BLINK_SECONDS).then(|| std::time::Duration::from_secs_f64(seconds))
 }
 
 pub fn refresh(ctx: &Context) {

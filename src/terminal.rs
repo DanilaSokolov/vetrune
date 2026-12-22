@@ -110,7 +110,6 @@ fn run_mode(result: Option<Arc<AtomicBool>>) -> eframe::Result {
                 error,
                 settings,
                 shell,
-                last_input: std::time::Instant::now(),
                 upgrade,
                 result,
                 upgrade_exit_code: None,
@@ -277,7 +276,6 @@ struct TerminalApp {
     error: Option<String>,
     settings: Settings,
     shell: Shell,
-    last_input: std::time::Instant,
     upgrade: bool,
     result: Option<Arc<AtomicBool>>,
     upgrade_exit_code: Option<u32>,
@@ -440,8 +438,8 @@ impl eframe::App for TerminalApp {
                     && !self.close_warning
                     && self.upgrade_exit_code.is_none()
                     && ctx.input(|i| i.focused);
-                if focused && handle_input(ctx, self.session.as_ref(), config.scroll_on_input) {
-                    self.last_input = std::time::Instant::now();
+                if focused {
+                    handle_input(ctx, self.session.as_ref(), config.scroll_on_input);
                 }
                 if !self.settings.is_open() && !resize_hovered && screen.hovered() {
                     ctx.set_cursor_icon(egui::CursorIcon::Text);
@@ -455,8 +453,12 @@ impl eframe::App for TerminalApp {
                 let mut cursor = screen
                     .filter(|s| !s.hide_cursor() && s.scrollback() == 0)
                     .map(|_| config.cursor);
-                if focused && config.blink && cursor.is_some() {
-                    let ms = (self.last_input.elapsed().as_millis() % 1000) as u64;
+                if focused
+                    && config.blink
+                    && cursor.is_some()
+                    && let Some(age) = crate::theme::caret_blink_age(ctx)
+                {
+                    let ms = (age.as_millis() % 1000) as u64;
                     if ms >= 500 {
                         cursor = None;
                     }
@@ -681,8 +683,8 @@ fn zoom_controls(ui: &mut egui::Ui, rect: Rect, size: &mut u8) {
     }
 }
 
-fn handle_input(ctx: &Context, session: Option<&PtySession>, follow: bool) -> bool {
-    let Some(session) = session else { return false };
+fn handle_input(ctx: &Context, session: Option<&PtySession>, follow: bool) {
+    let Some(session) = session else { return };
     let events = ctx.input(|input| input.events.clone());
     let mut sent = false;
     for event in events {
@@ -712,7 +714,6 @@ fn handle_input(ctx: &Context, session: Option<&PtySession>, follow: bool) -> bo
         session.write(&bytes);
         sent = true;
     }
-    sent
 }
 
 fn key_bytes(key: Key, modifiers: egui::Modifiers) -> Option<Vec<u8>> {

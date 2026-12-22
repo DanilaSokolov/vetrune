@@ -1,7 +1,7 @@
 use crate::files::{self, Entry};
 use crate::i18n::tr;
 use eframe::egui::*;
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, path::PathBuf, process::Command, rc::Rc};
 use vetrune_ui::frames::{dialog, menu as menu_frame, pill};
 
 fn saved_view(home: &PathBuf) -> usize {
@@ -101,7 +101,7 @@ struct Thumbnail {
 struct Browser {
     home: PathBuf,
     path: PathBuf,
-    rows: Vec<Entry>,
+    rows: Rc<Vec<Entry>>,
     past: Vec<PathBuf>,
     future: Vec<PathBuf>,
     hidden: bool,
@@ -131,7 +131,7 @@ impl Browser {
             self.hidden || p == self.home.join(".local/share/Trash/files"),
         ) {
             Ok(rows) => {
-                self.rows = rows;
+                self.rows = Rc::new(rows);
                 self.path = p;
                 self.selected = None;
                 self.query.clear();
@@ -695,9 +695,9 @@ impl eframe::App for Browser {
         }
         if changed {
             if let Ok(rows) = files::list(&self.path, self.hidden || trash)
-                && rows != self.rows
+                && rows != *self.rows
             {
-                self.rows = rows;
+                self.rows = Rc::new(rows);
                 self.selected = self
                     .selected
                     .take()
@@ -769,17 +769,18 @@ impl eframe::App for Browser {
             }
         }
         let q = self.query.to_lowercase();
-        let mut items: Vec<_> = self
-            .rows
+        // An action can replace the directory during this pass. Keep the old
+        // entries alive without cloning every path and name on each scroll.
+        let directory = self.rows.clone();
+        let mut items: Vec<_> = directory
             .iter()
-            .filter(|e| e.name.to_lowercase().contains(&q))
-            .cloned()
+            .filter(|e| q.is_empty() || e.name.to_lowercase().contains(&q))
             .collect();
         if self.sort == 1 {
             items.sort_by_key(|e| e.size);
         }
         if self.sort == 2 {
-            items.sort_by_key(|e| e.path.extension().map(|s| s.to_owned()));
+            items.sort_by_key(|e| e.path.extension());
         }
         if self.reverse {
             items.reverse();
@@ -1112,7 +1113,12 @@ impl eframe::App for Browser {
                             &current,
                             selected.as_deref().unwrap_or(&current),
                         ];
-                        for (j, rows) in [&siblings, &items, &child].into_iter().enumerate() {
+                        let columns = [
+                            siblings.iter().collect::<Vec<_>>(),
+                            items,
+                            child.iter().collect(),
+                        ];
+                        for (j, rows) in columns.into_iter().enumerate() {
                             let rect = cols[j].max_rect();
                             self.background(&mut cols[j], rect, dirs[j]);
                             ScrollArea::vertical().id_salt(j).show(&mut cols[j], |ui| {
@@ -1172,7 +1178,7 @@ impl eframe::App for Browser {
                         vec2(body.width(), body.height() - 126.),
                         Sense::hover(),
                     );
-                    if let Some(e) = items
+                    if let Some(&e) = items
                         .iter()
                         .find(|e| Some(&e.path) == self.selected.as_ref())
                     {
@@ -1194,7 +1200,7 @@ impl eframe::App for Browser {
                     }
                     ScrollArea::horizontal().show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            for e in &items {
+                            for &e in &items {
                                 let (r, _) =
                                     ui.allocate_exact_size(vec2(114., 104.), Sense::hover());
                                 self.item(ui, e, r, true, false);
@@ -1226,7 +1232,7 @@ impl eframe::App for Browser {
                                 vec2(ui.available_width(), 26.),
                                 Sense::hover(),
                             );
-                            self.item(ui, &items[i], r, false, i % 2 == 1);
+                            self.item(ui, items[i], r, false, i % 2 == 1);
                         }
                     });
                     return;
@@ -1238,7 +1244,7 @@ impl eframe::App for Browser {
                         let (r, _) =
                             ui.allocate_exact_size(vec2(body.width() - 12., 118.), Sense::hover());
                         for col in 0..n {
-                            if let Some(e) = items.get(row * n + col) {
+                            if let Some(&e) = items.get(row * n + col) {
                                 let cell = Rect::from_min_size(
                                     r.min + vec2(w * col as f32, 0.),
                                     vec2(w, 114.),
@@ -1277,7 +1283,8 @@ impl eframe::App for Browser {
                         .checkbox(&mut self.hidden, tr("Show hidden files"))
                         .changed()
                     {
-                        self.rows = files::list(&self.path, self.hidden).unwrap_or_default();
+                        self.rows =
+                            Rc::new(files::list(&self.path, self.hidden).unwrap_or_default());
                     }
                 });
         }
@@ -1347,7 +1354,8 @@ impl eframe::App for Browser {
                         let save = ui
                             .add_enabled(
                                 ready,
-                                crate::theme::palette().primary(tr(submit))
+                                crate::theme::palette()
+                                    .primary(tr(submit))
                                     .min_size(vec2(90., 28.)),
                             )
                             .clicked();
