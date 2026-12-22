@@ -215,9 +215,10 @@ impl CursorSurface {
         self.icon = icon;
         self.hotspot = hotspot(icon, self.scale);
         self.paint(width, height, pitch)?;
-        if self.position.is_some() {
+        if let Some(position) = self.position {
             self.card
                 .set_cursor2(self.crtc, Some(&self.buffer), self.hotspot)?;
+            self.card.move_cursor(self.crtc, position)?;
         }
         Ok(())
     }

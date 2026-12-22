@@ -17,7 +17,10 @@ until xdpyinfo -display :99 >/dev/null 2>&1; do
     sleep .1
 done
 desktop --sync-xvfb || echo "Warning: Xvfb output mode unchanged" >&2
-x11vnc -localhost -display :99 -forever -shared -nopw -rfbport 5900 &
+# This dedicated Xvfb has no X11 window manager. Let x11vnc use XFixes
+# immediately so the Wayland compositor's cursor reaches the VNC client.
+X11VNC_AVOID_WINDOWS=never x11vnc -localhost -display :99 -forever -shared -nopw \
+    -cursor most -cursor_drag -rfbport 5900 &
 vetrune-vnc &
 bridge_pid=$!
 vetrune-vnc --wait-ready
