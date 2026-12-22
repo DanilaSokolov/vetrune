@@ -598,65 +598,64 @@ impl Table {
             return;
         }
         ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
-            ui.spacing_mut().item_spacing.y = 0.;
-            ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .id_salt(("processes", self.column, self.descending, &needle))
-                .show_rows(ui, 30., rows.len(), |ui, range| {
-                    for index in range {
-                        let proc = rows[index];
-                        let (_, row) = ui.allocate_space(vec2(ui.available_width(), 30.));
-                        let (selected, hover) = self.actions.row(ui, row, proc);
-                        if selected || index % 2 == 0 || hover {
-                            ui.painter().rect_filled(
-                                row.shrink2(vec2(4., 0.)),
-                                6,
-                                if selected {
-                                    theme::accent().gamma_multiply(0.21)
-                                } else if hover {
-                                    theme::accent().gamma_multiply(0.10)
-                                } else {
-                                    rgb(0xf2f5fa)
-                                },
-                            );
-                        }
-                        let cpu = proc
-                            .cpu
-                            .map(|v| format!("{v:.1}"))
-                            .unwrap_or_else(|| "—".into());
-                        for (i, value) in [
-                            proc.name.clone(),
-                            proc.pid.to_string(),
-                            proc.user.clone(),
-                            state_name(proc.state),
-                            cpu,
-                            bytes(proc.rss as f64),
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        {
-                            let cell = header(i, row.top());
-                            let p = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
-                            let color = if i == 4 && proc.cpu.unwrap_or_default() >= 1. {
-                                theme::accent()
+            vetrune_ui::layout::virtual_list(
+                ui,
+                ("processes", self.column, self.descending, &needle),
+                30.,
+                rows.len(),
+                |ui, index, row| {
+                    let proc = rows[index];
+                    let (selected, hover) = self.actions.row(ui, row, proc);
+                    if selected || index % 2 == 0 || hover {
+                        ui.painter().rect_filled(
+                            row.shrink2(vec2(4., 0.)),
+                            6,
+                            if selected {
+                                theme::accent().gamma_multiply(0.21)
+                            } else if hover {
+                                theme::accent().gamma_multiply(0.10)
                             } else {
-                                rgb(INK)
-                            };
-                            text(
-                                &p,
-                                cell.left_center(),
-                                Align2::LEFT_CENTER,
-                                &value,
-                                13.5,
-                                color,
-                            );
-                            if value.chars().count() as f32 * 8. > cell.width() {
-                                ui.interact(cell, ui.id().with((proc.pid, i)), Sense::hover())
-                                    .on_hover_text(value);
-                            }
+                                rgb(0xf2f5fa)
+                            },
+                        );
+                    }
+                    let cpu = proc
+                        .cpu
+                        .map(|v| format!("{v:.1}"))
+                        .unwrap_or_else(|| "—".into());
+                    for (i, value) in [
+                        proc.name.clone(),
+                        proc.pid.to_string(),
+                        proc.user.clone(),
+                        state_name(proc.state),
+                        cpu,
+                        bytes(proc.rss as f64),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let cell = header(i, row.top());
+                        let p = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+                        let color = if i == 4 && proc.cpu.unwrap_or_default() >= 1. {
+                            theme::accent()
+                        } else {
+                            rgb(INK)
+                        };
+                        text(
+                            &p,
+                            cell.left_center(),
+                            Align2::LEFT_CENTER,
+                            &value,
+                            13.5,
+                            color,
+                        );
+                        if value.chars().count() as f32 * 8. > cell.width() {
+                            ui.interact(cell, ui.id().with((proc.pid, i)), Sense::hover())
+                                .on_hover_text(value);
                         }
                     }
-                });
+                },
+            );
         });
     }
 }

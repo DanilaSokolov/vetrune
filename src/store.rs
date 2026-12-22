@@ -14,6 +14,7 @@ use std::{
 };
 
 use crate::packages::{catalog::GROUPS, popular};
+use vetrune_ui::layout;
 
 type ResultSet = (Vec<Package>, Vec<String>);
 
@@ -119,6 +120,7 @@ struct Store {
     submitted: String,
     installed: bool,
     items: Vec<Package>,
+    installed_indices: Vec<usize>,
     warnings: Vec<String>,
     pending: Option<Receiver<ResultSet>>,
     ranking: Option<Receiver<ResultSet>>,
@@ -148,7 +150,7 @@ pub fn run() -> eframe::Result {
             .with_app_id("vetrune-store")
             .with_title(tr("App Store"))
             .with_inner_size(crate::display::window([930., 620.]))
-            .with_min_inner_size(crate::display::window([800., 530.]))
+            .with_min_inner_size(crate::display::window([420., 360.]))
             .with_transparent(true)
             .with_decorations(false),
         ..Default::default()
@@ -167,6 +169,7 @@ pub fn run() -> eframe::Result {
                 submitted: String::new(),
                 installed: false,
                 items: Vec::new(),
+                installed_indices: Vec::new(),
                 warnings: Vec::new(),
                 pending: None,
                 ranking: None,
@@ -184,12 +187,22 @@ pub fn run() -> eframe::Result {
     )
 }
 impl Store {
+    fn set_items(&mut self, items: Vec<Package>) {
+        self.installed_indices = items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| p.installed.then_some(i))
+            .collect();
+        self.items = items;
+    }
+
     fn load(&mut self, ctx: &Context) {
         if self.pending.is_some() || self.distro == Distro::Unsupported {
             return;
         }
         self.submitted = self.query.trim().to_owned();
         self.items.clear();
+        self.installed_indices.clear();
         self.warnings.clear();
         let (distro, aur, group, query) =
             (self.distro, self.aur, self.group, self.submitted.clone());
@@ -238,7 +251,8 @@ impl Store {
         if let Some((pkg, setup)) = &self.confirm {
             let mut proceed = false;
             let modal = Modal::new(Id::new("install-confirm")).frame(vetrune_ui::frames::dialog()).show(ctx, |ui| {
-                ui.set_width(398.);
+                ui.set_width((ctx.screen_rect().width() - 60.).clamp(100.,398.));
+                ScrollArea::vertical().max_height((ctx.screen_rect().height()-110.).max(72.)).show(ui, |ui| {
                 ui.heading(tr("Confirm installation"));
                 ui.add_space(8.);
                 ui.strong(format!("{}  ·  {}", pkg.name, pkg.source));
@@ -275,6 +289,7 @@ impl Store {
                         tr("Password via sudo"),
                     );
                 }
+                });
                 ui.add_space(14.);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if let Some(cmd) = setup {
@@ -321,7 +336,7 @@ impl Store {
             let modal = Modal::new(Id::new("store-auth"))
                 .frame(vetrune_ui::frames::dialog())
                 .show(ctx, |ui| {
-                    ui.set_width(366.);
+                    ui.set_width((ctx.screen_rect().width() - 60.).min(366.));
                     ui.heading(tr("Authentication required"));
                     ui.add_space(6.);
                     if let Some(job) = &self.transaction {
@@ -419,131 +434,156 @@ impl Store {
         }
     }
 
-    fn sidebar(&mut self, ui: &mut Ui) {
-        let (buttons, _) = ui.allocate_exact_size(vec2(64., 18.), Sense::hover());
-        crate::accessibility::window_controls(ui, buttons.left_center() + vec2(6., 0.));
-        ui.add_space(20.);
-        ui.strong(tr("Categories"));
-        ui.add_space(7.);
-        for (i, (title, key, _)) in GROUPS.iter().enumerate() {
-            let (r, h) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::click());
-            let active = self.group == i
-                && self.submitted.is_empty()
-                && !self.updates.as_ref().is_some_and(|p| p.open);
-            if active || h.hovered() {
-                ui.painter().rect_filled(
-                    r,
-                    9,
-                    if active {
-                        theme::selection()
-                    } else {
-                        Color32::from_black_alpha(11)
-                    },
-                );
-            }
-            crate::glyph::draw(
-                ui.painter(),
-                r.left_center() + vec2(16., 0.),
-                16.,
-                key,
-                theme::accent(),
-            );
-            ui.painter().text(
-                r.left_center() + vec2(32., 0.),
-                Align2::LEFT_CENTER,
-                tr(if i == 0 && !self.ranked {
-                    "Featured"
-                } else {
-                    title
-                }),
-                FontId::proportional(14.),
-                Color32::from_gray(35),
-            );
-            if h.clicked() && self.pending.is_none() {
-                if let Some(panel) = self.updates.as_mut() {
-                    panel.open = false;
-                }
-                self.group = i;
-                self.query.clear();
-                self.load(ui.ctx());
-            }
-        }
-        ui.add_space(9.);
-        ui.separator();
-        ui.strong(tr("Sources"));
-        match self.distro {
-            Distro::Arch => {
-                ui.label("Arch Linux · pacman");
-                if ui
-                    .add_enabled(
-                        self.pending.is_none(),
-                        Checkbox::new(&mut self.aur, tr("Include AUR")),
-                    )
-                    .changed()
-                {
-                    self.save_error =
-                        crate::preferences::write("store-aur", if self.aur { b"1" } else { b"0" })
-                            .is_err();
-                    if !self.aur {
-                        self.items.retain(|p| p.source != "AUR");
+    fn navigation(&mut self, ui: &mut Ui, popup: bool) {
+        ScrollArea::vertical()
+            .id_salt("store-navigation")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.strong(tr("Categories"));
+                ui.add_space(7.);
+                for (i, (title, key, _)) in GROUPS.iter().enumerate() {
+                    let (r, h) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::click());
+                    let active = self.group == i
+                        && self.submitted.is_empty()
+                        && !self.updates.as_ref().is_some_and(|p| p.open);
+                    if active || h.hovered() {
+                        ui.painter().rect_filled(
+                            r,
+                            9,
+                            if active {
+                                theme::selection()
+                            } else {
+                                Color32::from_black_alpha(11)
+                            },
+                        );
+                    }
+                    crate::glyph::draw(
+                        ui.painter(),
+                        r.left_center() + vec2(16., 0.),
+                        16.,
+                        key,
+                        theme::accent(),
+                    );
+                    ui.painter().text(
+                        r.left_center() + vec2(32., 0.),
+                        Align2::LEFT_CENTER,
+                        tr(if i == 0 && !self.ranked {
+                            "Featured"
+                        } else {
+                            title
+                        }),
+                        FontId::proportional(14.),
+                        Color32::from_gray(35),
+                    );
+                    if h.clicked() && self.pending.is_none() {
+                        if let Some(panel) = self.updates.as_mut() {
+                            panel.open = false;
+                        }
+                        if popup {
+                            ui.close();
+                        }
+                        self.group = i;
+                        self.query.clear();
+                        self.load(ui.ctx());
                     }
                 }
-                ui.small(tr(
+                ui.add_space(9.);
+                ui.separator();
+                ui.strong(tr("Sources"));
+                match self.distro {
+                    Distro::Arch => {
+                        ui.label("Arch Linux · pacman");
+                        if ui
+                            .add_enabled(
+                                self.pending.is_none(),
+                                Checkbox::new(&mut self.aur, tr("Include AUR")),
+                            )
+                            .changed()
+                        {
+                            self.save_error = crate::preferences::write(
+                                "store-aur",
+                                if self.aur { b"1" } else { b"0" },
+                            )
+                            .is_err();
+                            if !self.aur {
+                                let mut items = std::mem::take(&mut self.items);
+                                items.retain(|p| p.source != "AUR");
+                                self.set_items(items);
+                            }
+                        }
+                        ui.small(tr(
                     "AUR sends searches to aur.archlinux.org. Community recipes are not verified.",
                 ));
-                if self.save_error {
-                    ui.colored_label(Color32::DARK_RED, tr("Cannot save preference"));
+                        if self.save_error {
+                            ui.colored_label(Color32::DARK_RED, tr("Cannot save preference"));
+                        }
+                    }
+                    Distro::Debian => {
+                        ui.label("Debian · APT");
+                        ui.small(tr("Local package index"));
+                    }
+                    Distro::Unsupported => {
+                        ui.label(tr("Unsupported distribution"));
+                    }
                 }
-            }
-            Distro::Debian => {
-                ui.label("Debian · APT");
-                ui.small(tr("Local package index"));
-            }
-            Distro::Unsupported => {
-                ui.label(tr("Unsupported distribution"));
-            }
-        }
+            });
     }
-    fn catalog(&mut self, ui: &mut Ui) {
+    fn catalog(&mut self, ui: &mut Ui, collapsed: bool) {
         let in_updates = self.updates.as_ref().is_some_and(|p| p.open);
-        let extra = if self.updates.is_some() { 160. } else { 0. };
-        let (r, h) = ui.allocate_exact_size(vec2(ui.available_width() - extra, 36.), Sense::drag());
-        ui.painter().text(
-            r.left_center(),
-            Align2::LEFT_CENTER,
-            tr(if in_updates {
+        let show_switch = self.updates.is_some() && self.transaction.is_none();
+        ui.horizontal(|ui| {
+            if collapsed {
+                let (buttons, _) = ui.allocate_exact_size(vec2(70., 24.), Sense::hover());
+                crate::accessibility::window_controls(ui, buttons.left_center() + vec2(8., 0.));
+                ui.menu_button(tr("Categories"), |ui| {
+                    ui.set_width(214.);
+                    ui.set_max_height((ui.ctx().screen_rect().height() - 90.).max(100.));
+                    self.navigation(ui, true);
+                });
+            }
+            let title = tr(if in_updates {
                 "updates.title"
             } else {
                 "App Store"
-            }),
-            FontId::proportional(23.),
-            Color32::from_gray(24),
-        );
-        vetrune_ui::window::title_bar(&h);
-        if let Some(panel) = self.updates.as_mut() {
-            let rect = Rect::from_min_size(r.right_top() + vec2(10., 2.), vec2(148., 32.));
-            if self.transaction.is_none()
+            });
+            let switch = tr(if in_updates {
+                "App Store"
+            } else {
+                "updates.title"
+            });
+            let width = (ui.available_width() - if show_switch { 164. } else { 0. }).max(12.);
+            let (r, h) = ui.allocate_exact_size(vec2(width, 34.), Sense::click_and_drag());
+            vetrune_ui::window::title_bar(&h);
+            if !collapsed || width >= 210. {
+                ui.painter().with_clip_rect(r).text(
+                    r.left_center(),
+                    Align2::LEFT_CENTER,
+                    title,
+                    FontId::proportional(if collapsed { 18. } else { 21. }),
+                    Color32::from_gray(24),
+                );
+            }
+            if show_switch
                 && ui
-                    .put(
-                        rect,
-                        theme::palette().secondary(tr(if in_updates {
-                            "App Store"
-                        } else {
-                            "updates.title"
-                        })),
+                    .add_sized(
+                        [ui.available_width(), 30.],
+                        theme::palette().secondary(switch),
                     )
                     .clicked()
             {
-                if in_updates {
-                    panel.open = false;
-                    if self.items.is_empty() {
-                        self.load(ui.ctx());
+                if let Some(panel) = self.updates.as_mut() {
+                    if in_updates {
+                        panel.open = false;
+                        if self.items.is_empty() {
+                            self.load(ui.ctx());
+                        }
+                    } else {
+                        panel.show(ui.ctx());
                     }
-                } else {
-                    panel.show(ui.ctx());
                 }
             }
-        }
+        });
         if let Some(panel) = self.updates.as_mut().filter(|p| p.open) {
             ui.add_space(9.);
             panel.content(ui);
@@ -551,7 +591,7 @@ impl Store {
         }
         ui.add_space(9.);
         ui.horizontal(|ui| {
-            let w = ui.available_width() - 135.;
+            let w = (ui.available_width() - 140.).max(60.);
             let entry = ui.add(
                 TextEdit::singleline(&mut self.query)
                     .hint_text(tr("Search all packages"))
@@ -603,15 +643,13 @@ impl Store {
             } else {
                 format!("{} · {}", tr("Search"), self.submitted)
             };
-            let (header, _) =
-                ui.allocate_exact_size(vec2(ui.available_width() - 170., 24.), Sense::hover());
-            ui.painter().with_clip_rect(header).text(
-                header.left_center(),
-                Align2::LEFT_CENTER,
-                title,
-                FontId::proportional(17.),
-                Color32::from_gray(32),
-            );
+            ui.add_sized(
+                [(ui.available_width() - 182.).max(20.), 24.],
+                Label::new(RichText::new(&title).size(16.).strong())
+                    .halign(Align::Min)
+                    .truncate(),
+            )
+            .on_hover_text(&title);
             ui.checkbox(&mut self.installed, tr("Installed only"));
         });
         ui.add_space(6.);
@@ -649,117 +687,135 @@ impl Store {
             ui.label(tr("Unsupported distribution"));
             return;
         }
-        let mut rows = self
-            .items
-            .iter()
-            .filter(|p| !self.installed || p.installed)
-            .peekable();
-        if rows.peek().is_none() {
+        let count = if self.installed {
+            self.installed_indices.len()
+        } else {
+            self.items.len()
+        };
+        if count == 0 {
             ui.label(tr("No matching packages"));
             return;
         }
-        ScrollArea::vertical()
-            .id_salt(("catalog", self.group, &self.submitted))
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width() - 10.);
-                for pkg in rows {
-                    let (_, r) = ui.allocate_space(vec2(ui.available_width(), 64.));
-                    let button =
-                        Rect::from_center_size(r.right_center() - vec2(61., 0.), vec2(116., 30.));
-                    let h = ui.interact(
-                        Rect::from_min_max(r.min, r.max - vec2(127., 0.)),
-                        ui.id().with(("copy", &pkg.source, &pkg.name)),
-                        Sense::click(),
+        let narrow = layout::compact(ui, 532.);
+        let row_height = if narrow { 86. } else { 66. };
+        layout::virtual_list(
+            ui,
+            ("catalog", self.group, &self.submitted, self.installed),
+            row_height,
+            count,
+            |ui, index, rect| {
+                let pkg = &self.items[if self.installed {
+                    self.installed_indices[index]
+                } else {
+                    index
+                }];
+                let r = rect.shrink2(vec2(5., 1.));
+                let button =
+                    Rect::from_center_size(r.right_center() - vec2(61., 0.), vec2(116., 30.));
+                let h = ui.interact(
+                    Rect::from_min_max(r.min, r.max - vec2(127., 0.)),
+                    ui.id().with(("copy", &pkg.source, &pkg.name)),
+                    Sense::click(),
+                );
+                let p = ui.painter().clone();
+                if h.hovered() {
+                    p.rect_filled(r, 10, theme::selection());
+                }
+                let c = r.left_center() + vec2(29., 0.);
+                let hash = pkg
+                    .name
+                    .bytes()
+                    .fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize));
+                p.rect_filled(
+                    Rect::from_center_size(c, Vec2::splat(42.)),
+                    12,
+                    theme::rgb([0x2872cb, 0x6850b7, 0x277a78, 0xad4c71, 0xa75b27][hash % 5]),
+                );
+                p.text(
+                    c,
+                    Align2::CENTER_CENTER,
+                    pkg.name.chars().next().unwrap_or('?').to_ascii_uppercase(),
+                    FontId::proportional(22.),
+                    Color32::WHITE,
+                );
+                let text = p.with_clip_rect(r.shrink2(vec2(0., 2.)).intersect(Rect::from_min_max(
+                    r.min,
+                    r.max - vec2(if narrow { 127. } else { 246. }, 0.),
+                )));
+                let left = r.left_center() + vec2(59., if narrow { -22. } else { -11. });
+                let line = |offset: f32, value: &str, size: f32, color: Color32| {
+                    let mut job = text::LayoutJob::simple_singleline(
+                        value.to_owned(),
+                        FontId::proportional(size),
+                        color,
                     );
-                    let p = ui.painter().clone();
-                    if h.hovered() {
-                        p.rect_filled(r, 10, theme::selection());
-                    }
-                    let c = r.left_center() + vec2(29., 0.);
-                    let hash = pkg
-                        .name
-                        .bytes()
-                        .fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize));
-                    p.rect_filled(
-                        Rect::from_center_size(c, Vec2::splat(42.)),
-                        12,
-                        theme::rgb([0x2872cb, 0x6850b7, 0x277a78, 0xad4c71, 0xa75b27][hash % 5]),
+                    job.wrap.max_rows = 1;
+                    job.wrap.max_width = (text.clip_rect().right() - left.x).max(1.);
+                    let galley = text.layout_job(job);
+                    text.galley(
+                        left + vec2(0., offset - galley.size().y * 0.5),
+                        galley,
+                        color,
                     );
-                    p.text(
-                        c,
-                        Align2::CENTER_CENTER,
-                        pkg.name.chars().next().unwrap_or('?').to_ascii_uppercase(),
-                        FontId::proportional(22.),
-                        Color32::WHITE,
-                    );
-                    let text = p.with_clip_rect(
-                        r.shrink2(vec2(0., 2.))
-                            .intersect(Rect::from_min_max(r.min, r.max - vec2(246., 0.))),
-                    );
-                    let left = r.left_center() + vec2(62., -11.);
-                    text.text(
-                        left,
-                        Align2::LEFT_CENTER,
-                        &pkg.name,
-                        FontId::proportional(16.),
-                        Color32::from_gray(28),
-                    );
-                    text.text(
-                        left + vec2(0., 23.),
-                        Align2::LEFT_CENTER,
-                        &pkg.summary,
-                        FontId::proportional(13.),
-                        Color32::from_gray(88),
-                    );
-                    let installing = self.transaction.as_ref().filter(|job| job.name == pkg.name);
-                    if pkg.installed || pkg.source == "AUR" || installing.is_some() {
-                        let (key, color) = if pkg.installed {
-                            ("Installed", theme::rgb(0x217845))
-                        } else if pkg.source == "AUR" {
-                            ("View only", theme::rgb(0xad5417))
-                        } else {
-                            (
-                                match installing.map(|job| job.progress.phase) {
-                                    Some(Phase::Checking | Phase::Verifying) => "Checking…",
-                                    Some(phase) => phase.label(),
-                                    None => "Installing…",
-                                },
-                                theme::accent(),
-                            )
-                        };
-                        p.rect_filled(button, 15, color.gamma_multiply(0.09));
-                        p.text(
-                            button.center(),
-                            Align2::CENTER_CENTER,
-                            tr(key),
-                            FontId::proportional(13.),
-                            color,
-                        );
+                };
+                line(0., &pkg.name, 16., Color32::from_gray(28));
+                line(23., &pkg.summary, 13., Color32::from_gray(88));
+                let installing = self.transaction.as_ref().filter(|job| job.name == pkg.name);
+                if pkg.installed || pkg.source == "AUR" || installing.is_some() {
+                    let (key, color) = if pkg.installed {
+                        ("Installed", theme::rgb(0x217845))
+                    } else if pkg.source == "AUR" {
+                        ("View only", theme::rgb(0xad5417))
                     } else {
-                        let enabled = self.transaction.is_none()
-                            && !self.updates.as_ref().is_some_and(|p| p.upgrading());
-                        let b = Button::new(RichText::new(tr("Install")).size(14.).strong().color(
-                            if enabled {
-                                theme::accent()
-                            } else {
-                                Color32::GRAY
+                        (
+                            match installing.map(|job| job.progress.phase) {
+                                Some(Phase::Checking | Phase::Verifying) => "Checking…",
+                                Some(phase) => phase.label(),
+                                None => "Installing…",
                             },
-                        ))
-                        .fill(theme::accent().gamma_multiply(0.10))
-                        .stroke(Stroke::NONE)
-                        .corner_radius(15)
-                        .min_size(button.size())
-                        .sense(if enabled {
-                            Sense::click()
+                            theme::accent(),
+                        )
+                    };
+                    p.rect_filled(button, 15, color.gamma_multiply(0.09));
+                    p.text(
+                        button.center(),
+                        Align2::CENTER_CENTER,
+                        tr(key),
+                        FontId::proportional(13.),
+                        color,
+                    );
+                } else {
+                    let enabled = self.transaction.is_none()
+                        && !self.updates.as_ref().is_some_and(|p| p.upgrading());
+                    let b = Button::new(RichText::new(tr("Install")).size(14.).strong().color(
+                        if enabled {
+                            theme::accent()
                         } else {
-                            Sense::hover()
-                        });
-                        if ui.place(button, b).clicked() && enabled {
-                            self.install_method = installer::preferred_method(self.distro);
-                            self.confirm = Some((pkg.clone(), installer::setup_command()));
-                        }
+                            Color32::GRAY
+                        },
+                    ))
+                    .fill(theme::accent().gamma_multiply(0.10))
+                    .stroke(Stroke::NONE)
+                    .corner_radius(15)
+                    .min_size(button.size())
+                    .sense(if enabled {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    });
+                    if ui.place(button, b).clicked() && enabled {
+                        self.install_method = installer::preferred_method(self.distro);
+                        self.confirm = Some((pkg.clone(), installer::setup_command()));
                     }
+                }
+                if narrow {
+                    line(
+                        45.,
+                        &format!("{} · {}", pkg.source, pkg.version),
+                        12.,
+                        theme::accent(),
+                    );
+                } else {
                     let meta = p.with_clip_rect(Rect::from_min_max(
                         r.min + vec2(r.width() - 239., 0.),
                         r.max - vec2(124., 0.),
@@ -783,23 +839,24 @@ impl Store {
                         FontId::proportional(11.),
                         Color32::from_gray(95),
                     );
-                    p.line_segment(
-                        [r.left_bottom() + vec2(61., 0.), r.right_bottom()],
-                        Stroke::new(1_f32, Color32::from_black_alpha(18)),
-                    );
-                    if h.on_hover_text(format!(
-                        "{}  {}\n{}\n{}",
-                        pkg.name,
-                        pkg.version,
-                        pkg.summary,
-                        tr("Copy package name")
-                    ))
-                    .clicked()
-                    {
-                        ui.ctx().copy_text(pkg.name.clone());
-                    }
                 }
-            });
+                p.line_segment(
+                    [r.left_bottom() + vec2(61., 0.), r.right_bottom()],
+                    Stroke::new(1_f32, Color32::from_black_alpha(18)),
+                );
+                if h.on_hover_text(format!(
+                    "{}  {}\n{}\n{}",
+                    pkg.name,
+                    pkg.version,
+                    pkg.summary,
+                    tr("Copy package name")
+                ))
+                .clicked()
+                {
+                    ui.ctx().copy_text(pkg.name.clone());
+                }
+            },
+        );
     }
 }
 impl eframe::App for Store {
@@ -827,7 +884,7 @@ impl eframe::App for Store {
         if let Some(rx) = &self.pending {
             match rx.try_recv() {
                 Ok((items, warnings)) => {
-                    self.items = items;
+                    self.set_items(items);
                     self.warnings = warnings;
                     self.pending = None;
                 }
@@ -844,7 +901,7 @@ impl eframe::App for Store {
             match rx.try_recv() {
                 Ok((items, warnings)) => {
                     self.ranked = true;
-                    self.items = items;
+                    self.set_items(items);
                     self.warnings = warnings;
                     ctx.request_repaint();
                 }
@@ -860,24 +917,44 @@ impl eframe::App for Store {
         CentralPanel::default()
             .frame(Frame::NONE.inner_margin(7))
             .show(ctx, |ui| {
-                let r = ui.max_rect();
-                let side = Rect::from_min_size(r.min, vec2(206., r.height()));
-                crate::theme::palette().sheet(ui, side, Color32::WHITE, theme::classic());
-                ui.scope_builder(UiBuilder::new().max_rect(side.shrink(15.)), |ui| {
-                    self.sidebar(ui)
-                });
-                ui.scope_builder(
-                    UiBuilder::new().max_rect(Rect::from_min_max(
-                        r.min + vec2(228., 7.),
-                        r.max - vec2(15., 10.),
-                    )),
-                    |ui| {
-                        vetrune_ui::frames::card().show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            self.catalog(ui);
+                let disabled = ctx.input(|i| i.viewport().maximized.unwrap_or(false))
+                    || ctx.memory(|m| m.top_modal_layer().is_some());
+                vetrune_ui::window::resize_handles(ui, ctx.screen_rect(), disabled);
+                let (side, body) = layout::split_panes(ui, 206., 22., 510.);
+                let palette = theme::palette();
+                if let Some(side) = side {
+                    palette.sheet(
+                        ui,
+                        side,
+                        Color32::WHITE,
+                        theme::classic() || !crate::windows::wayland(),
+                    );
+                    ui.scope_builder(UiBuilder::new().max_rect(side.shrink(15.)), |ui| {
+                        let (buttons, _) = ui.allocate_exact_size(vec2(64., 18.), Sense::hover());
+                        crate::accessibility::window_controls(
+                            ui,
+                            buttons.left_center() + vec2(6., 0.),
+                        );
+                        ui.add_space(20.);
+                        self.navigation(ui, false);
+                    });
+                } else {
+                    ui.painter()
+                        .rect_filled(ui.max_rect().expand(7.), 22, palette.background());
+                }
+                let padding = if side.is_none() {
+                    vec2(3., 3.)
+                } else {
+                    vec2(8., 8.)
+                };
+                ui.scope_builder(UiBuilder::new().max_rect(body.shrink2(padding)), |ui| {
+                    vetrune_ui::frames::card()
+                        .inner_margin(if side.is_some() { 15 } else { 10 })
+                        .show(ui, |ui| {
+                            ui.set_min_size(ui.available_size());
+                            self.catalog(ui, side.is_none());
                         });
-                    },
-                );
+                });
             });
         self.install_dialogs(ctx);
         self.initial = false;

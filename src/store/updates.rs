@@ -23,6 +23,7 @@ pub(super) struct Panel {
     error: Option<&'static str>,
     confirm: bool,
     query: String,
+    filtered_rows: Option<Vec<usize>>,
 }
 
 impl Panel {
@@ -34,6 +35,7 @@ impl Panel {
         self.hardware = updates::hardware();
         self.automatic = updates::enabled();
         self.data = updates::cached();
+        self.filtered_rows = None;
         if self
             .data
             .as_ref()
@@ -54,6 +56,39 @@ impl Panel {
             let _ = tx.send(updates::check());
             ctx.request_repaint();
         });
+    }
+    fn actions(&mut self, ui: &mut Ui, working: bool, current: bool) {
+        if ui
+            .add_enabled(!working, theme::palette().secondary(tr("updates.check")))
+            .clicked()
+        {
+            self.check(ui.ctx());
+        }
+        if ui
+            .add_enabled(
+                !working && current && self.error.is_none(),
+                theme::palette().primary(tr("updates.upgrade")),
+            )
+            .clicked()
+        {
+            self.confirm = true;
+        }
+        if working {
+            ui.spinner();
+            ui.label(tr(if self.upgrading.is_some() {
+                "updates.running"
+            } else {
+                "updates.checking"
+            }));
+        } else if let Some(d) = &self.data
+            && let Some(time) = chrono::DateTime::from_timestamp(d.checked as i64, 0)
+        {
+            ui.small(format!(
+                "{} {}",
+                tr("updates.checked"),
+                time.with_timezone(&chrono::Local).format("%d.%m %H:%M")
+            ));
+        }
     }
     fn upgrade(&mut self, ctx: &Context) {
         if updates::busy() {
@@ -85,12 +120,14 @@ impl Panel {
             };
             self.upgrading = None;
             self.data = None;
+            self.filtered_rows = None;
             self.check(ctx);
         }
         if let Some(rx) = &self.checking {
             match rx.try_recv() {
                 Ok(Ok(data)) => {
                     self.data = Some(data);
+                    self.filtered_rows = None;
                     self.hardware = updates::hardware();
                 }
                 Ok(Err(message)) => self.error = Some(message),
@@ -100,49 +137,12 @@ impl Panel {
             self.checking = None;
         }
     }
-    pub fn content(&mut self, ui: &mut Ui) {
-        let working = self.checking.is_some() || self.upgrading.is_some();
-        let current = self
-            .data
-            .as_ref()
-            .is_some_and(|s| !s.rows.is_empty() && updates::age(s) < updates::INTERVAL);
+    fn settings(&mut self, ui: &mut Ui, compact: bool) {
         ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(!working, theme::palette().secondary(tr("updates.check")))
-                .clicked()
-            {
-                self.check(ui.ctx());
+            if !self.hardware.0.is_empty() {
+                ui.strong(tr("updates.running_kernel"));
+                ui.monospace(&self.hardware.0);
             }
-            if ui
-                .add_enabled(
-                    !working && current && self.error.is_none(),
-                    theme::palette().primary(tr("updates.upgrade")),
-                )
-                .clicked()
-            {
-                self.confirm = true;
-            }
-            if working {
-                ui.spinner();
-                ui.label(tr(if self.upgrading.is_some() {
-                    "updates.running"
-                } else {
-                    "updates.checking"
-                }));
-            } else if let Some(d) = &self.data
-                && let Some(time) = chrono::DateTime::from_timestamp(d.checked as i64, 0)
-            {
-                ui.small(format!(
-                    "{} {}",
-                    tr("updates.checked"),
-                    time.with_timezone(&chrono::Local).format("%d.%m %H:%M")
-                ));
-            }
-        });
-        ui.add_space(6.);
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(tr("updates.running_kernel"));
-            ui.monospace(&self.hardware.0);
             if !self.hardware.1.is_empty() {
                 ui.strong("GPU");
                 ui.monospace(&self.hardware.1);
@@ -151,9 +151,15 @@ impl Panel {
         if self.hardware.2 {
             ui.colored_label(Color32::from_rgb(147, 85, 4), tr("updates.restart"));
         }
-        if ui
-            .checkbox(&mut self.automatic, tr("updates.auto"))
-            .changed()
+        let automatic = if compact {
+            ui.add_sized(
+                [ui.available_width(), 36.],
+                Checkbox::new(&mut self.automatic, tr("updates.auto")),
+            )
+        } else {
+            ui.checkbox(&mut self.automatic, tr("updates.auto"))
+        };
+        if automatic.changed()
             && crate::preferences::write(updates::AUTO, if self.automatic { b"1" } else { b"0" })
                 .is_err()
         {
@@ -167,6 +173,30 @@ impl Panel {
         if let Some(err) = self.error {
             ui.colored_label(Color32::from_rgb(179, 61, 50), tr(err));
         }
+    }
+    pub fn content(&mut self, ui: &mut Ui) {
+        let compact = vetrune_ui::layout::compact(ui, 620.);
+        let working = self.checking.is_some() || self.upgrading.is_some();
+        let current = self
+            .data
+            .as_ref()
+            .is_some_and(|s| !s.rows.is_empty() && updates::age(s) < updates::INTERVAL);
+        ui.horizontal_wrapped(|ui| self.actions(ui, working, current));
+        ui.add_space(6.);
+        let row_height = if compact { 50. } else { 29. };
+        let has_rows = self.data.as_ref().is_some_and(|data| !data.rows.is_empty());
+        if has_rows || ui.available_height() < 290. {
+            let reserved = if has_rows { row_height * 2. + 42. } else { 36. };
+            let settings_height = (ui.available_height() - reserved).max(48.);
+            ScrollArea::vertical()
+                .id_salt("arch-update-settings")
+                .min_scrolled_height(0.)
+                .max_height(settings_height)
+                .auto_shrink([false, true])
+                .show(ui, |ui| self.settings(ui, compact));
+        } else {
+            self.settings(ui, compact);
+        }
         ui.separator();
         if let Some(data) = &self.data {
             if data.rows.is_empty() {
@@ -174,75 +204,112 @@ impl Panel {
                     ui.heading(tr("updates.none"));
                 }
             } else {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.strong(format!("{} · {}", tr("updates.title"), data.rows.len()));
-                    ui.add(
-                        TextEdit::singleline(&mut self.query)
-                            .hint_text(tr("updates.filter"))
-                            .desired_width(ui.available_width().min(260.))
-                            .char_limit(96),
-                    );
+                    if ui
+                        .add(
+                            TextEdit::singleline(&mut self.query)
+                                .hint_text(tr("updates.filter"))
+                                .desired_width(ui.available_width().min(260.))
+                                .char_limit(96),
+                        )
+                        .changed()
+                    {
+                        self.filtered_rows = None;
+                    }
                 });
-                let filter = self.query.trim().to_lowercase();
-                let rows = data
-                    .rows
-                    .iter()
-                    .filter(|row| row.name.to_lowercase().contains(&filter))
-                    .collect::<Vec<_>>();
-                if rows.is_empty() {
+                let indices = self.filtered_rows.get_or_insert_with(|| {
+                    let query = self.query.trim().to_lowercase();
+                    data.rows
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, row)| {
+                            query.is_empty() || row.name.to_lowercase().contains(&query)
+                        })
+                        .map(|(index, _)| index)
+                        .collect()
+                });
+                if indices.is_empty() {
                     ui.label(tr("updates.no_match"));
                 }
-                ScrollArea::vertical()
-                    .id_salt("arch-updates")
-                    .auto_shrink([false, false])
-                    .show_rows(ui, 29., rows.len(), |ui, range| {
-                        for i in range {
-                            let row = rows[i];
-                            let label = match row.group {
-                                Group::Kernel => "updates.kernel",
-                                Group::Driver => "updates.driver",
-                                Group::Firmware => "updates.firmware",
-                                Group::Other => "updates.package",
-                            };
-                            let width = ui.available_width();
+                vetrune_ui::layout::virtual_list(
+                    ui,
+                    ("arch-updates", &self.query),
+                    row_height,
+                    indices.len(),
+                    |ui, i, rect| {
+                        let row = &data.rows[indices[i]];
+                        let label = match row.group {
+                            Group::Kernel => "updates.kernel",
+                            Group::Driver => "updates.driver",
+                            Group::Firmware => "updates.firmware",
+                            Group::Other => "updates.package",
+                        };
+                        let color = if row.group == Group::Other {
+                            ui.visuals().weak_text_color()
+                        } else {
+                            theme::accent()
+                        };
+                        let versions = format!("{}  ->  {}", row.old, row.new);
+                        ui.set_width(rect.width());
+                        if compact {
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.add_sized(
+                                        [ui.available_width().min(105.), 22.],
+                                        Label::new(RichText::new(tr(label)).size(12.).color(color))
+                                            .truncate(),
+                                    );
+                                    ui.add_sized(
+                                        [ui.available_width().max(1.), 22.],
+                                        Label::new(RichText::new(&row.name).strong())
+                                            .halign(Align::Min)
+                                            .truncate(),
+                                    )
+                                    .on_hover_text(&row.name);
+                                });
+                                ui.add_sized(
+                                    [ui.available_width().max(1.), 22.],
+                                    Label::new(versions.as_str()).halign(Align::Min).truncate(),
+                                )
+                                .on_hover_text(versions);
+                            });
+                        } else {
                             ui.horizontal(|ui| {
-                                let color = if row.group == Group::Other {
-                                    ui.visuals().weak_text_color()
-                                } else {
-                                    theme::accent()
-                                };
                                 ui.add_sized(
                                     [95., 25.],
                                     Label::new(RichText::new(tr(label)).size(12.).color(color))
                                         .truncate(),
                                 );
                                 ui.add_sized(
-                                    [width * 0.31, 25.],
-                                    Label::new(RichText::new(&row.name).strong()).truncate(),
+                                    [rect.width() * 0.31, 25.],
+                                    Label::new(RichText::new(&row.name).strong())
+                                        .halign(Align::Min)
+                                        .truncate(),
                                 )
                                 .on_hover_text(&row.name);
-                                let versions = format!("{} → {}", row.old, row.new);
                                 ui.add_sized(
                                     [ui.available_width().max(1.), 25.],
-                                    Label::new(versions.clone()).truncate(),
+                                    Label::new(versions.as_str()).halign(Align::Min).truncate(),
                                 )
                                 .on_hover_text(versions);
                             });
                         }
-                    });
+                    },
+                );
             }
         }
         if self.confirm {
             let dialog = Modal::new(Id::new("arch-upgrade-confirm"))
                 .frame(vetrune_ui::frames::dialog())
                 .show(ui.ctx(), |ui| {
-                    ui.set_width(420.);
+                    ui.set_width((ui.ctx().screen_rect().width() - 60.).clamp(100., 420.));
                     ui.heading(tr("updates.upgrade"));
                     ui.label(tr("updates.confirm"));
                     ui.monospace("sudo pacman -Syu");
                     ui.hyperlink_to(tr("updates.news"), "https://archlinux.org/news/");
                     ui.add_space(10.);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if ui.button(tr("Cancel")).clicked() {
                             self.confirm = false;
                         }

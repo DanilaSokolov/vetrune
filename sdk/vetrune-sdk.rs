@@ -61,6 +61,7 @@ fn create(name: &str) -> io::Result<()> {
             ("Cargo.toml", include_str!("../ui/Cargo.toml")),
             ("README.md", include_str!("../ui/README.md")),
             ("src/lib.rs", include_str!("../ui/src/lib.rs")),
+            ("src/layout.rs", include_str!("../ui/src/layout.rs")),
             ("src/widgets.rs", include_str!("../ui/src/widgets.rs")),
             ("src/window.rs", include_str!("../ui/src/window.rs")),
             (

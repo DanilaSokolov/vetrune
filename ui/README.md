@@ -47,6 +47,8 @@ The caller owns `enabled` and handles saving. The toggle also reports
 | `Palette` | Accent, selection, optional window background and sidebar tint |
 | `Palette::sheet` | Window surface with a translucent sidebar or a solid classic sidebar |
 | `Palette::primary`, `toggle`, `icon_button`, `icon_button_at` | Actions, settings rows and toolbar buttons |
+| `layout::compact`, `layout::split_panes` | Check panel width in logical points and collapse the sidebar when the content needs the space |
+| `layout::virtual_list` | Build only visible rows of a fixed-height list and clip each row separately |
 | `frames` | Cards, context menus, grouped toolbar controls and dialogs |
 | `window` | Title dragging, close, minimize, maximize and resize handles for undecorated windows |
 | [`glyph::draw`](src/glyph.rs) | Vector icons by key, including `search`, `folder`, `wifi` and `keyboard` |
@@ -55,6 +57,16 @@ Window helpers send egui viewport commands. The host window integration handles
 those commands. Keep drag regions clear of buttons, reserve `window::RESIZE_EDGE`
 around interactive content, and disable resize handles for maximized windows
 and modal dialogs. The compositor supplies the blur behind translucent surfaces.
+
+For a two-pane layout, call `layout::split_panes(ui, 206., 22., 510.)` to reserve a 206-point sidebar and a 22-point gap when the body can keep 510 points. If the returned sidebar is `None`, move its controls to a menu. The [App Store](../src/store.rs) uses this pattern for categories and package sources.
+
+Use a stable list ID, include padding in each row's height and keep filtering outside the drawing closure. The row UI already has the correct bounds.
+
+```rust
+vetrune_ui::layout::virtual_list(ui, "packages", 36., packages.len(), |row, index, _| {
+    row.label(&packages[index]);
+});
+```
 
 ## Development
 

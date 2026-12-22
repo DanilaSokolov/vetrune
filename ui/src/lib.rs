@@ -7,6 +7,7 @@ use egui::{Color32, Context, CornerRadius, Stroke, Visuals};
 
 pub mod frames;
 pub mod glyph;
+pub mod layout;
 mod widgets;
 pub mod window;
 mod window_style;
