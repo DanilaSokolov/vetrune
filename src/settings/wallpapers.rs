@@ -14,6 +14,80 @@ pub(super) fn tab_for_wallpaper(id: usize) -> usize {
     }
 }
 
+fn visible_ids(
+    ctx: &Context,
+    category: usize,
+    cache: &mut HashMap<usize, Option<TextureHandle>>,
+) -> Vec<usize> {
+    let visible = if category == 0 {
+        let mut ids = VETRUNE.to_vec();
+        // ID 4 is reserved for a custom theme wallpaper.  The thumbnail API
+        // returns None when that optional asset is not installed.
+        if texture(ctx, cache, 4).is_some() {
+            ids.push(4);
+        }
+        ids
+    } else {
+        let selected = FIRST_NEW + (category - 1) * PER_CATEGORY;
+        (selected..selected + PER_CATEGORY).collect::<Vec<_>>()
+    };
+    cache.retain(|id, _| visible.contains(id) || (category == 0 && *id == 4));
+
+    visible
+}
+
+/// A single row in Appearance. The dedicated page shares the same selection,
+/// category, preview cache and keyboard-accessible tiles.
+pub(super) fn strip(
+    ui: &mut Ui,
+    cfg: &mut Config,
+    scale: f32,
+    category: &mut usize,
+    cache: &mut HashMap<usize, Option<TextureHandle>>,
+) {
+    use crate::i18n::tr;
+    let name = |index: usize| {
+        if index == 0 {
+            "Vetrune"
+        } else {
+            tr(crate::wallpapers::CATEGORIES[index - 1])
+        }
+    };
+    ui.horizontal(|ui| {
+        ui.strong(tr("Wallpapers"));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ComboBox::from_id_salt("appearance-wallpaper-category")
+                .selected_text(name(*category))
+                .width(192. * scale)
+                .show_ui(ui, |ui| {
+                    for index in 0..=crate::wallpapers::CATEGORIES.len() {
+                        ui.selectable_value(category, index, name(index));
+                    }
+                });
+        });
+    });
+    ui.add_space(9. * scale);
+    let ids = visible_ids(ui.ctx(), *category, cache);
+    let gap = 8. * scale;
+    let width = ((ui.available_width() + gap) / ids.len() as f32 - gap).min(192. * scale);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for id in ids {
+            tile(
+                ui,
+                id,
+                cfg,
+                scale,
+                cache,
+                vec2(width, width * 9. / 16.),
+                true,
+            );
+        }
+    });
+    ui.add_space(5. * scale);
+    ui.small(crate::wallpapers::title(cfg.wallpaper));
+}
+
 /// Draw the responsive wallpaper gallery used by the dedicated Settings pane.
 ///
 /// The thumbnail cache is intentionally owned by the Settings window.  A
@@ -59,20 +133,7 @@ pub(super) fn show(
                 };
                 ui.strong(heading);
                 ui.add_space(7. * scale);
-                let visible = if *category == 0 {
-                    let mut ids = VETRUNE.to_vec();
-                    // ID 4 is reserved for a custom theme wallpaper.  The thumbnail API
-                    // returns None when that optional asset is not installed.
-                    if texture(ui.ctx(), cache, 4).is_some() {
-                        ids.push(4);
-                    }
-                    ids
-                } else {
-                    let selected = FIRST_NEW + (*category - 1) * PER_CATEGORY;
-                    (selected..selected + PER_CATEGORY).collect::<Vec<_>>()
-                };
-                cache.retain(|id, _| visible.contains(id) || (*category == 0 && *id == 4));
-
+                let visible = visible_ids(ui.ctx(), *category, cache);
                 grid(ui, &visible, cfg, scale, cache);
             });
         });
@@ -103,7 +164,7 @@ fn grid(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for &id in row {
-                tile(ui, id, cfg, scale, cache, vec2(width, height));
+                tile(ui, id, cfg, scale, cache, vec2(width, height), false);
             }
         });
         ui.add_space(gap);
@@ -117,8 +178,12 @@ fn tile(
     scale: f32,
     cache: &mut HashMap<usize, Option<TextureHandle>>,
     image_size: Vec2,
+    compact: bool,
 ) {
-    let tile_size = vec2(image_size.x, image_size.y + 35. * scale);
+    let tile_size = vec2(
+        image_size.x,
+        image_size.y + if compact { 0. } else { 35. * scale },
+    );
     let (rect, response) = ui.allocate_exact_size(tile_size, Sense::click());
     let selected = cfg.wallpaper == id;
     let hovered = response.hovered();
@@ -161,8 +226,9 @@ fn tile(
             Stroke::new(2.2_f32, crate::theme::accent()),
             StrokeKind::Outside,
         );
-        let center = thumb.right_top() + vec2(-18., 18.);
-        p.circle_filled(center, 11., crate::theme::accent());
+        let radius = if compact { 8. } else { 11. };
+        let center = thumb.right_top() + vec2(-1., 1.) * (radius + 5.);
+        p.circle_filled(center, radius, crate::theme::accent());
         let ink = Color32::WHITE;
         p.line_segment(
             [center + vec2(-5., 0.), center + vec2(-1., 4.)],
@@ -182,16 +248,20 @@ fn tile(
     }
 
     let label = crate::wallpapers::title(id);
-    let font = FontId::proportional(13. * scale);
-    let text = p.layout_no_wrap(label.into(), font.clone(), ui.visuals().text_color());
-    let fit = ((rect.width() - 14.) / text.size().x).min(1.);
-    p.text(
-        rect.center_bottom() - vec2(0., 17. * scale),
-        Align2::CENTER_CENTER,
-        label,
-        FontId::proportional(font.size * fit),
-        ui.visuals().text_color(),
-    );
+    if compact {
+        response.clone().on_hover_text(label);
+    } else {
+        let font = FontId::proportional(13. * scale);
+        let text = p.layout_no_wrap(label.into(), font.clone(), ui.visuals().text_color());
+        let fit = ((rect.width() - 14.) / text.size().x).min(1.);
+        p.text(
+            rect.center_bottom() - vec2(0., 17. * scale),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(font.size * fit),
+            ui.visuals().text_color(),
+        );
+    }
     response.widget_info(|| {
         WidgetInfo::selected(
             WidgetType::SelectableLabel,

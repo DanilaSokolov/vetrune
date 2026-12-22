@@ -461,7 +461,15 @@ impl eframe::App for SettingsApp {
                         }
                         let cfg = &mut self.config;
                         if self.page == Page::Appearance {
-                            appearance(ui, cfg, &mut self.themes, card, scale);
+                            appearance(
+                                ui,
+                                cfg,
+                                &mut self.themes,
+                                card,
+                                scale,
+                                &mut self.wallpaper_category,
+                                &mut self.wallpaper_thumbnails,
+                            );
                             return;
                         }
                         preferences(
@@ -658,6 +666,8 @@ fn appearance(
     themes: &mut Vec<crate::theme::Theme>,
     card: Frame,
     scale: f32,
+    wallpaper_category: &mut usize,
+    wallpaper_thumbnails: &mut HashMap<usize, Option<TextureHandle>>,
 ) {
     use crate::{i18n::tr, theme};
     let width = ui.available_width();
@@ -765,6 +775,11 @@ fn appearance(
                 if !themes.iter().any(|t| t.name == cfg.theme) {
                     ui.label(tr("Theme unavailable. Using Vetrune."));
                 }
+            });
+            ui.add_space(12.);
+            card.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                wallpapers::strip(ui, cfg, scale, wallpaper_category, wallpaper_thumbnails);
             });
             ui.add_space(12.);
             card.show(ui, |ui| {

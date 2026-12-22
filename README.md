@@ -82,7 +82,7 @@ The screenshots show the English interface in the Docker preview. Click any imag
 
 ### Desktop wallpapers
 
-Open **System Settings → Wallpapers** to choose from 35 images in seven collections. The desktop remembers your selection between sessions. The Vetrune tab keeps the original gradients and any wallpaper bundled with your active theme.
+Choose a collection and click a thumbnail in **System Settings → Appearance**. Open **System Settings → Wallpapers** for larger previews of all 35 images in seven collections. The desktop remembers your selection between sessions. The Vetrune tab keeps the original gradients and any wallpaper bundled with your active theme.
 
 [![All 35 Vetrune wallpapers](docs/screenshots/wallpapers.jpg)](share/vetrune/wallpapers/)
 
