@@ -1,6 +1,6 @@
 pkgbase = vetrune-desktop-bin
 	pkgdesc = Vetrune Desktop native Linux session
-	pkgver = 0.6.0
+	pkgver = 0.7.0
 	pkgrel = 1
 	url = https://github.com/DanilaSokolov/vetrune
 	arch = x86_64
@@ -48,8 +48,8 @@ pkgbase = vetrune-desktop-bin
 	depends = networkmanager
 	depends = sudo
 	depends = alsa-utils
-	optdepends = xorg-xwayland: X11 clients via xwayland-satellite
-	optdepends = xwayland-satellite: rootless X11 integration
+	optdepends = xorg-xwayland: X11 clients on Wayland
+	optdepends = xwayland-satellite: fallback X11 integration
 	optdepends = mesa-utils: check XWayland OpenGL acceleration
 	optdepends = xorg-xdpyinfo: inspect DRI3 and Present support
 	optdepends = wayland-utils: inspect DMA-BUF and explicit sync support
@@ -73,15 +73,15 @@ pkgbase = vetrune-desktop-bin
 	optdepends = vulkan-intel: Intel Vulkan driver
 	optdepends = nvidia-utils: proprietary NVIDIA Vulkan driver
 	optdepends = vulkan-nouveau: NVIDIA NVK Vulkan driver
-	provides = vetrune-desktop=0.6.0
+	provides = vetrune-desktop=0.7.0
 	conflicts = vetrune-desktop
-	noextract = vetrune-desktop-0.6.0-1-x86_64.pkg.tar.zst
+	noextract = vetrune-desktop-0.7.0-1-x86_64.pkg.tar.zst
 	options = !strip
 	options = !debug
 	backup = etc/xdg/xdg-desktop-portal-wlr/Vetrune
 	backup = etc/pam.d/vetrune-lock
 	backup = etc/pam.d/vetrune-fingerprint
-	source = https://github.com/DanilaSokolov/vetrune/releases/download/v0.6.0/vetrune-desktop-0.6.0-1-x86_64.pkg.tar.zst
-	sha256sums = 02efae70b9891dd1b37ef1161ee2be7ab627e7e70ce140ddeebd6a9fc7d750aa
+	source = https://github.com/DanilaSokolov/vetrune/releases/download/v0.7.0/vetrune-desktop-0.7.0-1-x86_64.pkg.tar.zst
+	sha256sums = 9f1e3e79b757129c90c0be312903ff2920e0d62ebfed88d145ca59f4bdcddff2
 
 pkgname = vetrune-desktop-bin

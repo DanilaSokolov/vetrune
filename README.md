@@ -10,6 +10,8 @@ Preview a full Wayland session in your browser with Docker, or install Vetrune a
 
 **Vetrune 0.7.0** adds a built-in X11 window manager, a separate Wayland surface for the top bar, laptop driver recommendations and Auto Boost power management. See [measurements](MEASUREMENTS.md) and [session requirements](docs/platform.md#session-services).
 
+**Have ten minutes on a Linux laptop?** Try two-finger scrolling after suspend, move an X11 window to an external display, or unplug a charger on a 120–180 Hz panel. [Report one result](https://github.com/DanilaSokolov/vetrune/issues/new?template=hardware-report.yml), including what worked. See [how to test without replacing your desktop](CONTRIBUTING.md#test-on-linux-hardware).
+
 ## Linux builds
 
 | Distribution | GitHub Actions | x86_64 artifacts | Build instructions |
@@ -337,7 +339,8 @@ When reporting a graphics issue, include the launch mode, distribution, GPU, dri
 
 - [ ] Publish `vetrune-desktop-git` and `vetrune-desktop-bin` in the Arch User Repository. Automate source builds from main and checksum updates for stable binary releases, then verify clean installs with yay and paru.
 
-- [ ] Prepare all 35 wallpapers for Full HD, 2K, 2K+, 4K and 5K. Verify cropping and sharpness at each resolution.
+- [x] [Build the optional HD pack](tools/wallpapers/README.md) with all 35 wallpapers at Full HD, 2K, 2K+, 4K and 5K.
+- [ ] Check cropping and sharpness on physical displays at each resolution, including 16:10 laptops.
 
 ## License
 

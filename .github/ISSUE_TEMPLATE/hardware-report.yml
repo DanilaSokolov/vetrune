@@ -1,0 +1,53 @@
+name: Hardware test report
+description: Tell us what worked or failed on a Linux laptop or desktop.
+title: "[Hardware] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One check is enough. Successful results are welcome too.
+        Please leave out serial numbers, usernames, hostnames, private screenshots and raw logs.
+  - type: input
+    id: system
+    attributes:
+      label: Machine and software
+      description: Include your model, distribution, kernel, Vetrune version and launch mode.
+      placeholder: ThinkPad T14 Gen 4, Arch Linux, Linux 6.x, Vetrune 0.7.0, native DRM/KMS
+    validations:
+      required: true
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Result
+      options:
+        - Worked as expected
+        - Partly worked
+        - Reproducible problem
+        - Did not start
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What did you try and what happened?
+      description: Include what you expected, whether it happens again and any difference on battery power.
+      placeholder: I unplugged the charger. The internal panel switched to 60 Hz and returned to 165 Hz after reconnecting.
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPUs and drivers
+      description: Include both GPUs on a hybrid system. Summarize the relevant lines from desktop --hardware-json.
+      placeholder: AMD Radeon 780M (amdgpu) and NVIDIA RTX 4060 (nvidia)
+  - type: input
+    id: displays
+    attributes:
+      label: Displays, scaling and connections
+      placeholder: Internal 2560×1600 at 165 Hz, 125% scaling, external 4K at 120 Hz via USB-C
+  - type: textarea
+    id: touchpad
+    attributes:
+      label: Touchpad or pointing device
+      description: Mention scrolling, clicking, gestures or changes after waking from sleep if you tried them.
+      placeholder: Two-finger scrolling works before suspend. After waking, the pointer moves but scrolling stops.

@@ -14,6 +14,18 @@ Open [the desktop preview](http://127.0.0.1:6081/vnc.html?autoconnect=1&resize=s
 
 The [build guide](README.md#build-from-source) covers local dependencies. For UI work, try `cargo run --locked -- --ui-gallery` and see the [platform guide](docs/platform.md). The [graphics guide](GPU.md) explains how to run a physical display session. Docker is suitable for checking UI changes. Hardware features such as KMS and monitor hotplug need a Linux machine.
 
+## Test on Linux hardware
+
+Install the [package for your distribution](README.md#install-on-linux) alongside your usual desktop and select Vetrune at login. Keep your previous session available. Save your work before trying suspend or disconnecting a display. The [hardware report form](https://github.com/DanilaSokolov/vetrune/issues/new?template=hardware-report.yml) takes one result at a time. A successful check helps identify working combinations.
+
+| Pick one check | What to record |
+| --- | --- |
+| Scroll a list with two fingers, drag a window, suspend and repeat | Touchpad model if known, changes in direction, focus or sensitivity |
+| Move an X11 app between the built-in display and an external monitor, then disconnect the monitor | Both GPU drivers, connection type, whether the app remains visible and usable |
+| On a 120–180 Hz display, select Auto Boost, unplug the charger and plug it back in | Display refresh rate in Settings before and after each transition, and the power profile Vetrune applied |
+
+Use `desktop --hardware-json` and `desktop --power-json` to check the hardware and requested power policy. Include only the relevant fields. Record the actual display mode separately from the compositor's frame cap. The [laptop notes](docs/laptops.md) list the remaining hardware checks.
+
 ## Make a focused change
 
 - Keep reusable egui controls in [Vetrune UI](ui/). Application code and settings live in [src](src/).

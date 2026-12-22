@@ -13,6 +13,7 @@
 
 /target/
 /viewer/target/
+/tools/wallpapers/target/
 /docker/bridge/target/
 /arch/live/installer/target/
 /compositor/target/
