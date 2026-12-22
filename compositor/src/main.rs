@@ -1,5 +1,6 @@
 #![allow(irrefutable_let_patterns)]
 mod bridge;
+mod clipboard;
 mod control;
 mod decoration;
 #[path = "../../shared/display.rs"]
@@ -35,6 +36,8 @@ mod window_style;
 mod winit;
 #[path = "../../shared/wire.rs"]
 mod wire;
+#[cfg(target_os = "linux")]
+mod x11_info;
 #[cfg(target_os = "linux")]
 mod xwayland;
 
@@ -72,8 +75,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let direct = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [] => false,
+        #[cfg(target_os = "linux")]
+        [arg] if arg == "--xwayland-info" => return x11_info::run(),
         [arg] if arg == "--drm" => true,
-        _ => return Err("Usage: vetrune-compositor [--drm]".into()),
+        _ => return Err("Usage: vetrune-compositor [--drm | --xwayland-info]".into()),
     };
     if direct && !cfg!(all(target_os = "linux", feature = "drm")) {
         return Err(
@@ -255,8 +260,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let timeout = timeout
             .into_iter()
             .chain(data.state.lock.as_ref().map(lock::Lock::timeout))
+            .chain(data.state.clipboard.timeout())
             .min();
         event_loop.dispatch(timeout, &mut data)?;
+        data.state.dispatch_clipboard(&event_loop.handle());
         #[cfg(target_os = "linux")]
         if data
             .state

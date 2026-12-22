@@ -553,6 +553,24 @@ impl Smallvil {
         self.focus_window(w);
     }
 
+    // Some SDL/X11 clients change resolution without requesting fullscreen.
+    // An explicit user action can use the same configure/restore path as XDG.
+    pub(crate) fn toggle_fullscreen(&mut self, window: &Window) {
+        use smithay::wayland::shell::xdg::XdgShellHandler;
+        if !self.is_visible_window(window) || self.is_shell_window(window) {
+            return;
+        }
+        let Some(top) = window.toplevel().cloned() else {
+            return;
+        };
+        if self.fullscreen_restore.contains_key(window) || is_fullscreen(&top) {
+            self.unfullscreen_request(top);
+        } else {
+            self.fullscreen_request(top, None);
+        }
+        self.pending_frame = true;
+    }
+
     pub fn toggle_zoom(&mut self) {
         if let Some(window) = self.active_window() {
             if self.maximized.contains_key(&window) {
@@ -693,6 +711,7 @@ impl Smallvil {
                     "activate" => self.focus_window(w),
                     "close" => self.close_window(w),
                     "minimize" => self.minimize_window(w),
+                    "fullscreen" => self.toggle_fullscreen(w),
                     "zoom" => {
                         if self.maximized.contains_key(w) {
                             self.restore_window(w);

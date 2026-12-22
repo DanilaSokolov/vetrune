@@ -71,13 +71,14 @@ pub enum Action {
     Previous,
     Minimize,
     Zoom,
+    Fullscreen,
     Desktop,
     Close,
     Lock,
 }
 
 impl Action {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Apps,
         Self::Files,
         Self::Terminal,
@@ -87,6 +88,7 @@ impl Action {
         Self::Previous,
         Self::Minimize,
         Self::Zoom,
+        Self::Fullscreen,
         Self::Desktop,
         Self::Close,
         Self::Lock,
@@ -103,6 +105,7 @@ impl Action {
             Self::Previous => "Previous window",
             Self::Minimize => "Minimize",
             Self::Zoom => "Zoom / Restore",
+            Self::Fullscreen => "Toggle full screen",
             Self::Desktop => "Show / Restore Desktop",
             Self::Close => "Close window",
             Self::Lock => "keyboard.lock",
@@ -199,6 +202,7 @@ impl Default for Keyboard {
             ),
             (Minimize, logo("M")),
             (Zoom, logo("Up")),
+            (Fullscreen, logo("F11")),
             (Desktop, logo("D")),
             (Close, alt("F4")),
             (Lock, logo("L")),

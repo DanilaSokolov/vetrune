@@ -121,6 +121,11 @@ impl Smallvil {
                         Action::Previous => self.cycle_focus(true),
                         Action::Desktop => self.toggle_desktop(),
                         Action::Zoom => self.toggle_zoom(),
+                        Action::Fullscreen => {
+                            if let Some(w) = self.active_window() {
+                                self.toggle_fullscreen(&w);
+                            }
+                        }
                         Action::Minimize => {
                             if let Some(w) = self.active_window() {
                                 self.minimize_window(&w);

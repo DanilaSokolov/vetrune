@@ -483,7 +483,9 @@ impl Scene {
             let loc = state.space.element_location(win).unwrap();
             let hidden = loc.x == -20000;
             let offset = loc - win.geometry().loc;
-            let header = if desk || dock {
+            // Hide decorations while waiting for the fullscreen configure ACK.
+            // The committed buffer still determines the drawable bounds.
+            let header = if desk || dock || state.fullscreen_restore.contains_key(win) {
                 0
             } else {
                 crate::decoration::height(win)

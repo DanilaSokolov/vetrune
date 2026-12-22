@@ -72,6 +72,7 @@ impl Smallvil {
             return false;
         };
         let keys = xkb::State::new(&map);
+        self.clear_clipboard();
         let user = Command::new("/usr/bin/id")
             .arg("-un")
             .output()

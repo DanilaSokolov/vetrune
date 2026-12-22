@@ -195,6 +195,14 @@ pub fn show(
                             windows::minimize(&w.id);
                             menu.close();
                         }
+                        // A hidden menu bar needs a keyboard path back to windowed mode.
+                        if windows::wayland()
+                            && keyboard.bindings.contains_key(&Action::Fullscreen)
+                            && menu.button(shortcut_hint(tr(Action::Fullscreen.title()), keyboard, Action::Fullscreen)).clicked()
+                        {
+                            windows::fullscreen(&w.id);
+                            menu.close();
+                        }
                         if menu.button(tr("Zoom / Restore")).clicked() {
                             windows::zoom(&w.id);
                             menu.close();

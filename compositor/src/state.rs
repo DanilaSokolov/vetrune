@@ -87,6 +87,7 @@ pub struct Smallvil {
     pub seat_state: SeatState<Smallvil>,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
+    pub(crate) clipboard: crate::clipboard::Clipboard,
     pub popups: PopupManager,
 
     pub seat: Seat<Self>,
@@ -220,6 +221,7 @@ impl Smallvil {
             seat_state,
             data_device_state,
             primary_selection_state,
+            clipboard: Default::default(),
             popups,
             seat,
         };

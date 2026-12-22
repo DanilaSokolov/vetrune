@@ -44,7 +44,11 @@ On Linux, Vetrune can run X11 windows alongside Wayland clients using [xwayland-
 
 The compositor reserves a separate local X display, disables TCP and sets a per-session Xauthority file. Launch apps from the Vetrune session so they inherit the correct display. Set `VETRUNE_XWAYLAND=0` before starting the session to opt out. Missing helpers leave a Wayland-only session. If satellite crashes, restart the session to restore X11 support.
 
-The preview has been checked with xclock, xclip and wl-clipboard, including PRIMARY selection. Games, GPU acceleration of X11 clients and clipboard persistence after closing the source application are unverified.
+The development branch keeps up to 1 MiB of plain UTF-8 clipboard text from the focused X11 bridge in memory after the source closes. A new copy, explicit clear or session lock replaces or clears it. PRIMARY remains separate. Rich content and offers with unknown formats or privacy markers are left with the source. An X11 application that exports a password as ordinary text cannot be distinguished from a normal copy.
+
+Choose **Window → Toggle full screen** or press `Super+F11` to switch the active window between fullscreen and its previous size. Existing keyboard profiles keep their bindings. Assign **Toggle full screen** in **Settings → Keyboard** to enable the menu item if the shortcut is missing. Some X11 games send their initial request before the bridge has assigned a window role. Use the shortcut if such a game opens cropped.
+
+Run `vetrune-compositor --xwayland-info` from Vetrune Terminal to inspect the X11 client's OpenGL renderer. The Docker preview ran glxgears and Neverball with Mesa llvmpipe. We verified menu input and the 800×600 → 1440×900 → 800×600 transition. Hardware acceleration, Steam and Proton still need validation on physical GPUs. See [XWayland diagnostics](GPU.md#xwayland).
 
 ### Vetrune UI Gallery
 
@@ -131,7 +135,7 @@ The installer appears in Applications and starts automatically on the Vetrune Ar
 - **Terminal** — Drag any edge or corner to resize the terminal. Use `Ctrl+,` to adjust fonts, colors, the cursor, scrollback and shell. Appearance changes apply to open windows. Start a new window to pick up a different shell or scrollback capacity.
 - **System Monitor and Power** — Inspect processes and resource use, switch between aggregate and per-core CPU charts, and choose automatic, power-saving, balanced or performance profiles.
 - **System Settings** — Change themes, wallpaper and display modes. In a nested Wayland session, applying a resolution resizes the desktop immediately while the host display keeps its physical mode. In a direct session, configure individual outputs, positions and refresh rates.
-- **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT or Arch pacman metadata. Arch users can opt into AUR search. The [Popular page](docs/platform.md#popular-applications) ranks available applications using public distribution statistics and caches results for 24 hours.
+- **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT or Arch pacman metadata. In narrow windows, **Categories** opens a menu with package sources and categories. The catalog, Arch update list and process table draw only visible rows. Arch users can opt into AUR search. The [Popular page](docs/platform.md#popular-applications) ranks available applications using public distribution statistics and caches results for 24 hours.
 - **Language and input** — Choose English or Russian in Settings. In **Settings → Keyboard**, select the US or Russian layout, change the Caps Lock action, adjust key repeat or turn it off, and reassign or disable system shortcuts. Choose **Apply** to save your profile in `~/.config/vetrune/keyboard.json` and update the Vetrune Wayland session. The Help menu lists active shortcuts. The defaults include `Ctrl+Space` for layout switching and `Super+,` for Settings.
 
 **Multi-GPU displays** — In a native `--drm` session, move windows between monitors connected to different GPUs, mirror the main display, or request variable refresh on supported outputs in **Settings → Displays**. Cross-GPU composition uses system memory. See the [graphics guide](GPU.md) for driver requirements and limitations.

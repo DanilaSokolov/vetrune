@@ -69,6 +69,7 @@ const BOOTSTRAP: &[&str] = &[
     "vulkan-icd-loader",
     "vulkan-swrast",
     "vulkan-tools",
+    "mesa-utils",
     "fontconfig",
     "ttf-dejavu",
     "ttf-liberation",

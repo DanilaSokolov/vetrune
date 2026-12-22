@@ -240,6 +240,12 @@ pub fn minimize(id: &str) {
     }
 }
 
+pub fn fullscreen(id: &str) {
+    if let Some(socket) = vetrune_socket() {
+        send_wayland_command(&socket, "fullscreen", id);
+    }
+}
+
 pub fn zoom(id: &str) {
     if let Some(socket) = vetrune_socket() {
         send_wayland_command(&socket, "zoom", id);

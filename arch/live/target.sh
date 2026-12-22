@@ -77,7 +77,7 @@ pacstrap_packages=(
     networkmanager sudo greetd cage dbus libdrm libinput seatd
     coreutils util-linux xorg-server-xvfb xorg-xauth xdotool
     wayland libxkbcommon libxkbcommon-x11 libx11 libxcursor libxi libxrandr libxtst
-    mesa libglvnd vulkan-icd-loader vulkan-swrast vulkan-tools
+    mesa libglvnd vulkan-icd-loader vulkan-swrast vulkan-tools mesa-utils
     fontconfig ttf-dejavu ttf-liberation gsettings-desktop-schemas glib2 librsvg
     btrfs-progs e2fsprogs dosfstools
     pipewire pipewire-pulse wireplumber libpulse alsa-utils

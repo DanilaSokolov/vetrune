@@ -18,7 +18,6 @@ use smithay::wayland::selection::data_device::{
 use smithay::wayland::selection::primary_selection::{
     set_primary_focus, PrimarySelectionHandler, PrimarySelectionState,
 };
-use smithay::wayland::selection::SelectionHandler;
 use smithay::{
     delegate_data_device, delegate_output, delegate_primary_selection, delegate_seat,
     delegate_viewporter,
@@ -58,10 +57,6 @@ delegate_seat!(Smallvil);
 //
 // Wl Data Device
 //
-
-impl SelectionHandler for Smallvil {
-    type SelectionUserData = ();
-}
 
 impl DataDeviceHandler for Smallvil {
     fn data_device_state(&self) -> &DataDeviceState {

@@ -57,6 +57,7 @@ makedepends=('base-devel' 'rust')
 optdepends=(
     'xorg-xwayland: X11 clients via xwayland-satellite'
     'xwayland-satellite: rootless X11 integration'
+    'mesa-utils: check XWayland OpenGL acceleration'
     'xdg-desktop-portal-gtk: fallback desktop portals'
     'noto-fonts-emoji: emoji fonts'
     'orca: screen reader for the Vetrune session'

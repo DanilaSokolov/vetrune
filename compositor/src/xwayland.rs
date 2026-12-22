@@ -154,6 +154,10 @@ impl Bridge {
         }))
     }
 
+    pub(crate) fn pid(&self) -> u32 {
+        self.process.id()
+    }
+
     pub(crate) fn configure(&self, cmd: &mut Command) {
         cmd.env("DISPLAY", &self.display)
             .env("XAUTHORITY", &self.authority.0)

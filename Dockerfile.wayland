@@ -38,7 +38,7 @@ COPY --from=vnc-build /vnc/target/release/vetrune-vnc /usr/local/bin/
 RUN apt-get update && apt-get install -y --no-install-recommends xvfb x11vnc openbox xterm fonts-dejavu-core libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 ca-certificates && rm -rf /var/lib/apt/lists/* && useradd -m demo
 RUN apt-get update && apt-get install -y --no-install-recommends wmctrl x11-utils pcmanfm dbus-x11 xdotool && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends librsvg2-common at-spi2-core && rm -rf /var/lib/apt/lists/*
-RUN apt-get update && apt-get install -y --no-install-recommends thunar foot xwayland libxcb-cursor0 wayland-utils libwayland-egl1 libwayland-cursor0 libegl-mesa0 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends thunar foot xwayland mesa-utils libxcb-cursor0 wayland-utils libwayland-egl1 libwayland-cursor0 libegl-mesa0 && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-inter fonts-jetbrains-mono fontconfig && rm -rf /var/lib/apt/lists/* && fc-match -f "%{file}" Inter > /etc/vetrune-ui-font && fc-match -f "%{file}" "JetBrains Mono" > /etc/vetrune-mono-font
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-bin librsvg2-bin
 COPY --from=satellite /satellite/target/release/xwayland-satellite /usr/local/bin/
