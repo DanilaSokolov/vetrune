@@ -2,7 +2,7 @@
 
 **Vetrune is an experimental Linux desktop environment written in Rust.** Its Wayland compositor uses Smithay for window management and input. The desktop includes a Dock, file manager, terminal, text editor and system monitor.
 
-[**Download nightly**](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Try in Docker](#try-vetrune) · [Screenshots](#screenshots) · [Install on Linux](#install-on-linux) · [Build from source](#build-from-source) · [Русский](README.ru.md)
+[**Download nightly**](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Demo video · 38s](docs/media/vetrune-demo.mp4) · [Try in Docker](#try-vetrune) · [Screenshots](#screenshots) · [Install on Linux](#install-on-linux) · [Build from source](#build-from-source) · [Русский](README.ru.md)
 
 [![Vetrune on Debian with Files, Terminal and the Dock](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)
 
@@ -55,6 +55,8 @@ Install the build and runtime dependencies listed in the [graphics guide](GPU.md
 **Hardware support is experimental.** Direct scanout, hardware cursors, display hotplug and power controls depend on the GPU, drivers and services available on the machine. Keep a working desktop session available while evaluating Vetrune.
 
 ## Screenshots
+
+[Download the desktop tour](https://github.com/DanilaSokolov/vetrune/raw/refs/heads/main/docs/media/vetrune-demo.mp4) (MP4, 1080p, 38 seconds) · [Social preview](docs/media/vetrune-social.png)
 
 | Files | Terminal |
 | --- | --- |

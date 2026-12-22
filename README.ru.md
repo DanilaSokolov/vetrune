@@ -2,11 +2,13 @@
 
 **Vetrune — экспериментальная среда рабочего стола для Linux, написанная на Rust.** За управление окнами и ввод отвечает композитор Wayland на базе Smithay. В комплект входят Dock, файловый менеджер, терминал, редактор текста и системный монитор.
 
-[**Скачать nightly**](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Запуск в Docker](#попробовать-в-docker) · [Скриншоты](README.md#screenshots) · [Установка](#готовые-сборки-для-linux) · [Сборка из исходников](README.md#build-from-source) · [English](README.md)
+[**Скачать nightly**](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Видео · 38 с](docs/media/vetrune-demo.mp4) · [Запуск в Docker](#попробовать-в-docker) · [Скриншоты](README.md#screenshots) · [Установка](#готовые-сборки-для-linux) · [Сборка из исходников](README.md#build-from-source) · [English](README.md)
 
 [![Vetrune в Debian с открытыми окнами «Файлы» и «Терминал»](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)
 
 Vetrune можно установить рядом с текущим рабочим столом на **Debian 13, Fedora 44 и Arch Linux**. Для запуска на оборудовании используются DRM/KMS и Vulkan. [Руководство по графике](GPU.md) описывает поддержку видеокарт и запуск через Metal на Mac.
+
+[Скачать видео о Vetrune](https://github.com/DanilaSokolov/vetrune/raw/refs/heads/main/docs/media/vetrune-demo.mp4) (MP4, 1080p, 38 секунд) · [Обложка для публикаций](docs/media/vetrune-social.png)
 
 ## Попробовать в Docker
 
