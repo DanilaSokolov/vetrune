@@ -1,10 +1,10 @@
 # Vetrune Desktop
 
+[![Vetrune on Debian with Files, Terminal and the Dock](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)
+
 **Vetrune is an experimental Linux desktop environment written in Rust.** Its Wayland compositor uses Smithay for window management and input. The desktop includes a Dock, file manager, terminal, text editor and system monitor.
 
-[**Download nightly**](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Demo video · 38s](docs/media/vetrune-demo.mp4) · [Try in Docker](#try-vetrune) · [Screenshots](#screenshots) · [Install on Linux](#install-on-linux) · [Build from source](#build-from-source) · [Русский](README.ru.md)
-
-[![Vetrune on Debian with Files, Terminal and the Dock](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)
+[**Download v0.1.0**](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.1.0) · [Nightly](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Demo video · 38s](docs/media/vetrune-demo.mp4) · [Try in Docker](#try-vetrune) · [Screenshots](#screenshots) · [Install on Linux](#install-on-linux) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Русский](README.ru.md)
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
@@ -248,6 +248,8 @@ sudo ./arch/live/build-iso.sh "$package" /var/tmp/vetrune-iso
 Boot the resulting ISO in UEFI mode with Secure Boot disabled. The [Arch installer](arch/live/README.md) requires network access and an empty internal drive of at least 32 GiB. Back up your files first. The installer is designed for a fresh installation. It does not preserve existing partitions or set up dual boot. Check the target drive and partition plan carefully before confirming. When the installation completes, remove the live medium and reboot.
 
 ## Development
+
+New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good first issue](https://github.com/DanilaSokolov/vetrune/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
 
 ### Release channels
 
