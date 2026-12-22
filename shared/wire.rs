@@ -29,6 +29,8 @@ const MAGIC: u32 = u32::from_le_bytes(*b"THL1");
 // The first layer's kind occupies only the low byte. Old THL1 readers
 // truncate it to u8, so frame hints don't change the stream layout.
 const ECO_GLASS: u32 = 1 << 8;
+// A fullscreen client must cover the complete output, including its corners.
+const FULLSCREEN: u32 = 1 << 9;
 // Budget enough room for a 5K desktop and multiple overlapping 5K windows.
 const MAX_BYTES: usize = 384 * 1024 * 1024;
 // Compositor-owned IDs, outside the Wayland object ID space.
@@ -53,6 +55,7 @@ pub struct Layer {
     pub width: u32,
     pub height: u32,
     pub kind: u8,
+    pub fullscreen: bool,
     /// Top strip of the transparent Dock surface to composite above clients.
     /// Encoded in the high 16 bits of kind so old viewers keep drawing normally.
     pub tooltip_rows: u16,
@@ -145,6 +148,7 @@ impl Frame {
                     a.width,
                     a.height,
                     a.kind,
+                    a.fullscreen,
                     a.tooltip_rows,
                     a.hidden,
                 ) == (
@@ -155,6 +159,7 @@ impl Frame {
                     b.width,
                     b.height,
                     b.kind,
+                    b.fullscreen,
                     b.tooltip_rows,
                     b.hidden,
                 )
@@ -194,7 +199,10 @@ impl Frame {
                 l.y as u32,
                 l.width,
                 l.height,
-                l.kind as u32 | hint | (u32::from(l.tooltip_rows) << 16),
+                l.kind as u32
+                    | hint
+                    | (u32::from(l.tooltip_rows) << 16)
+                    | if l.fullscreen { FULLSCREEN } else { 0 },
                 l.hidden as u32,
             ]
             .into_iter()
@@ -238,6 +246,7 @@ impl Frame {
         let mut eco_glass = false;
         for index in 0..count {
             let tooltip_rows;
+            let fullscreen;
             let mut l = Layer {
                 id: read64(input)?,
                 revision: read64(input)?,
@@ -251,9 +260,11 @@ impl Frame {
                         eco_glass = raw & ECO_GLASS != 0;
                     }
                     tooltip_rows = (raw >> 16) as u16;
+                    fullscreen = raw & FULLSCREEN != 0;
                     raw as u8
                 },
                 tooltip_rows,
+                fullscreen,
                 hidden: read32(input)? != 0,
                 ..Default::default()
             };

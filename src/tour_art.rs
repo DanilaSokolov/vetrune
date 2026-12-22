@@ -436,17 +436,12 @@ fn finish(p: &Painter, rect: Rect, q: &impl Fn(f32, f32) -> Pos2, s: f32) {
 }
 
 fn lights(p: &Painter, q: &impl Fn(f32, f32) -> Pos2, s: f32, x: f32, y: f32) {
-    for (i, color) in [0xff5f57, 0xffbd2e, 0x28c840].into_iter().enumerate() {
+    for (i, [r, g, b]) in crate::theme::window_buttons().into_iter().enumerate() {
         let c = q(x + i as f32 * 14., y);
-        p.circle_filled(
-            c,
-            4.2 * s,
-            Color32::from_rgb((color >> 16) as u8, (color >> 8) as u8, color as u8),
-        );
-        p.circle_stroke(
-            c,
-            4.2 * s,
-            Stroke::new(0.6 * s, Color32::from_black_alpha(35)),
+        p.rect_filled(
+            Rect::from_center_size(c, Vec2::splat(9. * s)),
+            3. * s,
+            Color32::from_rgb(r, g, b),
         );
     }
 }

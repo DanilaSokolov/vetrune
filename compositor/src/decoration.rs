@@ -1,8 +1,8 @@
 //! Window coordinates in Space refer to the client. The compositor owns
 //! the caption immediately above it, including pointer routing and effects.
 use crate::{
+    grabs::{resize_grab::ResizeEdge, MoveSurfaceGrab, ResizeSurfaceGrab},
     Smallvil,
-    grabs::{MoveSurfaceGrab, ResizeSurfaceGrab, resize_grab::ResizeEdge},
 };
 use smithay::{
     backend::input::ButtonState,
@@ -15,7 +15,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
     wayland::{
         compositor::with_states,
-        shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData, decoration::XdgDecorationHandler},
+        shell::xdg::{decoration::XdgDecorationHandler, ToplevelSurface, XdgToplevelSurfaceData},
     },
 };
 
@@ -61,12 +61,21 @@ pub struct Caption {
     width: i32,
     title: String,
     active: bool,
-    hover: bool,
+    hover: Option<usize>,
+    maximized: bool,
+    colors: crate::window_style::ButtonColors,
 }
 
 impl Caption {
     pub fn pixels(&self) -> Vec<u8> {
-        crate::title_pixels::paint(self.width, &self.title, self.active, self.hover)
+        crate::title_pixels::paint(
+            self.width,
+            &self.title,
+            self.active,
+            self.hover,
+            self.maximized,
+            self.colors,
+        )
     }
 }
 
@@ -81,6 +90,7 @@ pub enum Action {
 
 #[derive(Default)]
 pub struct Interaction {
+    pub(super) colors: Option<crate::window_style::ButtonColors>,
     pressed: Option<(Window, Action)>,
     double_click: Option<(Window, u32, Point<f64, Logical>)>,
 }
@@ -100,14 +110,27 @@ impl Smallvil {
             .seat
             .get_pointer()
             .and_then(|p| self.caption_hit(p.current_location()))
-            .is_some_and(|(win, a)| {
-                win == *w && matches!(a, Action::Close | Action::Minimize | Action::Zoom)
+            .and_then(|(win, a)| {
+                if win != *w {
+                    return None;
+                }
+                match a {
+                    Action::Close => Some(0),
+                    Action::Minimize => Some(1),
+                    Action::Zoom => Some(2),
+                    _ => None,
+                }
             });
         Some(Caption {
             width: w.geometry().size.w,
             title,
             active: self.active_window().as_ref() == Some(w),
             hover,
+            maximized: self.maximized.contains_key(w),
+            colors: self
+                .chrome
+                .colors
+                .unwrap_or(crate::window_style::DEFAULT_BUTTONS),
         })
     }
 

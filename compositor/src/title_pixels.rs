@@ -4,7 +4,8 @@
 //! little-endian machines supported by the compositor that format is laid out
 //! as RGBA bytes, with the colour channels already premultiplied by alpha.
 
-use ab_glyph::{Font, FontArc, PxScale, ScaleFont, point};
+use crate::window_style as style;
+use ab_glyph::{point, Font, FontArc, PxScale, ScaleFont};
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -22,7 +23,14 @@ static UI_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
 /// The returned bytes are top-to-bottom RGBA premultiplied pixels.  The
 /// channel order is the byte order of `Fourcc::Abgr8888` on little-endian
 /// Linux, which is the target used by the compositor.
-pub fn paint(width: i32, title: &str, active: bool, hover: bool) -> Vec<u8> {
+pub fn paint(
+    width: i32,
+    title: &str,
+    active: bool,
+    hover: Option<usize>,
+    maximized: bool,
+    colors: style::ButtonColors,
+) -> Vec<u8> {
     if width <= 0 {
         return Vec::new();
     }
@@ -41,32 +49,22 @@ pub fn paint(width: i32, title: &str, active: bool, hover: bool) -> Vec<u8> {
     paint_background(&mut pixels, width, radius);
     paint_outline(&mut pixels, width, radius);
 
-    let button_colours = [
-        [1.0, 95.0 / 255.0, 87.0 / 255.0],
-        [1.0, 189.0 / 255.0, 46.0 / 255.0],
-        [40.0 / 255.0, 200.0 / 255.0, 64.0 / 255.0],
-    ];
-    for (index, &cx) in [24.0_f32, 44.0, 64.0].iter().enumerate() {
-        let (colour, alpha) = if active || hover {
-            (button_colours[index], 1.0)
-        } else {
-            ([0.0, 0.0, 0.0], 44.0 / 255.0)
-        };
-        draw_circle(&mut pixels, width, cx, 20.0, 6.5, colour, alpha);
-        draw_circle_ring(
-            &mut pixels,
-            width,
-            cx,
-            20.0,
-            6.5,
-            0.7,
-            [0.0, 0.0, 0.0],
-            38.0 / 255.0,
-        );
-    }
-
-    if hover {
-        paint_hover_icons(&mut pixels, width);
+    for (index, fill) in colors.into_iter().enumerate() {
+        let cx = 24. + 20. * index as f32;
+        let (fill, ink) = style::colors(fill, active, hover == Some(index));
+        let rgb = |c: [u8; 3]| c.map(|v| f32::from(v) / 255.);
+        paint_button(&mut pixels, width, cx, rgb(fill));
+        for &([x1, y1], [x2, y2]) in style::glyph(index, maximized) {
+            draw_line(
+                &mut pixels,
+                width,
+                [cx + x1, 20. + y1],
+                [cx + x2, 20. + y2],
+                style::STROKE,
+                rgb(ink),
+                1.,
+            );
+        }
     }
     paint_title(&mut pixels, width, title, active);
 
@@ -129,35 +127,22 @@ fn paint_outline(pixels: &mut [Pixel], width: usize, radius: f32) {
     }
 }
 
-fn paint_hover_icons(pixels: &mut [Pixel], width: usize) {
-    let ink = [0.0, 0.0, 0.0];
-    let alpha = 142.0 / 255.0;
-
-    for diagonal in [-1.0_f32, 1.0] {
-        let v = [2.6, 2.6 * diagonal];
-        draw_line(
-            pixels,
-            width,
-            [24.0 - v[0], 20.0 - v[1]],
-            [24.0 + v[0], 20.0 + v[1]],
-            1.2,
-            ink,
-            alpha,
-        );
-    }
-
-    draw_line(pixels, width, [40.5, 20.0], [47.5, 20.0], 1.2, ink, alpha);
-
-    for flip in [-1.0_f32, 1.0] {
-        draw_triangle(
-            pixels,
-            width,
-            [64.0 + 3.0 * flip, 20.0 + 3.0 * flip],
-            [64.0 - 1.5 * flip, 20.0 + 3.0 * flip],
-            [64.0 + 3.0 * flip, 20.0 - 1.5 * flip],
-            ink,
-            alpha,
-        );
+fn paint_button(pixels: &mut [Pixel], width: usize, cx: f32, fill: [f32; 3]) {
+    let half = style::SIDE * 0.5;
+    let inset = half - style::RADIUS;
+    for y in (20. - half).floor() as usize..(20. + half).ceil() as usize {
+        for x in (cx - half).floor() as usize..width.min((cx + half).ceil() as usize) {
+            let inside = |sx: f32, sy: f32, radius: f32| {
+                let dx = ((sx - cx).abs() - inset).max(0.);
+                let dy = ((sy - 20.).abs() - inset).max(0.);
+                dx * dx + dy * dy <= radius * radius
+            };
+            let outer = coverage(x, y, |sx, sy| inside(sx, sy, style::RADIUS));
+            let inner = coverage(x, y, |sx, sy| inside(sx, sy, style::RADIUS - 0.7));
+            let pixel = &mut pixels[y * width + x];
+            over(pixel, fill, outer);
+            over(pixel, [0.; 3], (outer - inner) * 28. / 255.);
+        }
     }
 }
 
@@ -179,7 +164,7 @@ fn paint_title(pixels: &mut [Pixel], width: usize, title: &str, active: bool) {
         chars.push('…');
     }
 
-    // Keep the title centred in the window while leaving the traffic lights
+    // Keep the title centred in the window while leaving the window controls
     // a comfortable amount of room at the left edge.
     let max_width = (width as f32 - 166.0).max(0.0);
     if max_width == 0.0 {
@@ -321,63 +306,6 @@ fn edge_distance(x: f32, y: f32, width: f32, radius: f32) -> f32 {
     x.min(width - x)
 }
 
-fn draw_circle(
-    pixels: &mut [Pixel],
-    width: usize,
-    cx: f32,
-    cy: f32,
-    radius: f32,
-    colour: [f32; 3],
-    alpha: f32,
-) {
-    let x0 = ((cx - radius - 1.0).floor() as i32).max(0);
-    let x1 = ((cx + radius + 1.0).ceil() as i32).min(width as i32 - 1);
-    let y0 = ((cy - radius - 1.0).floor() as i32).max(0);
-    let y1 = ((cy + radius + 1.0).ceil() as i32).min(HEIGHT as i32 - 1);
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let cov = coverage(x as usize, y as usize, |sx, sy| {
-                (sx - cx).powi(2) + (sy - cy).powi(2) <= radius * radius
-            });
-            over(
-                &mut pixels[y as usize * width + x as usize],
-                colour,
-                cov * alpha,
-            );
-        }
-    }
-}
-
-fn draw_circle_ring(
-    pixels: &mut [Pixel],
-    width: usize,
-    cx: f32,
-    cy: f32,
-    radius: f32,
-    stroke: f32,
-    colour: [f32; 3],
-    alpha: f32,
-) {
-    let x0 = ((cx - radius - 1.0).floor() as i32).max(0);
-    let x1 = ((cx + radius + 1.0).ceil() as i32).min(width as i32 - 1);
-    let y0 = ((cy - radius - 1.0).floor() as i32).max(0);
-    let y1 = ((cy + radius + 1.0).ceil() as i32).min(HEIGHT as i32 - 1);
-    let inner = (radius - stroke).max(0.0);
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let cov = coverage(x as usize, y as usize, |sx, sy| {
-                let distance = ((sx - cx).powi(2) + (sy - cy).powi(2)).sqrt();
-                distance <= radius && distance >= inner
-            });
-            over(
-                &mut pixels[y as usize * width + x as usize],
-                colour,
-                cov * alpha,
-            );
-        }
-    }
-}
-
 fn draw_line(
     pixels: &mut [Pixel],
     width: usize,
@@ -405,37 +333,6 @@ fn draw_line(
     }
 }
 
-fn draw_triangle(
-    pixels: &mut [Pixel],
-    width: usize,
-    a: [f32; 2],
-    b: [f32; 2],
-    c: [f32; 2],
-    colour: [f32; 3],
-    alpha: f32,
-) {
-    let x0 = (a[0].min(b[0]).min(c[0]) - 1.0).floor().max(0.0) as i32;
-    let x1 = (a[0].max(b[0]).max(c[0]) + 1.0)
-        .ceil()
-        .min(width as f32 - 1.0) as i32;
-    let y0 = (a[1].min(b[1]).min(c[1]) - 1.0).floor().max(0.0) as i32;
-    let y1 = (a[1].max(b[1]).max(c[1]) + 1.0)
-        .ceil()
-        .min(HEIGHT as f32 - 1.0) as i32;
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let cov = coverage(x as usize, y as usize, |sx, sy| {
-                inside_triangle([sx, sy], a, b, c)
-            });
-            over(
-                &mut pixels[y as usize * width + x as usize],
-                colour,
-                cov * alpha,
-            );
-        }
-    }
-}
-
 fn distance_to_segment(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     let vx = b[0] - a[0];
     let vy = b[1] - a[1];
@@ -448,21 +345,6 @@ fn distance_to_segment(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
     let dx = p[0] - (a[0] + t * vx);
     let dy = p[1] - (a[1] + t * vy);
     (dx * dx + dy * dy).sqrt()
-}
-
-fn inside_triangle(p: [f32; 2], a: [f32; 2], b: [f32; 2], c: [f32; 2]) -> bool {
-    let ab = cross(sub(b, a), sub(p, a));
-    let bc = cross(sub(c, b), sub(p, b));
-    let ca = cross(sub(a, c), sub(p, c));
-    (ab >= 0.0 && bc >= 0.0 && ca >= 0.0) || (ab <= 0.0 && bc <= 0.0 && ca <= 0.0)
-}
-
-fn sub(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
-    [a[0] - b[0], a[1] - b[1]]
-}
-
-fn cross(a: [f32; 2], b: [f32; 2]) -> f32 {
-    a[0] * b[1] - a[1] * b[0]
 }
 
 fn over(pixel: &mut Pixel, colour: [f32; 3], alpha: f32) {

@@ -9,6 +9,7 @@ pub mod frames;
 pub mod glyph;
 mod widgets;
 pub mod window;
+mod window_style;
 
 /// Convert a packed `0xRRGGBB` value to an opaque color.
 pub fn rgb(n: u32) -> Color32 {

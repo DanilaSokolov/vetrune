@@ -8,14 +8,18 @@ use crate::{
 };
 use config::{Config, Cursor, Shell};
 use eframe::egui::{
-    self, Align2, Color32, Context, Event, FontId, Frame, Id, Key, Pos2, Rect, Sense, Stroke,
-    StrokeKind, Vec2, ViewportCommand, Visuals,
+    self, Align, Align2, Color32, Context, Event, FontId, Frame, Id, Key, Layout, Modal, Pos2,
+    Rect, Sense, Stroke, StrokeKind, Vec2, ViewportCommand, Visuals,
 };
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use settings::Settings;
 use std::{
     io::{Read, Write},
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -24,12 +28,45 @@ use vetrune_ui::window::{RESIZE_EDGE, resize_handles};
 
 const DEFAULT_ROWS: u16 = 24;
 const DEFAULT_COLS: u16 = 80;
+const SUDO: &str = "/usr/bin/sudo";
+const PACMAN: &str = "/usr/bin/pacman";
 
 pub fn run() -> eframe::Result {
+    run_mode(None)
+}
+
+/// Open a terminal with the one fixed Arch system-upgrade command.
+///
+/// This deliberately starts pacman directly in the PTY: there is no shell and
+/// no input is synthesized, so sudo and pacman prompts remain visible to the
+/// user and must be answered there.
+pub fn arch_upgrade() -> eframe::Result {
+    let success = Arc::new(AtomicBool::new(false));
+    run_mode(Some(success.clone()))?;
+    // Propagate a failed sudo/pacman process to the Store after the user
+    // has read the final output and closed the window.
+    if !success.load(Ordering::Acquire) {
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+fn run_mode(result: Option<Arc<AtomicBool>>) -> eframe::Result {
+    let upgrade = result.is_some();
+    let app_id = if upgrade {
+        "vetrune-arch-upgrade"
+    } else {
+        "vetrune-terminal"
+    };
+    let title = if upgrade {
+        tr("terminal.upgrade.title")
+    } else {
+        tr("Terminal")
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_app_id("vetrune-terminal")
-            .with_title(tr("Terminal"))
+            .with_app_id(app_id)
+            .with_title(title)
             .with_inner_size(crate::display::window([760.0, 460.0]))
             .with_min_inner_size(crate::display::window([520.0, 260.0]))
             .with_transparent(true)
@@ -38,22 +75,32 @@ pub fn run() -> eframe::Result {
     };
 
     eframe::run_native(
-        "vetrune-terminal",
+        app_id,
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             crate::theme::init(&cc.egui_ctx);
             let settings = Settings::load();
             let shell = [settings.active.shell, Shell::Bash, Shell::Sh]
                 .into_iter()
                 .find(|s| s.path().is_some())
                 .unwrap_or(Shell::Bash);
-            let (session, error) = match PtySession::new(
-                DEFAULT_ROWS,
-                DEFAULT_COLS,
-                cc.egui_ctx.clone(),
-                shell,
-                settings.active.scrollback,
-            ) {
+            let session = if upgrade {
+                PtySession::arch_upgrade(
+                    DEFAULT_ROWS,
+                    DEFAULT_COLS,
+                    cc.egui_ctx.clone(),
+                    settings.active.scrollback,
+                )
+            } else {
+                PtySession::shell(
+                    DEFAULT_ROWS,
+                    DEFAULT_COLS,
+                    cc.egui_ctx.clone(),
+                    shell,
+                    settings.active.scrollback,
+                )
+            };
+            let (session, error) = match session {
                 Ok(session) => (Some(session), None),
                 Err(error) => (None, Some(error)),
             };
@@ -64,6 +111,10 @@ pub fn run() -> eframe::Result {
                 settings,
                 shell,
                 last_input: std::time::Instant::now(),
+                upgrade,
+                result,
+                upgrade_exit_code: None,
+                close_warning: false,
             }))
         }),
     )
@@ -79,11 +130,40 @@ struct PtySession {
 }
 
 impl PtySession {
-    fn new(
+    fn shell(
         rows: u16,
         cols: u16,
         ctx: Context,
         shell: Shell,
+        scrollback: usize,
+    ) -> Result<Self, String> {
+        let mut command = CommandBuilder::new(
+            shell
+                .path()
+                .ok_or_else(|| tr("terminal.unavailable").to_owned())?,
+        );
+        command.env("HISTCONTROL", "ignoreboth");
+        command.args(["-i"]);
+        command.env("LANG", "C.UTF-8");
+        command.env("TERM", "xterm-256color");
+        command.env("COLORTERM", "truecolor");
+        Self::spawn(rows, cols, ctx, command, scrollback)
+    }
+
+    fn arch_upgrade(rows: u16, cols: u16, ctx: Context, scrollback: usize) -> Result<Self, String> {
+        let mut command = CommandBuilder::new(SUDO);
+        command.args(["-k", "--", PACMAN, "-Syu"]);
+        command.env("LANG", "C.UTF-8");
+        command.env("TERM", "xterm-256color");
+        command.env("COLORTERM", "truecolor");
+        Self::spawn(rows, cols, ctx, command, scrollback)
+    }
+
+    fn spawn(
+        rows: u16,
+        cols: u16,
+        ctx: Context,
+        command: CommandBuilder,
         scrollback: usize,
     ) -> Result<Self, String> {
         let pty_system = native_pty_system();
@@ -96,17 +176,6 @@ impl PtySession {
         let pair = pty_system
             .openpty(size)
             .map_err(|error| error.to_string())?;
-
-        let mut command = CommandBuilder::new(
-            shell
-                .path()
-                .ok_or_else(|| tr("terminal.unavailable").to_owned())?,
-        );
-        command.env("HISTCONTROL", "ignoreboth");
-        command.args(["-i"]);
-        command.env("LANG", "C.UTF-8");
-        command.env("TERM", "xterm-256color");
-        command.env("COLORTERM", "truecolor");
         let child = pair
             .slave
             .spawn_command(command)
@@ -149,7 +218,7 @@ impl PtySession {
         })
     }
 
-    fn pump(&mut self, ctx: &Context) {
+    fn pump(&mut self, ctx: &Context, exited: bool) {
         let mut parser = self.parser.lock().expect("terminal parser lock poisoned");
         for _ in 0..64 {
             match self.output.try_recv() {
@@ -157,7 +226,9 @@ impl PtySession {
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     // PTY EOF can precede the exit status by a few milliseconds.
-                    ctx.request_repaint_after(Duration::from_millis(50));
+                    if !exited {
+                        ctx.request_repaint_after(Duration::from_millis(50));
+                    }
                     return;
                 }
             }
@@ -205,6 +276,10 @@ struct TerminalApp {
     settings: Settings,
     shell: Shell,
     last_input: std::time::Instant,
+    upgrade: bool,
+    result: Option<Arc<AtomicBool>>,
+    upgrade_exit_code: Option<u32>,
+    close_warning: bool,
 }
 
 impl eframe::App for TerminalApp {
@@ -216,14 +291,45 @@ impl eframe::App for TerminalApp {
         if crate::i18n::changed(&mut self.watch, ctx, vec![config::path()]) {
             self.settings.reload();
             crate::i18n::refresh();
-            ctx.send_viewport_cmd(ViewportCommand::Title(tr("Terminal").into()));
+            ctx.send_viewport_cmd(ViewportCommand::Title(
+                if self.upgrade {
+                    tr("terminal.upgrade.title")
+                } else {
+                    tr("Terminal")
+                }
+                .into(),
+            ));
         }
+        let upgrade = self.upgrade;
+        let mut upgrade_exit_code = None;
         if let Some(session) = self.session.as_mut() {
-            session.pump(ctx);
-            if matches!(session.child.try_wait(), Ok(Some(_))) {
-                ctx.send_viewport_cmd(ViewportCommand::Close);
-                return;
+            session.pump(ctx, self.upgrade_exit_code.is_some());
+            match session.child.try_wait() {
+                Ok(Some(status)) if upgrade => {
+                    upgrade_exit_code = Some(status.exit_code());
+                }
+                Ok(Some(_)) => {
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                    return;
+                }
+                _ => {}
             }
+        }
+        if let Some(code) = upgrade_exit_code {
+            self.upgrade_exit_code.get_or_insert(code);
+            if let Some(result) = &self.result {
+                result.store(code == 0, Ordering::Release);
+            }
+        }
+        if self.upgrade
+            && self.upgrade_exit_code.is_none()
+            && self.session.is_some()
+            && ctx.input(|i| i.viewport().close_requested())
+        {
+            // Never let Drop kill an active pacman transaction. The user must
+            // leave this window open until pacman exits normally.
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.close_warning = true;
         }
         if !self.settings.is_open()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Comma))
@@ -293,10 +399,6 @@ impl eframe::App for TerminalApp {
                     Sense::click_and_drag(),
                 );
                 vetrune_ui::window::title_bar(&drag);
-                crate::accessibility::window_controls(
-                    ui,
-                    header.left_center() + Vec2::new(23., 0.),
-                );
                 let mut font_size = self.settings.active.font_size;
                 zoom_controls(ui, controls, &mut font_size);
                 if font_size != self.settings.active.font_size {
@@ -313,11 +415,19 @@ impl eframe::App for TerminalApp {
                 if let Some(session) = self.session.as_mut() {
                     session.resize(grid.size);
                 }
+                if !self.upgrade || self.upgrade_exit_code.is_some() || self.session.is_none() {
+                    crate::accessibility::window_controls(
+                        ui,
+                        header.left_center() + Vec2::new(23., 0.),
+                    );
+                }
                 draw_title_bar(
                     &p,
                     header,
                     self.session.as_ref().map(|s| s.size),
                     self.shell,
+                    self.upgrade,
+                    self.upgrade_exit_code,
                 );
                 // Keep the resize strips out of the terminal hit target. Apart from
                 // avoiding a focus grab while resizing, this also keeps the text cursor
@@ -329,7 +439,10 @@ impl eframe::App for TerminalApp {
                 }
                 // Process input before displaying the modal so even the frame
                 // that closes it cannot forward text, paste or Escape to the PTY.
-                let focused = !self.settings.is_open() && ctx.input(|i| i.focused);
+                let focused = !self.settings.is_open()
+                    && !self.close_warning
+                    && self.upgrade_exit_code.is_none()
+                    && ctx.input(|i| i.focused);
                 if focused && handle_input(ctx, self.session.as_ref(), config.scroll_on_input) {
                     self.last_input = std::time::Instant::now();
                 }
@@ -364,6 +477,36 @@ impl eframe::App for TerminalApp {
                 );
             });
         self.settings.show(ctx);
+        self.show_close_warning(ctx);
+    }
+}
+
+impl TerminalApp {
+    fn show_close_warning(&mut self, ctx: &Context) {
+        if !self.close_warning {
+            return;
+        }
+        let mut keep_open = false;
+        let modal = Modal::new(Id::new("terminal-upgrade-close"))
+            .frame(vetrune_ui::frames::dialog())
+            .show(ctx, |ui| {
+                ui.set_width(410.);
+                ui.heading(tr("terminal.upgrade.close_title"));
+                ui.add_space(7.);
+                ui.label(tr("terminal.upgrade.close_message"));
+                ui.add_space(13.);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(theme::palette().primary(tr("terminal.upgrade.keep_open")))
+                        .clicked()
+                    {
+                        keep_open = true;
+                    }
+                });
+            });
+        if keep_open || modal.should_close() {
+            self.close_warning = false;
+        }
     }
 }
 
@@ -396,18 +539,36 @@ impl Grid {
     }
 }
 
-fn draw_title_bar(p: &egui::Painter, rect: Rect, size: Option<PtySize>, shell: Shell) {
+fn draw_title_bar(
+    p: &egui::Painter,
+    rect: Rect,
+    size: Option<PtySize>,
+    shell: Shell,
+    upgrade: bool,
+    exit_code: Option<u32>,
+) {
     p.text(
         rect.left_center() + Vec2::new(91., 0.),
         Align2::LEFT_CENTER,
-        tr("Terminal"),
+        tr(if upgrade {
+            "terminal.upgrade.title"
+        } else {
+            "Terminal"
+        }),
         FontId::proportional(16.),
         rgb(0x20252c),
     );
     if let Some(size) = size
         && rect.width() >= 540.
     {
-        let label = format!("{}   ·   {} × {}", shell.name(), size.cols, size.rows);
+        let label = if upgrade {
+            exit_code.map_or_else(
+                || tr("terminal.upgrade.running").to_owned(),
+                |code| format!("{}   ·   {}", tr("terminal.upgrade.finished"), code),
+            )
+        } else {
+            format!("{}   ·   {} × {}", shell.name(), size.cols, size.rows)
+        };
         let center = rect.center() + Vec2::new(5., 0.);
         let label_rect = p.text(
             center,

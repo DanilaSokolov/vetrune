@@ -18,6 +18,12 @@ cd "$HOME"
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     exec dbus-run-session -- "$VETRUNE_ROOT/session"
 fi
+has_render_node() {
+    for node in /dev/dri/renderD*; do
+        [ -c "$node" ] && [ -r "$node" ] && [ -w "$node" ] && return 0
+    done
+    return 1
+}
 if [ -d /dev/dri ]; then
     if "$VETRUNE_ROOT/linux-native.sh" --drm; then
         exit 0
@@ -26,7 +32,7 @@ if [ -d /dev/dri ]; then
         exit 1
     fi
 fi
-if [ ! -e /dev/dri/renderD128 ]; then
+if ! has_render_node; then
     export WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
     export LP_NUM_THREADS=${LP_NUM_THREADS:-2}
 fi

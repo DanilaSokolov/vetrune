@@ -1,10 +1,12 @@
 use crate::Smallvil;
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
             element::{
-                surface::WaylandSurfaceRenderElement, AsRenderElements, Element, RenderElement,
+                surface::{WaylandSurfaceRenderElement, WaylandSurfaceTexture},
+                AsRenderElements, Element, Id, RenderElement,
             },
             gles::{
                 ffi, GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTarget,
@@ -13,9 +15,12 @@ use smithay::{
             Bind, Frame, ImportMem, Offscreen, Renderer, Texture,
         },
     },
-    desktop::Window,
+    desktop::{PopupManager, Window},
     utils::{Buffer as BufferCoord, Physical, Rectangle, Size, Transform},
-    wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
+    wayland::{
+        compositor::{get_children, with_states},
+        shell::xdg::XdgToplevelSurfaceData,
+    },
 };
 use std::time::Instant;
 type Rect = Rectangle<i32, Physical>;
@@ -23,6 +28,8 @@ type Surface = WaylandSurfaceRenderElement<GlesRenderer>;
 struct Material {
     shade: GlesPixelProgram,
     tint: GlesPixelProgram,
+    solid_clip: GlesPixelProgram,
+    clip: GlesTexProgram,
     lens: GlesTexProgram,
     scratch: Option<GlesTexture>,
     screen: Size<i32, Physical>,
@@ -33,6 +40,25 @@ impl Material {
         let shade =
             renderer.compile_custom_pixel_shader(include_str!("shadow.frag"), &[radius()])?;
         let tint = renderer.compile_custom_pixel_shader(include_str!("tint.frag"), &[radius()])?;
+        let solid_clip = renderer.compile_custom_pixel_shader(
+            include_str!("window_solid.frag"),
+            &[
+                UniformName::new("clip_origin", UniformType::_2f),
+                UniformName::new("clip_extent", UniformType::_2f),
+                UniformName::new("viewport", UniformType::_2f),
+                radius(),
+                UniformName::new("color", UniformType::_4f),
+            ],
+        )?;
+        let clip = renderer.compile_custom_texture_shader(
+            include_str!("window.frag"),
+            &[
+                UniformName::new("clip_origin", UniformType::_2f),
+                UniformName::new("clip_extent", UniformType::_2f),
+                UniformName::new("viewport", UniformType::_2f),
+                radius(),
+            ],
+        )?;
         let lens = renderer.compile_custom_texture_shader(
             include_str!("glass.frag"),
             &[
@@ -45,6 +71,8 @@ impl Material {
         Ok(Self {
             shade,
             tint,
+            solid_clip,
+            clip,
             lens,
             scratch: None,
             screen,
@@ -143,6 +171,7 @@ struct Layer {
     // `desktop` also prevents window shadows/glass from being applied to it.
     dock: bool,
     hidden: bool,
+    popup_ids: Vec<Id>,
 }
 impl Layer {
     fn start(&mut self, mode: Motion) {
@@ -208,26 +237,25 @@ impl Layer {
         let sx = dest.size.w as f32 / r.size.w.max(1) as f32;
         let sy = dest.size.h as f32 / r.size.h.max(1) as f32;
         let scale = crate::display::scale(material.screen.w as u32, material.screen.h as u32);
+        let fullscreen = self
+            .window
+            .toplevel()
+            .is_some_and(crate::control::is_fullscreen);
+        let client_window = !self.desktop && !self.dock && !fullscreen && genie < 0.01;
+        let base_radius = if self.app.starts_with("vetrune-") {
+            crate::display::WINDOW_RADIUS * scale
+        } else {
+            18.
+        };
+        let radius = base_radius * sx;
         let width = match self.app.as_str() {
             "vetrune-files" => 204,
             "vetrune-settings" => 217,
             "vetrune-store" => 206,
             _ => 0,
         };
-        if !self.desktop && !self.dock && genie < 0.01 {
-            let radius = if self.caption.is_some() {
-                18.
-            } else if self.app.starts_with("vetrune-") {
-                24. * scale
-            } else {
-                6.
-            };
-            material.shadow(
-                f,
-                dest,
-                radius * sx,
-                strength * if active { 1. } else { 0.63 },
-            )?;
+        if client_window {
+            material.shadow(f, dest, radius, strength * if active { 1. } else { 0.63 })?;
             if self.app == "vetrune-apps" {
                 material.glass(f, dest, 26. * sx * scale)?;
             } else if self.app == "vetrune-terminal" {
@@ -235,7 +263,7 @@ impl Layer {
                 let mut header = dest;
                 let height = crate::display::TERMINAL_HEADER + crate::display::WINDOW_RADIUS;
                 header.size.h = header.size.h.min((height * sy * scale).ceil() as i32);
-                material.glass(f, header, crate::display::WINDOW_RADIUS * sx * scale)?;
+                material.glass(f, header, radius)?;
             }
             if width > 0 {
                 let side = Rect::new(
@@ -275,51 +303,111 @@ impl Layer {
                 )?;
             }
         }
-        for part in self.parts.iter().rev() {
-            let g = part.geometry(1.0.into());
-            let dst = Rect::new(
-                (
-                    dest.loc.x + ((g.loc.x - r.loc.x) as f32 * sx) as i32,
-                    dest.loc.y + ((g.loc.y - r.loc.y) as f32 * sy) as i32,
-                )
-                    .into(),
-                ((g.size.w as f32 * sx) as i32, (g.size.h as f32 * sy) as i32).into(),
-            );
-            if dst.size.is_empty() {
-                continue;
-            }
-            if genie <= 0.001 {
-                part.draw(f, part.src(), dst, &[Rectangle::from_size(dst.size)], &[])?;
-                continue;
-            }
-            let kind = crate::export::layer_kind(&self.window);
-            let dock = material.screen.w as f32 / 2. + scale * crate::wire::dock_offset(kind);
-            let source = part.src();
-            let n = dst.size.h.clamp(72, 360);
-            let y_at = |v: f32| {
-                let y = dst.loc.y as f32 + dst.size.h as f32 * v;
-                let k = smooth(((genie - 0.2 + 0.2 * v) / 0.8).clamp(0., 1.));
-                (y + (material.screen.h as f32 + (v * 18. - 60.) * scale - y) * k).round() as i32
-            };
-            for j in 0..n {
-                let a = j as f32 / n as f32;
-                let b = (j + 1) as f32 / n as f32;
-                let y0 = y_at(a);
-                let y1 = y_at(b);
-                if y1 <= y0 {
+        let clip = || {
+            vec![
+                Uniform::new("clip_origin", (dest.loc.x as f32, dest.loc.y as f32)),
+                Uniform::new("clip_extent", (dest.size.w as f32, dest.size.h as f32)),
+                Uniform::new(
+                    "viewport",
+                    (material.screen.w as f32, material.screen.h as f32),
+                ),
+                Uniform::new("radius", radius),
+            ]
+        };
+        let mut clipping = false;
+        let parts_result = (|| {
+            for part in self.parts.iter().rev() {
+                let should_clip =
+                    client_window && !self.popup_ids.iter().any(|popup_id| popup_id == part.id());
+                if should_clip != clipping {
+                    if should_clip {
+                        f.override_default_tex_program(material.clip.clone(), clip());
+                    } else {
+                        f.clear_tex_program_override();
+                    }
+                    clipping = should_clip;
+                }
+                let g = part.geometry(1.0.into());
+                let dst = Rect::new(
+                    (
+                        dest.loc.x + ((g.loc.x - r.loc.x) as f32 * sx) as i32,
+                        dest.loc.y + ((g.loc.y - r.loc.y) as f32 * sy) as i32,
+                    )
+                        .into(),
+                    ((g.size.w as f32 * sx) as i32, (g.size.h as f32 * sy) as i32).into(),
+                );
+                if dst.size.is_empty() {
                     continue;
                 }
-                let k = smooth((genie * (1. + 1.5 * a * a)).min(1.));
-                let x = (dst.loc.x as f32 * (1. - k) + (dock - 12.) * k) as i32;
-                let w = (dst.size.w as f32 * (1. - k) + 24. * k) as i32;
-                let strip = Rect::new((x, y0).into(), (w, y1 - y0).into());
-                let mut crop = source;
-                crop.loc.y += source.size.h * a as f64;
-                crop.size.h = source.size.h / n as f64;
-                part.draw(f, crop, strip, &[Rectangle::from_size(strip.size)], &[])?;
+                if should_clip {
+                    let color = match part.texture() {
+                        WaylandSurfaceTexture::SolidColor(color) => Some(color.components()),
+                        WaylandSurfaceTexture::Texture(_) => None,
+                    };
+                    if let Some(color) = color {
+                        let size = (dst.size.w, dst.size.h).into();
+                        f.render_pixel_shader_to(
+                            &material.solid_clip,
+                            Rectangle::from_size(size).to_f64(),
+                            dst,
+                            size,
+                            None,
+                            part.alpha(),
+                            &[
+                                Uniform::new("clip_origin", (dest.loc.x as f32, dest.loc.y as f32)),
+                                Uniform::new(
+                                    "clip_extent",
+                                    (dest.size.w as f32, dest.size.h as f32),
+                                ),
+                                Uniform::new(
+                                    "viewport",
+                                    (material.screen.w as f32, material.screen.h as f32),
+                                ),
+                                Uniform::new("radius", radius),
+                                Uniform::new("color", color),
+                            ],
+                        )?;
+                        continue;
+                    }
+                }
+                if genie <= 0.001 {
+                    part.draw(f, part.src(), dst, &[Rectangle::from_size(dst.size)], &[])?;
+                    continue;
+                }
+                let kind = crate::export::layer_kind(&self.window);
+                let dock = material.screen.w as f32 / 2. + scale * crate::wire::dock_offset(kind);
+                let source = part.src();
+                let n = dst.size.h.clamp(72, 360);
+                let y_at = |v: f32| {
+                    let y = dst.loc.y as f32 + dst.size.h as f32 * v;
+                    let k = smooth(((genie - 0.2 + 0.2 * v) / 0.8).clamp(0., 1.));
+                    (y + (material.screen.h as f32 + (v * 18. - 60.) * scale - y) * k).round()
+                        as i32
+                };
+                for j in 0..n {
+                    let a = j as f32 / n as f32;
+                    let b = (j + 1) as f32 / n as f32;
+                    let y0 = y_at(a);
+                    let y1 = y_at(b);
+                    if y1 <= y0 {
+                        continue;
+                    }
+                    let k = smooth((genie * (1. + 1.5 * a * a)).min(1.));
+                    let x = (dst.loc.x as f32 * (1. - k) + (dock - 12.) * k) as i32;
+                    let w = (dst.size.w as f32 * (1. - k) + 24. * k) as i32;
+                    let strip = Rect::new((x, y0).into(), (w, y1 - y0).into());
+                    let mut crop = source;
+                    crop.loc.y += source.size.h * a as f64;
+                    crop.size.h = source.size.h / n as f64;
+                    part.draw(f, crop, strip, &[Rectangle::from_size(strip.size)], &[])?;
+                }
             }
+            Ok::<(), GlesError>(())
+        })();
+        if clipping {
+            f.clear_tex_program_override();
         }
-        Ok(())
+        parts_result
     }
 }
 pub struct Scene {
@@ -383,6 +471,10 @@ impl Scene {
         let mut old = std::mem::take(&mut self.layers);
         for win in state.space.elements() {
             let top = win.toplevel().unwrap();
+            let mut popup_ids = Vec::new();
+            for (popup, _) in PopupManager::popups_for_surface(top.wl_surface()) {
+                collect_surface_tree_ids(popup.wl_surface(), &mut popup_ids);
+            }
             let dock = state.is_dock_window(win);
             // `is_shell_window` intentionally covers both shell surfaces.
             // The main shell remains the desktop layer; the dock is kept as a
@@ -441,8 +533,16 @@ impl Scene {
                     desktop: desk,
                     dock,
                     hidden: false,
+                    popup_ids: popup_ids.clone(),
                 }
             };
+            if layer.popup_ids != popup_ids {
+                layer.popup_ids = popup_ids;
+                self.dirty = true;
+                if !layer.dock {
+                    self.cache_dirty = true;
+                }
+            }
             if hidden != layer.hidden {
                 layer.hidden = hidden;
                 layer.start(if hidden {
@@ -683,6 +783,13 @@ fn expand_rect(r: Rect, amount: i32) -> Rect {
         (r.loc.x - amount, r.loc.y - amount).into(),
         (r.size.w + 2 * amount, r.size.h + 2 * amount).into(),
     )
+}
+
+fn collect_surface_tree_ids(surface: &WlSurface, ids: &mut Vec<Id>) {
+    ids.push(Id::from(surface));
+    for child in get_children(surface) {
+        collect_surface_tree_ids(&child, ids);
+    }
 }
 
 // The Dock never has a window animation or decorations. Clip using damage

@@ -7,6 +7,7 @@
 mod appstream;
 pub(crate) mod catalog;
 pub(crate) mod popular;
+pub(crate) mod updates;
 
 use serde_json::Value;
 use std::{

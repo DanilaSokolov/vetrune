@@ -1,9 +1,16 @@
+FROM rust:slim-trixie AS satellite
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git clang libxcb1-dev libxcb-cursor-dev pkg-config
+# Pinned xwayland-satellite v0.8.3, not packaged in Debian 13.
+RUN git clone --depth 1 --branch v0.8.3 https://github.com/Supreeeme/xwayland-satellite.git /satellite && \
+    cd /satellite && test "$(git rev-parse HEAD)" = b83eab900644e4c7c77982ce3d44cb490f0c5e1d && \
+    cargo build --locked --release -j 4 && strip target/release/xwayland-satellite
 FROM rust:slim-trixie AS compositor
 RUN apt-get update && apt-get install -y --no-install-recommends libxkbcommon-dev pkg-config
 WORKDIR /compositor
 COPY compositor/Cargo.toml compositor/Cargo.lock ./
 RUN mkdir src && echo 'fn main(){}' > src/main.rs && cargo build --release --locked -j 4
 COPY shared /shared
+COPY ui/src/window_style.rs /ui/src/window_style.rs
 COPY locales /locales
 COPY compositor/src src
 RUN touch src/main.rs && cargo test --release --locked -j 4 && cargo build --release --locked -j 4 && strip target/release/vetrune-compositor
@@ -31,9 +38,10 @@ COPY --from=vnc-build /vnc/target/release/vetrune-vnc /usr/local/bin/
 RUN apt-get update && apt-get install -y --no-install-recommends xvfb x11vnc openbox xterm fonts-dejavu-core libgl1-mesa-dri libegl1 libgl1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 ca-certificates && rm -rf /var/lib/apt/lists/* && useradd -m demo
 RUN apt-get update && apt-get install -y --no-install-recommends wmctrl x11-utils pcmanfm dbus-x11 xdotool && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends librsvg2-common at-spi2-core && rm -rf /var/lib/apt/lists/*
-RUN apt-get update && apt-get install -y --no-install-recommends thunar foot wayland-utils libwayland-egl1 libwayland-cursor0 libegl-mesa0 && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends thunar foot xwayland libxcb-cursor0 wayland-utils libwayland-egl1 libwayland-cursor0 libegl-mesa0 && rm -rf /var/lib/apt/lists/*
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-inter fonts-jetbrains-mono fontconfig && rm -rf /var/lib/apt/lists/* && fc-match -f "%{file}" Inter > /etc/vetrune-ui-font && fc-match -f "%{file}" "JetBrains Mono" > /etc/vetrune-mono-font
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-bin librsvg2-bin
+COPY --from=satellite /satellite/target/release/xwayland-satellite /usr/local/bin/
 COPY --from=compositor /compositor/target/release/vetrune-compositor /usr/local/bin/
 COPY --chmod=0440 docker/vetrune-store.sudoers /etc/sudoers.d/vetrune-store
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo && visudo -c && touch /etc/vetrune-demo

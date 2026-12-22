@@ -119,6 +119,14 @@ fn vetrune_socket() -> Option<std::ffi::OsString> {
     env::var_os("VETRUNE_SOCKET").filter(|path| !path.is_empty())
 }
 
+pub fn set_window_buttons(colors: vetrune_ui::window::ButtonColors) {
+    if let Some(socket) = vetrune_socket()
+        && let Ok(value) = serde_json::to_string(&colors)
+    {
+        send_wayland_command(&socket, "window-buttons", &value);
+    }
+}
+
 pub fn dock_tooltip(rows: u16) {
     if let Some(socket) = vetrune_socket() {
         send_wayland_command(&socket, "dock-tooltip", &rows.to_string());

@@ -1,7 +1,13 @@
 # Login shell of the unprivileged Vetrune Live user. Keep a VT on failure.
 if [ "$(tty 2>/dev/null)" = /dev/tty1 ] && [ -z "${VETRUNE_LIVE_STARTED:-}" ]; then
     export VETRUNE_LIVE_STARTED=1 VETRUNE_LANGUAGE=ru WLR_RENDERER_ALLOW_SOFTWARE=1
-    if ! [ -e /dev/dri/renderD128 ]; then
+    has_render_node() {
+        for node in /dev/dri/renderD*; do
+            [ -c "$node" ] && [ -r "$node" ] && [ -w "$node" ] && return 0
+        done
+        return 1
+    }
+    if ! has_render_node; then
         export WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
     fi
     mkdir -p "$HOME/Desktop" "$HOME/Downloads" "$HOME/Documents"

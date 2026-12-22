@@ -154,3 +154,5 @@ Variable refresh unavailable	Переменная частота недосту�
 VRR is unavailable while mirroring	Переменная частота отключена при дублировании.
 VRR enabled by driver	Драйвер включил переменную частоту
 Driver kept fixed refresh	Драйвер оставил фиксированную частоту
+Window buttons	Кнопки окна
+Use theme colors	Цвета темы

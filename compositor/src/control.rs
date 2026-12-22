@@ -579,6 +579,14 @@ impl Smallvil {
         let mut result = String::new();
         let mut words = line.split_whitespace();
         let action = words.next().unwrap_or_default();
+        if action == "window-buttons" {
+            if let Some(colors) = words.next().and_then(|json| {
+                serde_json::from_str::<crate::window_style::ButtonColors>(json).ok()
+            }) {
+                self.chrome.colors = Some(colors);
+            }
+            return result;
+        }
         if action == "dock-tooltip" {
             if let Some(rows) = words.next().and_then(|s| s.parse::<u16>().ok()) {
                 self.dock_tooltip_rows = rows;

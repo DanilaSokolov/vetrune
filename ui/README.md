@@ -70,3 +70,12 @@ cargo check --locked --workspace
 The desktop adapts its current theme in [src/theme.rs](../src/theme.rs).
 The [Files toolbar](../src/browser.rs) and [Settings](../src/settings.rs)
 show how to use the components with localized labels and live theme changes.
+
+## SDK snapshots
+
+The [Vetrune SDK](../sdk/) copies this library into a standalone application.
+The copy includes the private `window_style.rs` module because `window` uses it
+for shared title-bar geometry and colors. Rebuild the SDK generator after
+changing this library; an existing generated application keeps its original
+snapshot until you copy or regenerate it. See the [English SDK tutorial](../docs/sdk.md)
+or [Russian SDK tutorial](../docs/sdk.ru.md) for a complete first-app walkthrough.

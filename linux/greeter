@@ -4,7 +4,13 @@ test "$(id -u)" -ne 0 && test -S "${GREETD_SOCK:?missing greetd socket}" || exit
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
 ulimit -c 0
 export WLR_RENDERER_ALLOW_SOFTWARE=1
-if [ ! -e /dev/dri/renderD128 ]; then
+has_render_node() {
+    for node in /dev/dri/renderD*; do
+        [ -c "$node" ] && [ -r "$node" ] && [ -w "$node" ] && return 0
+    done
+    return 1
+}
+if ! has_render_node; then
     export WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
 fi
 exec cage -s -- /usr/lib/vetrune/bin/desktop --greeter

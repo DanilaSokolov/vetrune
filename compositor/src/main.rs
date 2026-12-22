@@ -30,9 +30,13 @@ mod render;
 mod scene;
 mod state;
 mod title_pixels;
+#[path = "../../ui/src/window_style.rs"]
+mod window_style;
 mod winit;
 #[path = "../../shared/wire.rs"]
 mod wire;
+#[cfg(target_os = "linux")]
+mod xwayland;
 
 use smithay::reexports::{
     calloop::{channel, EventLoop},
@@ -210,6 +214,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })?;
     println!("Wayland socket: {:?}", data.state.socket_name);
+    #[cfg(target_os = "linux")]
+    match xwayland::Bridge::start(&data.state) {
+        Ok(bridge) => data.state.xwayland = bridge,
+        Err(e) => eprintln!("Wayland-only session: {e}"),
+    }
     let mut command = data.state.client("desktop");
     command.env_remove("VETRUNE_CAN_LOCK");
     if lock::available() {
@@ -248,6 +257,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .chain(data.state.lock.as_ref().map(lock::Lock::timeout))
             .min();
         event_loop.dispatch(timeout, &mut data)?;
+        #[cfg(target_os = "linux")]
+        if data
+            .state
+            .xwayland
+            .as_mut()
+            .is_some_and(xwayland::Bridge::exited)
+        {
+            data.state.xwayland = None;
+        }
         data.state.tick_lock();
         #[cfg(all(target_os = "linux", feature = "drm"))]
         if data

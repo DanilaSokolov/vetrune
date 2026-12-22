@@ -9,6 +9,7 @@ mod wallpapers;
 pub struct Config {
     pub theme: String,
     pub accent: Option<Color32>,
+    pub window_buttons: Option<vetrune_ui::window::ButtonColors>,
     pub mac_icons: Option<bool>,
     pub local_fonts: Option<bool>,
     pub theme_epoch: u64,
@@ -24,6 +25,7 @@ impl Default for Config {
         Self {
             theme: "Vetrune".into(),
             accent: None,
+            window_buttons: None,
             mac_icons: None,
             local_fonts: None,
             theme_epoch: 0,
@@ -64,8 +66,16 @@ impl Config {
             .accent
             .map(|c| format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b()))
             .unwrap_or_default();
+        let buttons = self
+            .window_buttons
+            .map(|colors| {
+                colors
+                    .map(|[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}"))
+                    .join(",")
+            })
+            .unwrap_or_default();
         let text = format!(
-            "{text}theme={}\naccent={accent}\nmac_icons={}\nlocal_fonts={}\ntheme_epoch={}\n",
+            "{text}theme={}\naccent={accent}\nwindow_buttons={buttons}\nmac_icons={}\nlocal_fonts={}\ntheme_epoch={}\n",
             self.theme,
             flags(self.mac_icons),
             flags(self.local_fonts),
@@ -95,6 +105,14 @@ fn parse_config(text: &str) -> Config {
         match key.trim() {
             "theme" if crate::theme::valid_name(value.trim()) => config.theme = value.trim().into(),
             "accent" => config.accent = crate::theme::parse_color(value.trim()),
+            "window_buttons" => {
+                let mut values = value.trim().split(',');
+                if let (Some(a), Some(b), Some(c), None) =
+                    (values.next(), values.next(), values.next(), values.next())
+                {
+                    config.window_buttons = crate::theme::parse_buttons([a, b, c]);
+                }
+            }
             "mac_icons" => config.mac_icons = flag,
             "local_fonts" => config.local_fonts = flag,
             "theme_epoch" => config.theme_epoch = value.trim().parse().unwrap_or(0),
@@ -764,6 +782,7 @@ fn appearance(
                         if h.on_hover_text(label).clicked() {
                             cfg.theme = t.name.clone();
                             cfg.accent = None;
+                            cfg.window_buttons = None;
                             cfg.mac_icons = None;
                             cfg.local_fonts = None;
                             cfg.classic = t.classic;
@@ -807,6 +826,28 @@ fn appearance(
                     let mut rgb = theme::accent().to_array()[..3].try_into().unwrap();
                     if ui.color_edit_button_srgb(&mut rgb).changed() {
                         cfg.accent = Some(Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+                    }
+                });
+                ui.add_space(7.);
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr("Window buttons"));
+                    let mut colors = cfg.window_buttons.unwrap_or_else(theme::window_buttons);
+                    if vetrune_ui::window::edit_button_colors(
+                        ui,
+                        &mut colors,
+                        [tr("Close window"), tr("Minimize"), tr("Maximize")],
+                    ) {
+                        cfg.window_buttons = Some(colors);
+                    }
+                    if ui
+                        .add_enabled(
+                            cfg.window_buttons.is_some(),
+                            theme::palette().secondary(tr("Use theme colors")),
+                        )
+                        .clicked()
+                    {
+                        cfg.window_buttons = None;
                     }
                 });
                 ui.add_space(7.);

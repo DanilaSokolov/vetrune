@@ -24,6 +24,9 @@ struct Vertex {
     uv: [f32; 2],
     /// x = corner radius in pixels, y = opacity, z/w = panel dimensions.
     aux: [f32; 4],
+    /// Normalized coordinates inside the destination quad.  This stays local
+    /// even when `uv` samples a sub-rectangle of the shell texture (overlay).
+    mask_uv: [f32; 2],
 }
 
 struct CachedTexture {
@@ -54,6 +57,7 @@ struct Motion {
     from: [f32; 4],
     to: [f32; 4],
     kind: u8,
+    fullscreen: bool,
 }
 #[derive(Clone, Copy)]
 enum Op {
@@ -71,6 +75,7 @@ struct LayerState {
     revision: u64,
     geometry: [i64; 4],
     kind: u8,
+    fullscreen: bool,
     hidden: bool,
 }
 
@@ -210,6 +215,11 @@ impl Renderer {
                     format: wgpu::VertexFormat::Float32x4,
                     offset: 16,
                     shader_location: 2,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x2,
+                    offset: 32,
+                    shader_location: 3,
                 },
             ],
         };
@@ -422,6 +432,7 @@ impl Renderer {
                     Phase::Open
                 },
                 hidden: layer.hidden,
+                fullscreen: layer.fullscreen,
             });
             if layer.hidden != motion.hidden {
                 motion.phase = if layer.hidden {
@@ -445,6 +456,7 @@ impl Renderer {
             motion.hidden = layer.hidden;
             motion.to = dest;
             motion.kind = layer.kind;
+            motion.fullscreen = layer.fullscreen;
             order.push(id);
         }
         // Keep the GPU copy for the exit transition, not the client connection.
@@ -546,8 +558,18 @@ impl Renderer {
                 continue;
             }
             let full = [0., 0., 1., 1.];
-            if m.kind != 1 {
-                let radius = if m.kind == 0 { 6. } else { 24. * ui_scale };
+            // Keep the shader mask and its shadow on exactly the same SDF.
+            // Third-party server-decorated windows use a physical radius;
+            // built-ins retain the display-scaled radius used by the UI.
+            // Fullscreen surfaces must stay square and cover the output.
+            let window = m.kind != 1 && !m.fullscreen;
+            let radius = if m.kind == 0 {
+                18.
+            } else {
+                crate::display::WINDOW_RADIUS * ui_scale
+            };
+            let radius = (radius * w / m.to[2].max(1.)).min(w.min(h) * 0.5);
+            if window {
                 let intensity = if active == Some(id) { 1. } else { 0.63 };
                 add(
                     Op::Shadow,
@@ -609,6 +631,8 @@ impl Renderer {
                     [0., v, 1., 1. - v],
                     [0., alpha, 0., 0.],
                 );
+            } else if window {
+                add(Op::Image(id), r, full, [radius, alpha, w, h]);
             } else {
                 add(Op::Image(id), r, full, [0., alpha, 0., 0.]);
             }
@@ -640,7 +664,7 @@ impl Renderer {
                 Op::Image(desk.id),
                 [x, y, w, h],
                 [x / fw as f32, y / fh as f32, w / fw as f32, h / fh as f32],
-                [x, y, w, h],
+                [18., 1., w, h],
             );
         }
         vertices.extend(quad(
@@ -700,6 +724,7 @@ impl Renderer {
                     revision: if index == 1 { 0 } else { l.revision },
                     geometry: [l.x.into(), l.y.into(), l.width.into(), l.height.into()],
                     kind: l.kind,
+                    fullscreen: l.fullscreen,
                     hidden: l.hidden,
                 })
                 .collect();
@@ -1041,31 +1066,37 @@ fn quad(rect: [f32; 4], uv: [f32; 4], aux: [f32; 4]) -> [Vertex; 6] {
             position: [x, y],
             uv: [u, v],
             aux,
+            mask_uv: [0., 0.],
         },
         Vertex {
             position: [x + w, y],
             uv: [u + uw, v],
             aux,
+            mask_uv: [1., 0.],
         },
         Vertex {
             position: [x + w, y + h],
             uv: [u + uw, v + vh],
             aux,
+            mask_uv: [1., 1.],
         },
         Vertex {
             position: [x, y],
             uv: [u, v],
             aux,
+            mask_uv: [0., 0.],
         },
         Vertex {
             position: [x + w, y + h],
             uv: [u + uw, v + vh],
             aux,
+            mask_uv: [1., 1.],
         },
         Vertex {
             position: [x, y + h],
             uv: [u, v + vh],
             aux,
+            mask_uv: [0., 1.],
         },
     ]
 }

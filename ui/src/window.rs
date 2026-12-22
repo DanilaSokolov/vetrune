@@ -1,4 +1,6 @@
 //! Client-side decorations for windows created without native decorations.
+use crate::window_style as style;
+pub use crate::window_style::{ButtonColors, DEFAULT_BUTTONS};
 use egui::*;
 
 /// Space to reserve at each edge when using [`resize_handles`].
@@ -34,62 +36,51 @@ pub fn controls(ui: &mut Ui, first: Pos2) {
 
 /// Supply translated labels for close, minimize, maximize and restore, in that order.
 pub fn controls_with_labels(ui: &mut Ui, first: Pos2, labels: [&str; 4]) {
+    controls_with_colors(ui, first, labels, DEFAULT_BUTTONS);
+}
+
+/// Apply the active theme's independent close, minimize and maximize colors.
+pub fn controls_with_colors(ui: &mut Ui, first: Pos2, labels: [&str; 4], colors: ButtonColors) {
     let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-    let area = Rect::from_center_size(first + vec2(20., 0.), vec2(60., 22.));
-    let hover = ui.rect_contains_pointer(area);
     let focused = ui.ctx().input(|i| i.focused);
-    for (i, color) in [0xff5f57, 0xffbd2e, 0x28c840].into_iter().enumerate() {
+    for (i, color) in colors.into_iter().enumerate() {
         let c = first + vec2(i as f32 * 20., 0.);
         let hit = ui.interact(
             Rect::from_center_size(c, Vec2::splat(18.)),
-            ui.id().with(("traffic", i)),
+            ui.id().with(("window-control", i)),
             Sense::click(),
         );
         let label = labels[if i == 2 && maximized { 3 } else { i }];
         hit.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
         let p = ui.painter();
+        let (fill, ink) = style::colors(color, focused, hit.hovered() || hit.has_focus());
+        let color = |[r, g, b]: [u8; 3]| Color32::from_rgb(r, g, b);
+        let rect = Rect::from_center_size(c, Vec2::splat(style::SIDE));
         if hit.has_focus() {
-            p.circle_stroke(c, 8.5, Stroke::new(1.5_f32, ui.visuals().hyperlink_color));
+            p.rect_stroke(
+                rect.expand(1.5),
+                6,
+                Stroke::new(1.5_f32, ui.visuals().hyperlink_color),
+                StrokeKind::Outside,
+            );
         }
-        let color = if focused || hover {
-            crate::rgb(color)
-        } else {
-            Color32::from_black_alpha(44)
-        };
-        p.circle_filled(
-            c,
-            6.6,
+        let fill = color(fill);
+        p.rect_filled(
+            rect,
+            style::RADIUS,
             if hit.is_pointer_button_down_on() {
-                color.gamma_multiply(0.75)
+                fill.lerp_to_gamma(Color32::BLACK, 0.15)
             } else {
-                color
+                fill
             },
         );
-        p.circle_stroke(c, 6.35, Stroke::new(0.7_f32, Color32::from_black_alpha(38)));
-        if hover || hit.has_focus() {
-            let ink = Color32::from_black_alpha(142);
-            let line = Stroke::new(1.2_f32, ink);
-            if i == 0 {
-                for d in [-1., 1.] {
-                    let v = vec2(2.6, 2.6 * d);
-                    p.line_segment([c - v, c + v], line);
-                }
-            } else if i == 1 {
-                p.line_segment([c - vec2(3.5, 0.), c + vec2(3.5, 0.)], line);
-            } else {
-                for f in [-1., 1.] {
-                    p.add(Shape::convex_polygon(
-                        vec![
-                            c + vec2(3., 3.) * f,
-                            c + vec2(-1.5, 3.) * f,
-                            c + vec2(3., -1.5) * f,
-                        ],
-                        ink,
-                        Stroke::NONE,
-                    ));
-                }
-            }
-        }
+        p.rect_stroke(
+            rect,
+            style::RADIUS,
+            Stroke::new(0.7_f32, Color32::from_black_alpha(28)),
+            StrokeKind::Inside,
+        );
+        paint_symbol(p, c, i, maximized, color(ink));
         if hit.clicked() {
             ui.ctx().send_viewport_cmd(match i {
                 0 => ViewportCommand::Close,
@@ -98,6 +89,38 @@ pub fn controls_with_labels(ui: &mut Ui, first: Pos2, labels: [&str; 4]) {
             });
         }
     }
+}
+
+fn paint_symbol(p: &Painter, c: Pos2, index: usize, maximized: bool, ink: Color32) {
+    for &(a, b) in style::glyph(index, maximized) {
+        p.line_segment(
+            [c + Vec2::from(a), c + Vec2::from(b)],
+            Stroke::new(style::STROKE, ink),
+        );
+    }
+}
+
+/// Edit each button with the same symbol and contrast as the title bar.
+pub fn edit_button_colors(ui: &mut Ui, colors: &mut ButtonColors, labels: [&str; 3]) -> bool {
+    let mut changed = false;
+    for (i, (color, label)) in colors.iter_mut().zip(labels).enumerate() {
+        ui.push_id(("window-color", i), |ui| {
+            ui.spacing_mut().interact_size = vec2(36., 24.);
+            let response = ui.color_edit_button_srgb(color);
+            let (_, [r, g, b]) = style::colors(*color, true, false);
+            paint_symbol(
+                ui.painter(),
+                response.rect.center(),
+                i,
+                false,
+                Color32::from_rgb(r, g, b),
+            );
+            response
+                .widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
+            changed |= response.on_hover_text(label).changed();
+        });
+    }
+    changed
 }
 
 /// Install eight resize regions and report whether the pointer is over one.

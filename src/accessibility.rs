@@ -3,7 +3,7 @@ use crate::i18n::tr;
 use eframe::egui::{Pos2, Ui};
 
 pub fn window_controls(ui: &mut Ui, center: Pos2) {
-    vetrune_ui::window::controls_with_labels(
+    vetrune_ui::window::controls_with_colors(
         ui,
         center,
         [
@@ -12,6 +12,7 @@ pub fn window_controls(ui: &mut Ui, center: Pos2) {
             tr("Maximize"),
             tr("Restore"),
         ],
+        crate::theme::window_buttons(),
     );
 }
 

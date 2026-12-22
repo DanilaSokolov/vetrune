@@ -6,13 +6,17 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use vetrune_ui::Palette;
 pub use vetrune_ui::rgb;
+use vetrune_ui::{
+    Palette,
+    window::{ButtonColors, DEFAULT_BUTTONS},
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     pub name: String,
     pub accent: Color32,
+    pub window_buttons: ButtonColors,
     pub surface: Option<Color32>,
     pub sidebar: Color32,
     pub dock: Color32,
@@ -34,6 +38,7 @@ impl Default for Theme {
         Self {
             name: "Vetrune".into(),
             accent: palette.accent,
+            window_buttons: DEFAULT_BUTTONS,
             surface: palette.surface,
             sidebar: palette.sidebar,
             dock: Color32::TRANSPARENT,
@@ -59,6 +64,11 @@ pub fn parse_color(s: &str) -> Option<Color32> {
     }
     u32::from_str_radix(hex, 16).ok().map(rgb)
 }
+pub fn parse_buttons(values: [&str; 3]) -> Option<ButtonColors> {
+    let [a, b, c] = values.map(|v| parse_color(v).map(|c| [c.r(), c.g(), c.b()]));
+    Some([a?, b?, c?])
+}
+
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
@@ -107,6 +117,13 @@ fn read_theme(dir: &Path) -> Option<Theme> {
         name: name.into(),
         dir: Some(dir.to_owned()),
         accent: color("accent").unwrap_or(base.accent),
+        window_buttons: v["window_buttons"]
+            .as_array()
+            .and_then(|v| match v.as_slice() {
+                [a, b, c] => parse_buttons([a.as_str()?, b.as_str()?, c.as_str()?]),
+                _ => None,
+            })
+            .unwrap_or(base.window_buttons),
         surface: color("surface"),
         sidebar: tint("sidebar", 30),
         dock: tint("dock", 0),
@@ -133,6 +150,7 @@ fn classic_profile() -> Theme {
         mac_icons: false,
         local_fonts: false,
         accent: rgb(0x526685),
+        window_buttons: [[84, 99, 127], [84, 99, 127], [84, 99, 127]],
         menu: Color32::from_black_alpha(92),
         ..Theme::default()
     }
@@ -164,6 +182,7 @@ fn resolve(cfg: &Config) -> Theme {
     if let Some(c) = cfg.accent {
         t.accent = c;
     }
+    t.window_buttons = cfg.window_buttons.unwrap_or(t.window_buttons);
     t.classic = cfg.classic;
     t.mac_icons = cfg.mac_icons.unwrap_or(t.mac_icons);
     t.local_fonts = cfg.local_fonts.unwrap_or(t.local_fonts);
@@ -183,6 +202,9 @@ pub fn palette() -> Palette {
 }
 pub fn accent() -> Color32 {
     inspect(|t| t.accent)
+}
+pub fn window_buttons() -> ButtonColors {
+    inspect(|t| t.window_buttons)
 }
 pub fn classic() -> bool {
     inspect(|t| t.classic)

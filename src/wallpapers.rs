@@ -68,7 +68,8 @@ pub fn title(id: usize) -> &'static str {
     crate::i18n::tr(TITLES.get(id).copied().unwrap_or("Wallpaper"))
 }
 
-fn load(id: usize, thumbnail: bool) -> Option<image::DynamicImage> {
+fn load(id: usize, size: Option<(usize, usize)>) -> Option<image::DynamicImage> {
+    let thumbnail = size.is_none();
     if id == 4 {
         let artwork = crate::theme::wallpaper()?;
         return Some(if thumbnail {
@@ -86,19 +87,51 @@ fn load(id: usize, thumbnail: bool) -> Option<image::DynamicImage> {
         .parent()?
         .parent()?
         .join("share");
-    let roots = [
-        bundled,
-        PathBuf::from("/usr/share"),
-        PathBuf::from("/usr/local/share"),
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("share"),
+    let user = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|dir| Path::new(&dir).join(".local/share")));
+    let roots = user
+        .into_iter()
+        .chain([
+            bundled,
+            PathBuf::from("/usr/share"),
+            PathBuf::from("/usr/local/share"),
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("share"),
+        ])
+        .map(|root| root.join("vetrune/wallpapers"))
+        .collect::<Vec<_>>();
+    // Try the smallest tier covering both axes first, then larger images,
+    // then lower resolutions. Never decode a full desktop for the gallery.
+    let Some((width, height)) = size else {
+        return roots
+            .iter()
+            .find_map(|root| crate::theme::artwork(&root.join("thumbs"), &file, 768));
+    };
+    let tiers = [
+        (1920, 1080),
+        (2560, 1440),
+        (3200, 1800),
+        (3840, 2160),
+        (5120, 2880),
     ];
-    roots.into_iter().find_map(|root| {
-        let mut dir = root.join("vetrune/wallpapers");
-        if thumbnail {
-            dir.push("thumbs");
+    let first = tiers
+        .iter()
+        .position(|&(w, h)| w >= width && h >= height)
+        .unwrap_or(tiers.len());
+    for &(w, h) in tiers[first..].iter().chain(tiers[..first].iter().rev()) {
+        let name = format!("{w}x{h}");
+        for root in &roots {
+            if let Some(photo) = crate::theme::artwork(&root.join(&name), &file, 8192)
+                .filter(|image| image.width() as usize == w && image.height() as usize == h)
+            {
+                return Some(photo);
+            }
         }
-        crate::theme::artwork(&dir, &file, if thumbnail { 768 } else { 8192 })
-    })
+    }
+    roots
+        .iter()
+        .find_map(|root| crate::theme::artwork(root, &file, 8192))
 }
 
 pub fn thumbnail(id: usize) -> Option<ColorImage> {
@@ -118,7 +151,7 @@ pub fn thumbnail(id: usize) -> Option<ColorImage> {
             .collect();
         return Some(ColorImage::new(size, pixels));
     }
-    let pixels = load(id, true)?.into_rgb8();
+    let pixels = load(id, None)?.into_rgb8();
     Some(ColorImage::from_rgb(
         [pixels.width() as usize, pixels.height() as usize],
         pixels.as_raw(),
@@ -126,14 +159,21 @@ pub fn thumbnail(id: usize) -> Option<ColorImage> {
 }
 
 pub fn pixels(id: usize, width: usize, height: usize) -> Option<Vec<Color32>> {
-    let photo = load(id, false)?;
-    let fitted = photo
-        .resize_to_fill(
-            width as u32,
-            height as u32,
-            image::imageops::FilterType::Triangle,
-        )
-        .into_rgb8();
+    // The shell generates its analytic backgrounds directly at output size.
+    let photo = load(id, Some((width, height)))?;
+    let fitted = if photo.width() == width as u32 && photo.height() == height as u32 {
+        // Keep an already native-sized wallpaper byte-for-byte intact. This
+        // matters for generated/native 4K and 5K artwork supplied by a pack.
+        photo.into_rgb8()
+    } else {
+        photo
+            .resize_to_fill(
+                width as u32,
+                height as u32,
+                image::imageops::FilterType::Lanczos3,
+            )
+            .into_rgb8()
+    };
     Some(
         fitted
             .pixels()

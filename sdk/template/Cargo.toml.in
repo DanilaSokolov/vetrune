@@ -6,6 +6,8 @@ resolver = "3"
 name = "@APP@"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+description = "A Vetrune desktop application"
 
 [dependencies]
 vetrune-ui = { path = "vendor/vetrune-ui" }

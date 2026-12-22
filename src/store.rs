@@ -1,5 +1,6 @@
 //! Distribution package store. Categories are curated package names resolved by the
 //! current distribution. Only an explicit search can contact the AUR.
+mod updates;
 use crate::{
     i18n::{self, tr},
     installer::{self, Event as InstallEvent, Method, Phase, Progress, Secret},
@@ -110,6 +111,7 @@ impl Transaction {
 }
 
 struct Store {
+    updates: Option<updates::Panel>,
     distro: Distro,
     aur: bool,
     group: usize,
@@ -157,6 +159,7 @@ pub fn run() -> eframe::Result {
         Box::new(move |cc| {
             crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(Store {
+                updates: packages::updates::available().then(updates::Panel::default),
                 distro,
                 aur,
                 group: 0,
@@ -424,7 +427,9 @@ impl Store {
         ui.add_space(7.);
         for (i, (title, key, _)) in GROUPS.iter().enumerate() {
             let (r, h) = ui.allocate_exact_size(vec2(ui.available_width(), 30.), Sense::click());
-            let active = self.group == i && self.submitted.is_empty();
+            let active = self.group == i
+                && self.submitted.is_empty()
+                && !self.updates.as_ref().is_some_and(|p| p.open);
             if active || h.hovered() {
                 ui.painter().rect_filled(
                     r,
@@ -455,6 +460,9 @@ impl Store {
                 Color32::from_gray(35),
             );
             if h.clicked() && self.pending.is_none() {
+                if let Some(panel) = self.updates.as_mut() {
+                    panel.open = false;
+                }
                 self.group = i;
                 self.query.clear();
                 self.load(ui.ctx());
@@ -497,15 +505,50 @@ impl Store {
         }
     }
     fn catalog(&mut self, ui: &mut Ui) {
-        let (r, h) = ui.allocate_exact_size(vec2(ui.available_width(), 36.), Sense::drag());
+        let in_updates = self.updates.as_ref().is_some_and(|p| p.open);
+        let extra = if self.updates.is_some() { 160. } else { 0. };
+        let (r, h) = ui.allocate_exact_size(vec2(ui.available_width() - extra, 36.), Sense::drag());
         ui.painter().text(
             r.left_center(),
             Align2::LEFT_CENTER,
-            tr("App Store"),
+            tr(if in_updates {
+                "updates.title"
+            } else {
+                "App Store"
+            }),
             FontId::proportional(23.),
             Color32::from_gray(24),
         );
         vetrune_ui::window::title_bar(&h);
+        if let Some(panel) = self.updates.as_mut() {
+            let rect = Rect::from_min_size(r.right_top() + vec2(10., 2.), vec2(148., 32.));
+            if self.transaction.is_none()
+                && ui
+                    .put(
+                        rect,
+                        theme::palette().secondary(tr(if in_updates {
+                            "App Store"
+                        } else {
+                            "updates.title"
+                        })),
+                    )
+                    .clicked()
+            {
+                if in_updates {
+                    panel.open = false;
+                    if self.items.is_empty() {
+                        self.load(ui.ctx());
+                    }
+                } else {
+                    panel.show(ui.ctx());
+                }
+            }
+        }
+        if let Some(panel) = self.updates.as_mut().filter(|p| p.open) {
+            ui.add_space(9.);
+            panel.content(ui);
+            return;
+        }
         ui.add_space(9.);
         ui.horizontal(|ui| {
             let w = ui.available_width() - 135.;
@@ -694,7 +737,8 @@ impl Store {
                             color,
                         );
                     } else {
-                        let enabled = self.transaction.is_none();
+                        let enabled = self.transaction.is_none()
+                            && !self.updates.as_ref().is_some_and(|p| p.upgrading());
                         let b = Button::new(RichText::new(tr("Install")).size(14.).strong().color(
                             if enabled {
                                 theme::accent()
@@ -767,7 +811,18 @@ impl eframe::App for Store {
             i18n::refresh();
         }
         if self.initial {
-            self.load(ctx);
+            if let Some(panel) = self
+                .updates
+                .as_mut()
+                .filter(|_| std::env::args().nth(1).as_deref() == Some("--arch-updates"))
+            {
+                panel.show(ctx);
+            } else {
+                self.load(ctx);
+            }
+        }
+        if let Some(panel) = &mut self.updates {
+            panel.poll(ctx);
         }
         if let Some(rx) = &self.pending {
             match rx.try_recv() {

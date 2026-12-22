@@ -96,6 +96,8 @@ pub fn start() {
                 // The compositor assigns WAYLAND_DISPLAY after dbus-run-session starts.
                 let vars: HashMap<String, String> = [
                     "WAYLAND_DISPLAY",
+                    "DISPLAY",
+                    "XAUTHORITY",
                     "XDG_CURRENT_DESKTOP",
                     "XDG_SESSION_TYPE",
                     "XDG_RUNTIME_DIR",

@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "window_buttons": ["#A3448B", "#7543BE", "#505BBA"],
   "accent": "#8241C5",
   "surface": "#F9F6FF",
   "sidebar": "#EDDDFF",

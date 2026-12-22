@@ -2,7 +2,7 @@
 # The checkout is intentionally not declared as a source archive: prepare() copies
 # only the Cargo crates and runtime files needed for this package into $srcdir.
 pkgname=vetrune-desktop
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 backup=('etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
@@ -13,6 +13,8 @@ license=('MIT')
 options=('!lto')
 depends=(
     'coreutils'
+    'pacman-contrib'
+    'fakeroot'
     'curl'
     'ca-certificates'
     'pam'
@@ -53,6 +55,10 @@ depends=(
 )
 makedepends=('base-devel' 'rust')
 optdepends=(
+    'xorg-xwayland: X11 clients via xwayland-satellite'
+    'xwayland-satellite: rootless X11 integration'
+    'xdg-desktop-portal-gtk: fallback desktop portals'
+    'noto-fonts-emoji: emoji fonts'
     'orca: screen reader for the Vetrune session'
     'polkit-gnome: graphical authentication agent'
     'fprintd: fingerprint authentication'

@@ -197,6 +197,7 @@ impl Exporter {
                 width: entry.width,
                 height: entry.height,
                 kind: entry.kind,
+                fullscreen: window.toplevel().is_some_and(crate::control::is_fullscreen),
                 tooltip_rows: if state.is_dock_window(window) {
                     state.dock_tooltip_rows
                 } else {

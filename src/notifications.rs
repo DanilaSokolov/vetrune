@@ -33,6 +33,7 @@ struct Entry {
 pub struct Center {
     bus: Option<Bus>,
     history: VecDeque<Entry>,
+    updates: Option<crate::packages::updates::Monitor>,
     quiet: bool,
     unavailable: bool,
     save_error: bool,
@@ -50,10 +51,27 @@ impl Center {
         if self.bus.is_none() {
             self.quiet = std::fs::read(crate::preferences::path("quiet")).is_ok_and(|v| v == b"1");
             self.bus = Some(Bus::start(ctx));
+            self.updates = crate::packages::updates::Monitor::new();
+        }
+        // D-Bus notification IDs start at one. Reserve zero for the local
+        // update notice, so a client cannot supply an executable action.
+        if let Some((title, body)) = self.updates.as_mut().and_then(|m| m.poll(ctx)) {
+            self.push(Notice {
+                id: 0,
+                app: tr("App Store").into(),
+                icon: "store".into(),
+                title,
+                body,
+                actions: vec![("default".into(), tr("updates.title").into())],
+                timeout: 9000,
+                urgency: 1,
+                transient: false,
+            });
         }
         for _ in 0..256 {
             match self.bus.as_ref().and_then(Bus::poll) {
                 Some(Event::Show(n)) => self.push(n),
+                Some(Event::Close(0)) => continue,
                 Some(Event::Close(id)) => self.remove(id, 3),
                 Some(Event::Unavailable) => self.unavailable = true,
                 None => break,
@@ -68,6 +86,10 @@ impl Center {
                 let id = e.notice.id;
                 if self.banner == Some(id) {
                     self.banner = None;
+                }
+                if id == 0 {
+                    e.expires = None;
+                    continue;
                 }
                 e.live = false;
                 e.expires = None;
@@ -111,6 +133,7 @@ impl Center {
         if let Some(i) = self.history.iter().position(|item| item.notice.id == id)
             && let Some(entry) = self.history.remove(i)
             && entry.live
+            && id != 0
             && let Some(bus) = &self.bus
         {
             bus.closed(id, reason);
@@ -124,7 +147,17 @@ impl Center {
             }
             Action::Dismiss => self.remove(id, 2),
             Action::Invoke(key) => {
-                if let Some(bus) = &self.bus {
+                if id == 0 {
+                    if let Ok(mut child) = std::env::current_exe().and_then(|exe| {
+                        std::process::Command::new(exe)
+                            .arg("--arch-updates")
+                            .spawn()
+                    }) {
+                        std::thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                    }
+                } else if let Some(bus) = &self.bus {
                     bus.invoke(id, key);
                 }
                 self.remove(id, 2);
@@ -173,7 +206,10 @@ impl Center {
                     });
                 });
                 ui.add_space(5.);
-                if crate::theme::palette().toggle(ui, 1., tr("Do Not Disturb"), &mut self.quiet).changed() {
+                if crate::theme::palette()
+                    .toggle(ui, 1., tr("Do Not Disturb"), &mut self.quiet)
+                    .changed()
+                {
                     self.save_error =
                         crate::preferences::write("quiet", if self.quiet { b"1" } else { b"0" })
                             .is_err();

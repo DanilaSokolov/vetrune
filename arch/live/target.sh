@@ -80,7 +80,11 @@ pacstrap_packages=(
     mesa libglvnd vulkan-icd-loader vulkan-swrast vulkan-tools
     fontconfig ttf-dejavu ttf-liberation gsettings-desktop-schemas glib2 librsvg
     btrfs-progs e2fsprogs dosfstools
-    pipewire pipewire-pulse wireplumber alsa-utils polkit fprintd polkit-gnome
+    pipewire pipewire-pulse wireplumber libpulse alsa-utils
+    bluez bluez-utils brightnessctl upower power-profiles-daemon
+    xdg-desktop-portal-gtk noto-fonts noto-fonts-emoji
+    xorg-xwayland xwayland-satellite pacman-contrib fakeroot
+    polkit fprintd polkit-gnome
 )
 pacstrap_packages+=("${extra_packages[@]}")
 pacstrap -K "$target" "${pacstrap_packages[@]}"
@@ -153,6 +157,9 @@ command = "/usr/lib/vetrune/greeter"
 user = "greeter"
 GREETD
 systemctl enable NetworkManager.service greetd.service
+if pacman -Q bluez >/dev/null 2>&1; then
+    systemctl enable bluetooth.service
+fi
 
 if grep -q GenuineIntel /proc/cpuinfo; then
     pacman -S --noconfirm --needed intel-ucode

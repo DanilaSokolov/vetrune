@@ -64,3 +64,32 @@ Checking packages…	Проверка пакетов…
 Verifying installation…	Проверка установки…
 Download	Скачивание
 Installation	Установка
+updates.title	Обновления
+updates.check	Проверить
+updates.upgrade	Обновить систему
+updates.checking	Идёт проверка…
+updates.running	Ход обновления в Терминале
+updates.checked	Проверено
+updates.running_kernel	Активное ядро
+updates.restart	Модули активного ядра не найдены. Перед перезагрузкой проверьте установленное ядро и загрузочные файлы.
+updates.auto	Проверять каждые 6 часов и уведомлять об обновлениях ядра, драйверов и прошивок
+updates.scope	Только подключённые репозитории pacman. Пакеты из AUR не проверяются.
+updates.none	Все пакеты обновлены
+updates.filter	Фильтр пакетов
+updates.no_match	Таких пакетов нет
+updates.kernel	Ядро
+updates.driver	Драйвер
+updates.firmware	Прошивка
+updates.package	Пакет
+updates.news	Новости Arch Linux перед обновлением
+updates.confirm	В Терминале откроется полное обновление системы, включая пакеты, скрытые фильтром. Проверьте итоговый список и подтвердите действие в pacman. До завершения обновления не выключайте компьютер.
+updates.continue	Открыть Терминал
+updates.failed	Не удалось проверить обновления. Проверьте подключение к сети и зеркала, затем повторите попытку.
+updates.busy	Уже идёт проверка или установка пакетов. Повторите после завершения.
+updates.missing	Для проверки обновлений нужны pacman-contrib и fakeroot.
+updates.save	Не удалось сохранить настройку уведомлений.
+updates.launch	Не удалось открыть Терминал для обновления.
+updates.alert.kernel	Доступно обновление ядра
+updates.alert.driver	Доступно обновление драйвера
+updates.alert.firmware	Доступно обновление прошивки
+updates.incomplete	Обновление не завершено. Проверьте вывод pacman перед повторной попыткой.

@@ -2,6 +2,8 @@
 
 The Rust generator creates a standalone egui application with Vetrune UI, a resizable window, an accent switch, a counter and AccessKit enabled through eframe. The generated project contains its own copy of Vetrune UI and the MIT notice. It can be moved outside this checkout.
 
+For a guided first application, read the [English ten-minute tutorial](../docs/sdk.md) or [Russian tutorial](../docs/sdk.ru.md).
+
 ## Create your first app
 
 Use a current stable Rust toolchain. Run from the repository root.
@@ -13,6 +15,8 @@ rustc --edition=2024 -O sdk/vetrune-sdk.rs -o target/vetrune-sdk
 cd hello-vetrune
 cargo run
 ```
+
+The first `cargo check` or `cargo run` resolves dependencies and creates `Cargo.lock`; commit that file for reproducible builds.
 
 The command accepts a single directory name in the current working directory. Start with a lowercase ASCII letter, then use lowercase ASCII letters, digits or single hyphens. A pre-existing destination is left untouched. Cargo downloads external dependencies on the first build.
 

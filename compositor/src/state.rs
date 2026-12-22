@@ -20,9 +20,11 @@ use smithay::{
         compositor::{CompositorClientState, CompositorState},
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
+        selection::primary_selection::PrimarySelectionState,
         shell::xdg::XdgShellState,
         shm::ShmState,
         socket::ListeningSocketSource,
+        viewporter::ViewporterState,
     },
 };
 
@@ -31,6 +33,8 @@ use crate::CalloopData;
 pub struct Smallvil {
     pub(crate) lock: Option<crate::lock::Lock>,
     pub start_time: std::time::Instant,
+    #[cfg(target_os = "linux")]
+    pub(crate) xwayland: Option<crate::xwayland::Bridge>,
     pub socket_name: OsString,
     pub display_handle: DisplayHandle,
 
@@ -54,6 +58,7 @@ pub struct Smallvil {
     _decorations: smithay::wayland::shell::xdg::decoration::XdgDecorationState,
     pub xdg_shell_state: XdgShellState,
     pub shm_state: ShmState,
+    _viewporter: ViewporterState,
     pub output_manager_state: OutputManagerState,
     pub dock_tooltip_rows: u16,
     pub dock_bounds: Option<smithay::utils::Rectangle<i32, Logical>>,
@@ -81,6 +86,7 @@ pub struct Smallvil {
     pub dock_surface: Option<WlSurface>,
     pub seat_state: SeatState<Smallvil>,
     pub data_device_state: DataDeviceState,
+    pub primary_selection_state: PrimarySelectionState,
     pub popups: PopupManager,
 
     pub seat: Seat<Self>,
@@ -96,9 +102,14 @@ impl Smallvil {
         let (w, h) = self.output_size();
         command
             .env_remove("DISPLAY")
+            .env_remove("XAUTHORITY")
             .env("WAYLAND_DISPLAY", &self.socket_name)
             .env("VETRUNE_RESOLUTION", format!("{w}x{h}"))
             .env("GDK_BACKEND", "wayland");
+        #[cfg(target_os = "linux")]
+        if let Some(bridge) = &self.xwayland {
+            bridge.configure(&mut command);
+        }
         command
     }
     pub fn new(
@@ -115,9 +126,11 @@ impl Smallvil {
         let decorations =
             smithay::wayland::shell::xdg::decoration::XdgDecorationState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
+        let viewporter = ViewporterState::new::<Self>(&dh);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let mut seat_state = SeatState::new();
         let data_device_state = DataDeviceState::new::<Self>(&dh);
+        let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
         let popups = PopupManager::default();
 
         // A seat is a group of keyboards, pointer and touch devices.
@@ -192,6 +205,8 @@ impl Smallvil {
             presented: 0,
             force_redraw: true,
             power_hz: crate::MAX_HZ as u32,
+            #[cfg(target_os = "linux")]
+            xwayland: None,
             socket_name,
 
             compositor_state,
@@ -200,9 +215,11 @@ impl Smallvil {
             _decorations: decorations,
             xdg_shell_state,
             shm_state,
+            _viewporter: viewporter,
             output_manager_state,
             seat_state,
             data_device_state,
+            primary_selection_state,
             popups,
             seat,
         };

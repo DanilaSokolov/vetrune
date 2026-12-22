@@ -1,1 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6.15" fill="#ffbd2e" stroke="#df9e21" stroke-width="0.7"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <rect x="0.5" y="0.5" width="15" height="15" rx="5" fill="#2e6ebc" stroke="#10192a" stroke-opacity=".11"/>
+</svg>

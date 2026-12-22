@@ -68,6 +68,7 @@ use vetrune_ui::glyph;
 struct Shell {
     checked_welcome: bool,
     cfg: settings::Config,
+    sent_buttons: Option<vetrune_ui::window::ButtonColors>,
     status: menubar::StatusArea,
     desktop: desk::Desktop,
     brand: Option<distro::Brand>,
@@ -178,6 +179,11 @@ impl eframe::App for Shell {
                 || next.theme_epoch != self.cfg.theme_epoch
             {
                 self.wallpaper = None;
+            }
+            let buttons = theme::window_buttons();
+            if self.sent_buttons != Some(buttons) {
+                windows::set_window_buttons(buttons);
+                self.sent_buttons = Some(buttons);
             }
             self.cfg = next;
         }
@@ -413,6 +419,14 @@ fn main() -> eframe::Result {
         Some("--arch-install-preview") => return arch_install::run(true),
         Some("--arch-install" | "--live-install") => return arch_install::run(false),
         Some("--store") => return store::run(),
+        Some("--arch-updates") if packages::updates::available() => return store::run(),
+        Some("--arch-upgrade") if packages::updates::available() => {
+            return terminal::arch_upgrade();
+        }
+        Some("--arch-upgrade" | "--arch-updates") => {
+            eprintln!("Arch updates require an installed Arch Linux session.");
+            return Ok(());
+        }
         Some("--energy") => return monitor::run(true),
         Some("--monitor") => return monitor::run(false),
         Some("--greeter-preview") => return greeter::run(true),

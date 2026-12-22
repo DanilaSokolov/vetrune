@@ -27,3 +27,9 @@ terminal.blink	Мигание
 terminal.unavailable	Выбранная оболочка недоступна. Выберите установленную оболочку.
 terminal.invalid	Не удалось прочитать terminal.json. Исправьте файл в редакторе, чтобы снова сохранять настройки.
 terminal.conflict	Настройки изменились в другом окне. Нажмите «Отмена» и откройте настройки снова.
+terminal.upgrade.title	Обновление Arch Linux
+terminal.upgrade.running	Обновление через pacman -Syu…
+terminal.upgrade.finished	Обновление завершено · код выхода
+terminal.upgrade.close_title	Обновление системы ещё выполняется
+terminal.upgrade.close_message	Оставьте это окно открытым до завершения pacman. Закрытие прервёт системную транзакцию. Пароль и подтверждения вводите только в терминале выше.
+terminal.upgrade.keep_open	Продолжить обновление

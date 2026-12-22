@@ -135,9 +135,12 @@ touch "$packages_file"
 required_packages=(
     vetrune-desktop arch-install-scripts efibootmgr dosfstools parted
     util-linux e2fsprogs btrfs-progs networkmanager polkit sudo xorg-server-xvfb
-    xorg-xauth xdotool cage dbus wayland libdrm libinput seatd mesa vulkan-icd-loader
-    libxkbcommon-x11 vulkan-swrast vulkan-intel vulkan-radeon vulkan-nouveau vulkan-tools fontconfig noto-fonts
-    noto-fonts-emoji gsettings-desktop-schemas glib2
+    xorg-xauth xorg-xwayland xwayland-satellite xdotool cage dbus wayland libdrm libinput seatd mesa vulkan-icd-loader
+    libxkbcommon-x11 vulkan-swrast vulkan-intel vulkan-radeon vulkan-nouveau vulkan-tools fontconfig
+    pipewire pipewire-pulse wireplumber libpulse
+    bluez bluez-utils brightnessctl upower power-profiles-daemon
+    xdg-desktop-portal-gtk noto-fonts noto-fonts-emoji
+    pacman-contrib fakeroot gsettings-desktop-schemas glib2
 )
 for package in "${required_packages[@]}"; do
     if ! awk -v wanted="$package" '$1 == wanted { found=1 } END { exit !found }' "$packages_file"; then
