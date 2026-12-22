@@ -43,7 +43,7 @@ pub struct ResizeSurfaceGrab {
     start_data: PointerGrabStartData<Smallvil>,
     window: Window,
 
-    edges: ResizeEdge,
+    pub(crate) edges: ResizeEdge,
 
     initial_rect: Rectangle<i32, Logical>,
     last_window_size: Size<i32, Logical>,

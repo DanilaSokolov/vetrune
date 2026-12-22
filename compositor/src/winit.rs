@@ -88,6 +88,7 @@ pub fn init_winit(
 
     state.space.map_output(&output, (0, 0));
 
+    let mut host_cursor = None;
     let mut scene = None;
     let mut exporter: Option<crate::export::Exporter> = None;
     let mut logical_target: Option<GlesTexture> = None;
@@ -120,6 +121,26 @@ pub fn init_winit(
     // Drawing is independent of host redraw requests. The event loop invokes
     // this only after dispatching ready input, IPC and Wayland requests.
     Ok(move |state: &mut Smallvil| {
+        let cursor = state.cursor_icon();
+        if host_cursor != Some(cursor) {
+            // Minimal Xvfb images often have only the X11 core cursor font.
+            // These aliases resolve to sb_h_double_arrow, sb_v_double_arrow
+            // and the two corner glyphs even without an Xcursor theme.
+            use smithay::input::pointer::CursorIcon;
+            let host_icon = if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+                match cursor {
+                    CursorIcon::EwResize => CursorIcon::ColResize,
+                    CursorIcon::NsResize => CursorIcon::RowResize,
+                    CursorIcon::NwseResize => CursorIcon::NwResize,
+                    CursorIcon::NeswResize => CursorIcon::NeResize,
+                    other => other,
+                }
+            } else {
+                cursor
+            };
+            backend.window().set_cursor(host_icon);
+            host_cursor = Some(cursor);
+        }
         let physical_size = backend.window_size();
         if physical_size.is_empty() {
             return Ok(false);

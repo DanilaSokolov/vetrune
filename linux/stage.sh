@@ -11,7 +11,7 @@ if [ -z "${VETRUNE_BIN_DIR:-}" ]; then
     cargo build --release --locked --manifest-path viewer/Cargo.toml
 fi
 mkdir -p "$out/share/applications" "$out/bin" "$out/themes/Iris" "$out/arch"
-cp -R share/vetrune share/xdg-desktop-portal "$out/share/"
+cp -R share/systemd share/vetrune share/xdg-desktop-portal "$out/share/"
 install -m644 share/applications/* "$out/share/applications/"
 install -m644 themes/Iris/theme.json "$out/themes/Iris/"
 install -m755 arch/vetrune-arch.sh "$out/arch/"

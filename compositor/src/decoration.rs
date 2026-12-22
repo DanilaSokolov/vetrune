@@ -8,7 +8,7 @@ use smithay::{
     backend::input::ButtonState,
     delegate_xdg_decoration,
     desktop::Window,
-    input::pointer::{ButtonEvent, Focus, GrabStartData, MotionEvent},
+    input::pointer::{ButtonEvent, CursorIcon, Focus, GrabStartData, MotionEvent},
     reexports::wayland_protocols::xdg::{
         decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode, shell::server::xdg_toplevel,
     },
@@ -95,7 +95,43 @@ pub struct Interaction {
     double_click: Option<(Window, u32, Point<f64, Logical>)>,
 }
 
+impl ResizeEdge {
+    fn cursor(self) -> CursorIcon {
+        match self {
+            Self::LEFT | Self::RIGHT => CursorIcon::EwResize,
+            Self::TOP | Self::BOTTOM => CursorIcon::NsResize,
+            Self::TOP_LEFT | Self::BOTTOM_RIGHT => CursorIcon::NwseResize,
+            Self::TOP_RIGHT | Self::BOTTOM_LEFT => CursorIcon::NeswResize,
+            _ => CursorIcon::Default,
+        }
+    }
+}
+
 impl Smallvil {
+    pub(crate) fn cursor_icon(&self) -> CursorIcon {
+        let Some(pointer) = self.seat.get_pointer().filter(|_| self.lock.is_none()) else {
+            return CursorIcon::Default;
+        };
+        // A resize clears client focus. Keep its direction until the grab ends,
+        // even when the pointer outruns the window's configure acknowledgements.
+        if let Some(icon) = pointer.with_grab(|_, grab| {
+            if let Some(resize) = grab.downcast_ref::<ResizeSurfaceGrab>() {
+                resize.edges.cursor()
+            } else if grab.is::<MoveSurfaceGrab>() {
+                CursorIcon::Default
+            } else {
+                self.client_cursor
+            }
+        }) {
+            return icon;
+        }
+        match self.caption_hit(pointer.current_location()) {
+            Some((_, Action::Resize(edge))) => edge.cursor(),
+            Some(_) => CursorIcon::Default,
+            None => self.client_cursor,
+        }
+    }
+
     pub fn caption(&self, w: &Window) -> Option<Caption> {
         if height(w) == 0 {
             return None;

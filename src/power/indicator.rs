@@ -49,7 +49,8 @@ impl Indicator {
                         let changed = value.charge() != previous.charge()
                             || value.status != previous.status
                             || value.batteries != previous.batteries
-                            || value.online != previous.online;
+                            || value.online != previous.online
+                            || value.lid_closed != previous.lid_closed;
                         if tx.send((value.clone(), report)).is_err() {
                             break;
                         }

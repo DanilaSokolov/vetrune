@@ -4,7 +4,7 @@ Vetrune UI is a Rust library for egui 0.32. It depends directly on egui alone.
 The host application supplies the window, rendering backend, fonts and translations.
 There is no desktop session or configuration file to initialize.
 
-Use `Palette::window` for the application surface and `Palette::sheet` for a sidebar with a compositor backdrop. Use `primary`, `secondary` and `destructive` for actions. The shared frames include cards, popovers and dialogs. Application-specific content can still use egui directly.
+Use `Palette::window` for the application surface and `Palette::sheet` for an opaque sidebar with a theme tint. Use `primary`, `secondary` and `destructive` for actions. The shared frames include cards, popovers and dialogs. Application-specific content can still use egui directly.
 
 ## Use in an application
 
@@ -45,7 +45,7 @@ The caller owns `enabled` and handles saving. The toggle also reports
 | API | Purpose |
 | --- | --- |
 | `Palette` | Accent, selection, optional window background and sidebar tint |
-| `Palette::sheet` | Window surface with a translucent sidebar or a solid classic sidebar |
+| `Palette::sheet` | Window surface with an opaque sidebar in either theme mode |
 | `Palette::primary`, `toggle`, `icon_button`, `icon_button_at` | Actions, settings rows and toolbar buttons |
 | `layout::compact`, `layout::split_panes` | Check panel width in logical points and collapse the sidebar when the content needs the space |
 | `layout::virtual_list` | Build only visible rows of a fixed-height list and clip each row separately |
@@ -53,10 +53,12 @@ The caller owns `enabled` and handles saving. The toggle also reports
 | `window` | Title dragging, close, minimize, maximize and resize handles for undecorated windows |
 | [`glyph::draw`](src/glyph.rs) | Vector icons by key, including `search`, `folder`, `wifi` and `keyboard` |
 
-Window helpers send egui viewport commands. The host window integration handles
-those commands. Keep drag regions clear of buttons, reserve `window::RESIZE_EDGE`
-around interactive content, and disable resize handles for maximized windows
-and modal dialogs. The compositor supplies the blur behind translucent surfaces.
+Call `window::resizable_frame(ui)` once in the root panel of an undecorated window.
+It handles edge resizing and lets users drag empty space in the top 46 logical
+points, including gaps between panels. Buttons, text fields and explicit title
+widgets keep their own pointer interactions. Keep `window::RESIZE_EDGE` clear
+around interactive content. The helper skips maximized windows, fullscreen
+windows and modal dialogs. The compositor supplies the blur behind translucent surfaces.
 
 For a two-pane layout, call `layout::split_panes(ui, 206., 22., 510.)` to reserve a 206-point sidebar and a 22-point gap when the body can keep 510 points. If the returned sidebar is `None`, move its controls to a menu. The [App Store](../src/store.rs) uses this pattern for categories and package sources.
 

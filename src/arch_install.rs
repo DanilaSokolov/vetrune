@@ -75,6 +75,7 @@ enum Event {
 }
 
 struct LiveInstall {
+    output_watch: crate::watch::Watch,
     debian: bool,
     #[cfg(target_os = "linux")]
     choice: Option<crate::distro_install::selection::Selection>,
@@ -148,7 +149,7 @@ fn open(preview: bool, debian: bool) -> eframe::Result {
                 "Arch installer"
             }))
             .with_inner_size(crate::display::window([952., 632.]))
-            .with_min_inner_size(crate::display::window([875., 540.]))
+            .with_min_inner_size(crate::display::minimum([875., 540.]))
             .with_transparent(true)
             .with_decorations(false),
         ..Default::default()
@@ -159,6 +160,7 @@ fn open(preview: bool, debian: bool) -> eframe::Result {
         Box::new(move |cc| {
             crate::theme::init(&cc.egui_ctx);
             let mut app = LiveInstall {
+                output_watch: Default::default(),
                 debian,
                 fingerprint: false,
                 #[cfg(target_os = "linux")]
@@ -932,6 +934,7 @@ impl eframe::App for LiveInstall {
         [0.; 4]
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        crate::display::watch_output(ctx, &mut self.output_watch);
         self.poll();
         self.software.poll();
         if let Some(t) = self.simulation {

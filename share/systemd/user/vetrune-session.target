@@ -1,0 +1,6 @@
+[Unit]
+Description=Vetrune desktop session
+Documentation=man:systemd.special(7) man:systemd-xdg-autostart-generator(8)
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target xdg-desktop-portal.service xdg-desktop-autostart.target
+After=graphical-session-pre.target graphical-session.target

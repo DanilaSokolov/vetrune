@@ -195,24 +195,32 @@ impl Panel {
                     }
                 }
             }
-            Some(State::Radio(radio)) if radio.enabled => {
+            Some(State::Radio(radio)) => {
+                let has_networks = radio
+                    .entries
+                    .iter()
+                    .any(|entry| !entry.id.starts_with("vpn:"));
                 ui.separator();
-                ui.horizontal(|ui| {
-                    ui.strong(tr(if k == Kind::Wifi {
-                        "Networks"
-                    } else {
-                        "Devices"
-                    }));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(tr("Scan")).clicked() {
-                            request = Some(Request::Radio(radios::Action::Scan));
-                        }
+                if radio.enabled {
+                    ui.horizontal(|ui| {
+                        ui.strong(tr(if k == Kind::Wifi {
+                            "Networks"
+                        } else {
+                            "Devices"
+                        }));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button(tr("Scan")).clicked() {
+                                request = Some(Request::Radio(radios::Action::Scan));
+                            }
+                        });
                     });
-                });
-                if radio.entries.is_empty() {
+                }
+                if radio.enabled && !has_networks {
                     ui.label(tr("No devices found. Try scanning."));
                 }
-                if let Some((id, name, secret)) = &mut self.join {
+                if radio.enabled
+                    && let Some((id, name, secret)) = &mut self.join
+                {
                     ui.add(Label::new(name.as_str()).truncate());
                     let field = ui.add(
                         TextEdit::singleline(&mut **secret)
@@ -249,7 +257,22 @@ impl Panel {
                     .max_height(if compact { 250. } else { 290. })
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        for e in &radio.entries {
+                        let mut vpn_heading = false;
+                        for e in radio
+                            .entries
+                            .iter()
+                            .filter(|entry| {
+                                radio.enabled
+                                    || (k == Kind::Wifi && entry.id.starts_with("vpn:"))
+                            })
+                        {
+                            if e.id.starts_with("vpn:") && !vpn_heading {
+                                if radio.enabled {
+                                    ui.separator();
+                                }
+                                ui.strong(tr("VPN connections"));
+                                vpn_heading = true;
+                            }
                             ui.push_id(&e.id, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.vertical(|ui| {
@@ -266,9 +289,10 @@ impl Panel {
                                                             "Signal ",
                                                             &format!("{} ", tr("Signal")),
                                                         )
+                                                        .replace("Open network", tr("Open network"))
                                                         .replace(
-                                                            "Open network",
-                                                            tr("Open network"),
+                                                            "Secured network",
+                                                            tr("Secured network"),
                                                         ),
                                                 )
                                                 .small(),
@@ -289,11 +313,11 @@ impl Panel {
                                             }))
                                             .clicked()
                                         {
-                                            if k == Kind::Wifi
+                                            let requires_password = k == Kind::Wifi
                                                 && !e.connected
-                                                && e.detail != "Saved network"
-                                                && !e.detail.ends_with("Open network")
-                                            {
+                                                && e.detail.starts_with("Signal ")
+                                                && !e.detail.ends_with("Open network");
+                                            if requires_password {
                                                 self.join = Some((
                                                     e.id.clone(),
                                                     e.name.clone(),

@@ -66,7 +66,35 @@ The shell owns the panel, tray, launcher and permission windows. It uses Linux s
 - [Layer surfaces](../compositor/src/layers.rs) use wlr-layer-shell. Output selection, reserved space, pointer input and keyboard focus are separate from normal window management.
 - [Fonts](../src/theme.rs) use outline fallbacks after the primary family, including compatible TTC faces. Install Noto Sans CJK and an outline emoji or symbol face for broader coverage. Fractional zoom is applied when sizing the window and its contents. The egui atlas is monochrome. Color emoji, LCD subpixel rendering and platform-specific hinting are still open work.
 
+## Login and activation
+
+A packaged login uses the existing user bus when available. The compositor exports the real Wayland socket and the optional XWayland display and authority through [dbus-update-activation-environment](https://dbus.freedesktop.org/doc/dbus-update-activation-environment.1.html). The shell registers its portal backend before starting [vetrune-session.target](../share/systemd/user/vetrune-session.target). The target joins the graphical session and requests [XDG autostart](https://man.archlinux.org/man/systemd-xdg-autostart-generator.8.en). The tray and Polkit agent run in the shell. The compositor owns the clipboard.
+
+The launcher stops its target on exit and clears the activation addresses only if the control socket still belongs to that session. A nested preview, a live session or a machine without a usable systemd user bus uses a private bus. A second login under the same UID also falls back to isolation when another graphical target is active. Autostart through the user manager is available only in the shared session.
+
+```sh
+systemctl --user status vetrune-session.target
+systemctl --user show-environment | grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_CURRENT_DESKTOP|XDG_SESSION_TYPE)='
+systemctl --user list-dependencies xdg-desktop-autostart.target
+```
+
 ## Desktop Portal
+
+Settings → Appearance → Application appearance selects light, dark or the active theme’s surface brightness. The [Settings backend](../src/portal/settings.rs) publishes color scheme, accent and normal contrast. It emits [SettingChanged](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.impl.portal.Settings.html) for changed keys. The GTK theme includes dark CSS variants. Session defaults prefer Wayland for Qt and request automatic Ozone selection for Electron. Existing overrides take precedence. Applications decide whether to honor these preferences.
+
+```sh
+gdbus call --session --dest org.freedesktop.portal.Desktop \
+  --object-path /org/freedesktop/portal/desktop \
+  --method org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance color-scheme
+```
+
+## Graphics telemetry
+
+Settings → System Information lists detected adapters. System Monitor → GPU samples once per second while the tab is visible. The graph leaves gaps when no counter is available. A sleeping adapter is skipped before querying clocks and sensors. Linux uses DRM, PCI IDs and hwmon. AMD drivers can expose [VRAM counters](https://docs.kernel.org/gpu/amdgpu/driver-misc.html) and GPU busy percentage. On Intel i915 the chart shows the busiest engine if the kernel permits PMU access. Other Intel drivers may have no counter. The proprietary NVIDIA path uses [nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/index.html) with a timeout and skips the command when an NVIDIA device is suspended.
+
+On macOS, the Docker launcher passes the host model and GPU core count. With Rust installed, an on-demand local relay reads device utilization and system memory in use by the GPU. These figures include all applications on the Mac. They do not imply GPU passthrough. The relay exits with the container.
+
+## Portal services
 
 [The Linux session backend](../src/portal.rs) owns `org.freedesktop.impl.portal.desktop.vetrune` while the shell runs. Third-party applications should call `org.freedesktop.portal.FileChooser` on `org.freedesktop.portal.Desktop`. The session requires D-Bus, `xdg-desktop-portal` and the [Vetrune descriptors](../share/xdg-desktop-portal/) installed under `/usr/share/xdg-desktop-portal`. Select the session with `XDG_CURRENT_DESKTOP=Vetrune`. Restart the session after installing descriptors.
 

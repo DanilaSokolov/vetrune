@@ -1,10 +1,12 @@
 use eframe::egui::*;
-use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
+use std::{
+    fs,
+    sync::mpsc::{self, Receiver},
+};
 
 /// Data shown by the System Information panel.
-#[derive(Debug, Clone)]
 pub struct SystemInfo {
     host_model: String,
     host_chip: String,
@@ -22,6 +24,8 @@ pub struct SystemInfo {
     cgroup_current: Option<u64>,
     disk_total: Option<u64>,
     disk_available: Option<u64>,
+    gpus: Vec<crate::graphics::Gpu>,
+    gpu_inbox: Option<Receiver<Vec<crate::graphics::Gpu>>>,
 
     last_refresh: Option<Instant>,
 }
@@ -45,6 +49,8 @@ impl Default for SystemInfo {
             cgroup_current: None,
             disk_total: None,
             disk_available: None,
+            gpus: Vec::new(),
+            gpu_inbox: None,
             last_refresh: None,
         };
         info.refresh();
@@ -54,6 +60,16 @@ impl Default for SystemInfo {
 
 impl SystemInfo {
     pub fn show(&mut self, ui: &mut Ui, scale: f32) {
+        self.start_gpu_sampling(ui.ctx().clone());
+        if let Some(inbox) = &self.gpu_inbox {
+            let mut latest = None;
+            while let Ok(gpus) = inbox.try_recv() {
+                latest = Some(gpus);
+            }
+            if let Some(gpus) = latest {
+                self.gpus = gpus;
+            }
+        }
         if self
             .last_refresh
             .is_none_or(|last| last.elapsed() >= Duration::from_secs(2))
@@ -81,6 +97,7 @@ impl SystemInfo {
                     ("Linux session", Self::session),
                     ("Memory", Self::memory),
                     ("Container filesystem", Self::storage),
+                    ("Graphics adapters", Self::graphics),
                 ];
                 for row in cards.chunks(if wide { 2 } else { 1 }) {
                     ui.columns(row.len(), |columns| {
@@ -173,6 +190,86 @@ impl SystemInfo {
         }
     }
 
+    fn graphics(&self, ui: &mut Ui) {
+        if self.gpus.is_empty() {
+            value_row(ui, "Graphics", crate::i18n::tr("Unavailable"));
+            return;
+        }
+        for (index, gpu) in self.gpus.iter().enumerate() {
+            if index > 0 {
+                ui.add_space(8.);
+            }
+            let is_host = gpu.id == "macOS";
+            let title = if is_host {
+                crate::i18n::tr("Physical host").to_owned()
+            } else {
+                format!("{} {}", crate::i18n::tr("GPU"), index + 1)
+            };
+            ui.label(RichText::new(title).strong().color(Color32::from_gray(72)));
+            value_row(ui, "Model", nonempty(&gpu.name));
+            if is_host {
+                if let Some(cores) = gpu.host_cores {
+                    value_row(ui, "GPU cores", &cores.to_string());
+                }
+                if let Some(used) = gpu.used_bytes {
+                    value_row(ui, "GPU system memory in use", &format_bytes(used));
+                }
+                continue;
+            }
+            {
+                value_row(ui, "Driver", optional_text(gpu.driver.as_deref()));
+                value_row(ui, "PCI address", &gpu.id);
+                value_row(ui, "PCI ID", optional_text(gpu.pci.as_deref()));
+                value_row(ui, "Link", optional_text(gpu.link.as_deref()));
+            }
+            value_row(
+                ui,
+                "VRAM",
+                &gpu.total_bytes
+                    .map(format_bytes)
+                    .unwrap_or_else(unavailable),
+            );
+            value_row(
+                ui,
+                "Clock",
+                &gpu.clock_mhz
+                    .map(|value| format!("{value:.0} MHz"))
+                    .unwrap_or_else(unavailable),
+            );
+            value_row(
+                ui,
+                "Temperature",
+                &gpu.temp_c
+                    .map(|value| format!("{value:.1} °C"))
+                    .unwrap_or_else(unavailable),
+            );
+            value_row(
+                ui,
+                "Power state",
+                crate::i18n::tr(if gpu.suspended { "Suspended" } else { "Active" }),
+            );
+        }
+    }
+
+    fn start_gpu_sampling(&mut self, ctx: Context) {
+        if self.gpu_inbox.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let mut sampler = crate::graphics::Sampler::default();
+            loop {
+                let gpus = sampler.sample();
+                if tx.send(gpus).is_err() {
+                    break;
+                }
+                ctx.request_repaint();
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        });
+        self.gpu_inbox = Some(rx);
+    }
+
     fn refresh(&mut self) {
         #[cfg(target_os = "linux")]
         self.refresh_linux();
@@ -224,6 +321,18 @@ impl SystemInfo {
 
 fn unavailable() -> String {
     crate::i18n::tr("Unavailable").to_owned()
+}
+
+fn nonempty(value: &str) -> &str {
+    (!value.trim().is_empty())
+        .then_some(value)
+        .unwrap_or_else(|| crate::i18n::tr("Unavailable"))
+}
+
+fn optional_text(value: Option<&str>) -> &str {
+    value
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| crate::i18n::tr("Unavailable"))
 }
 
 fn header(ui: &mut Ui, distro: &str, scale: f32) {

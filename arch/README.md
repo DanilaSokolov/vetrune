@@ -1,11 +1,27 @@
 # Vetrune Desktop на Arch Linux
 
+## Что изменилось в исходниках после 0.4.0
+
+При входе в установленный сеанс Vetrune использует пользовательскую шину D-Bus и запускает `vetrune-session.target`. [Описание сеанса, порталов и показателей GPU](../docs/platform.md#login-and-activation) содержит команды для диагностики.
+
+При обновлении пакетов pacman записывает отметки в `/run/vetrune`. Магазин сбрасывает устаревшие данные и предупреждает о необходимости повторного входа после обновления Vetrune. Корневой хук не запускает приложение от имени пользователя. Фоновую проверку и уведомления можно отключить в магазине.
+
+Для проверки известных уязвимостей доступен [arch-audit](https://man.archlinux.org/man/arch-audit.1.en). [Reflector](https://man.archlinux.org/man/reflector.1.en) проверяет пять свежих HTTPS-зеркал без записи в системный список. Если Reflector отсутствует или не вернул список, Магазин скачивает `core.db` с доступных HTTPS-зеркал из конфигурации pacman и показывает скорость каждого из них (до пяти серверов). [Paccache](https://man.archlinux.org/man/paccache.8.en) после подтверждения через Polkit сохраняет три последние версии каждого пакета в кэше.
+
+```sh
+sudo pacman -Syu --needed arch-audit reflector
+```
+
+Для VPN используются сохранённые профили NetworkManager. Для OpenVPN нужен `networkmanager-openvpn`. Управление Bluetooth работает через BlueZ. Vetrune опрашивает UPower и оставляет действие при закрытии крышки за logind. При активном auto-cpufreq или TLP без запущенного tlp-pd меняется только ограничение кадров Vetrune.
+
+[Локальная сборка бинарного пакета и подписанный репозиторий](REPOSITORY.md) используют опубликованную версию 0.4.0. Изменения выше доступны при сборке из текущих исходников.
+
 ## Установка готового пакета
 
 Скачайте пакет для x86_64 и откройте терминал в каталоге с ним. Установите Vetrune и проверьте зависимости.
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.4.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.5.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -16,7 +32,7 @@ vetrune-desktop --check
 - `vetrune-desktop --drm` использует прямой вывод DRM/KMS и требует аппаратной поддержки Vulkan.
 - `vetrune-desktop --tty` запускает полноэкранный сеанс через Cage. Для диагностики с программным Vulkan доступен `vetrune-desktop --tty --software`.
 
-Пакет Arch версии 0.4.0-1 добавляет сеанс Vetrune в меню входа GDM или SDDM. Автоматическую настройку greetd выполняет установщик Arch из Live-образа.
+Пакет Arch версии 0.5.0-1 добавляет сеанс Vetrune в меню входа GDM или SDDM. Автоматическую настройку greetd выполняет установщик Arch из Live-образа.
 
 Пакет не заменяет существующий display manager, не создаёт `/etc/greetd/config.toml`
 и не включает службы systemd. Если на чистом Arch ещё нет GDM или SDDM, установите
@@ -160,7 +176,7 @@ vulkaninfo --summary
 cd arch
 makepkg --printsrcinfo
 makepkg -s
-sudo pacman -U ./vetrune-desktop-0.4.0-1-$(uname -m).pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.5.0-1-$(uname -m).pkg.tar.zst
 ```
 
 Во время `prepare()` checkout берётся из `$startdir/..`, а в `arch/src/`

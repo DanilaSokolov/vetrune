@@ -27,6 +27,16 @@ VM	VM
 cgroup limit	cgroup limit
 cgroup used	cgroup used
 Container filesystem	Container filesystem
+Graphics adapters	Graphics adapters
+PCI address	PCI address
+PCI ID	PCI ID
+Link	Link
+VRAM	VRAM
+Clock	Clock
+Temperature	Temperature
+Power state	Power state
+Active	Active
+Suspended	Suspended
 Disk total	Disk total
 Disk free	Disk free
 Used	Used
@@ -35,6 +45,10 @@ Unavailable	Unavailable
 Vetrune Desktop   •   Wayland	Vetrune Desktop   •   Wayland
 Desktop theme	Desktop theme
 Reload themes	Reload themes
+Application appearance	Application appearance
+Follow theme	Follow theme
+Light	Light
+Dark	Dark
 Accent color	Accent color
 Use Mac folder icons when available	Use Mac folder icons when available
 Use theme and local fonts	Use theme and local fonts
@@ -50,6 +64,7 @@ Off	Off
 Mute	Mute
 Networks	Networks
 Devices	Devices
+VPN connections	VPN connections
 Scan	Scan
 No devices found. Try scanning.	No devices found. Try scanning.
 Disconnect	Disconnect
@@ -81,6 +96,9 @@ Join network	Join network
 Use saved password	Use saved password
 Saved network	Saved network
 Open network	Open network
+Secured network	Secured network
+WireGuard	WireGuard
+OpenVPN	OpenVPN
 Signal	Signal
 Connected	Connected
 Discovered	Discovered

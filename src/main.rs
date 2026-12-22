@@ -44,6 +44,7 @@ mod packages;
 mod pins;
 #[cfg(target_os = "linux")]
 mod portal;
+mod graphics;
 mod power;
 #[path = "../shared/preferences.rs"]
 mod preferences;
@@ -178,6 +179,14 @@ impl eframe::App for Shell {
             }
             self.trash_count = fileops::trash_count();
             let next = settings::Config::load();
+            #[cfg(target_os = "linux")]
+            if next.app_scheme != self.cfg.app_scheme
+                || next.accent != self.cfg.accent
+                || next.theme != self.cfg.theme
+                || next.theme_epoch != self.cfg.theme_epoch
+            {
+                portal::settings::refresh();
+            }
             if next.wallpaper != self.cfg.wallpaper
                 || next.theme != self.cfg.theme
                 || next.theme_epoch != self.cfg.theme_epoch
@@ -323,10 +332,27 @@ fn install_fonts(ctx: &Context) {
         fonts.font_data.insert(name.into(), data.into());
         vetrune_ui::append_font_fallback(&mut fonts, name);
     }
+    notes::fonts::extend(ctx, &mut fonts);
     ctx.set_fonts(fonts);
 }
 
 fn main() -> eframe::Result {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).is_some_and(|s| s == "--sync-xvfb") {
+        if let Err(e) = display::xvfb::sync() {
+            eprintln!("Could not match the Xvfb output to the screen: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).is_some_and(|s| s == "--gpu-relay") {
+        if let Err(e) = graphics::host::serve() {
+            eprintln!("Vetrune GPU relay: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     #[cfg(target_os="linux")]
     if std::env::args_os().nth(1).is_some_and(|s| s == "--polkit-dialog") {
         i18n::refresh();

@@ -45,6 +45,7 @@ impl CompositorHandler for Smallvil {
         let mut layers = std::mem::take(&mut self.layers);
         layers.handle_commit(self, surface);
         self.layers = layers;
+        let mut tracked = None;
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
@@ -56,6 +57,7 @@ impl CompositorHandler for Smallvil {
                 .find(|w| w.toplevel().unwrap().wl_surface() == &root)
                 .cloned();
             if let Some(window) = window {
+                let geometry_before = self.space.element_geometry(&window);
                 let was_empty = window.geometry().size.is_empty();
                 window.on_commit();
                 if self.is_dock_window(&window) {
@@ -64,13 +66,19 @@ impl CompositorHandler for Smallvil {
                     && self.is_visible_window(&window)
                     && !window.geometry().size.is_empty()
                 {
-                    self.place_initial(window);
+                    self.place_initial(window.clone());
                 }
+                tracked = Some((window, geometry_before));
             }
         };
 
         xdg_shell::handle_commit(&mut self.popups, &self.space, surface);
         resize_grab::handle_commit(&mut self.space, surface);
+        if let Some((window, before)) = tracked {
+            if before != self.space.element_geometry(&window) {
+                self.refresh_output_file_for_window(&window);
+            }
+        }
     }
 }
 

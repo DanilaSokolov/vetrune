@@ -7,6 +7,7 @@ use crate::Smallvil;
 // Wl Seat
 //
 
+use smithay::input::pointer::{CursorIcon, CursorImageStatus};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Resource;
@@ -32,14 +33,19 @@ impl SeatHandler for Smallvil {
         &mut self.seat_state
     }
 
-    fn cursor_image(
-        &mut self,
-        _seat: &Seat<Self>,
-        image: smithay::input::pointer::CursorImageStatus,
-    ) {
-        let hidden = matches!(image, smithay::input::pointer::CursorImageStatus::Hidden);
-        if self.cursor_hidden != hidden {
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        use CursorIcon::*;
+        let hidden = matches!(image, CursorImageStatus::Hidden);
+        let icon = match image {
+            CursorImageStatus::Named(EResize | WResize | EwResize | ColResize) => EwResize,
+            CursorImageStatus::Named(NResize | SResize | NsResize | RowResize) => NsResize,
+            CursorImageStatus::Named(NwResize | SeResize | NwseResize) => NwseResize,
+            CursorImageStatus::Named(NeResize | SwResize | NeswResize) => NeswResize,
+            _ => Default,
+        };
+        if self.cursor_hidden != hidden || self.client_cursor != icon {
             self.cursor_hidden = hidden;
+            self.client_cursor = icon;
             self.pending_frame = true;
         }
     }
@@ -53,6 +59,9 @@ impl SeatHandler for Smallvil {
 }
 
 delegate_seat!(Smallvil);
+
+impl smithay::wayland::tablet_manager::TabletSeatHandler for Smallvil {}
+smithay::delegate_cursor_shape!(Smallvil);
 
 //
 // Wl Data Device

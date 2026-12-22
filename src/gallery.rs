@@ -41,7 +41,7 @@ pub fn run() -> eframe::Result {
         .with_decorations(false)
         .with_transparent(true)
         .with_inner_size(display::window([1000., 648.]))
-        .with_min_inner_size(display::window([730., 500.]));
+        .with_min_inner_size(display::minimum([730., 500.]));
     eframe::run_native(
         ID,
         eframe::NativeOptions {
@@ -689,15 +689,12 @@ impl eframe::App for Gallery {
         CentralPanel::default()
             .frame(Frame::NONE.inner_margin(7))
             .show(ctx, |ui| {
-                let outer = ui.max_rect().expand(7.);
                 let side =
                     Rect::from_min_size(ui.max_rect().min, vec2(202., ui.max_rect().height()));
                 pal.sheet(ui, side, rgb(0xf6f8fd), self.demo.classic);
-                window::resize_handles(
-                    ui,
-                    outer,
-                    self.dialog || ctx.input(|i| i.viewport().maximized.unwrap_or(false)),
-                );
+                if !self.dialog {
+                    window::resizable_frame(ui);
+                }
                 ui.style_mut().visuals.override_text_color = Some(rgb(0x233453));
                 ui.spacing_mut().button_padding = vec2(12., 6.);
                 ui.style_mut().animation_time = if self.demo.motion { 0.14 } else { 0.001 };

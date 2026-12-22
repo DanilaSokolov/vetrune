@@ -433,7 +433,7 @@ pub fn run(general: bool) -> eframe::Result {
         .with_transparent(true)
         .with_decorations(false)
         .with_inner_size(crate::display::window([760., 540.]))
-        .with_min_inner_size(crate::display::window([540., 370.]));
+        .with_min_inner_size(crate::display::minimum([540., 370.]));
     eframe::run_native(
         "vetrune-apps",
         eframe::NativeOptions {

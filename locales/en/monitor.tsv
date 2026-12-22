@@ -57,3 +57,16 @@ Exit requested	Exit requested
 Permission denied	Permission denied
 Process control is unavailable on this kernel.	Process control is unavailable on this kernel.
 Could not send the signal	Could not send the signal
+GPU	GPU
+GPU cores	GPU cores
+GPU system memory in use	Shared memory in use
+GPU load	GPU load
+GPU memory	GPU memory
+Driver	Driver
+Temperature	Temperature
+Clock	Clock
+Suspended	Suspended
+Unavailable	Unavailable
+No GPUs detected	No GPUs detected
+Sampling GPU data…	Sampling GPU data…
+GPU data unavailable	GPU data unavailable

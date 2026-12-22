@@ -57,3 +57,16 @@ Exit requested	Отправлен запрос на завершение
 Permission denied	Недостаточно прав
 Process control is unavailable on this kernel.	Ядро не поддерживает управление процессами.
 Could not send the signal	Не удалось отправить сигнал
+GPU	GPU
+GPU cores	Ядра GPU
+GPU system memory in use	Занято общей памяти
+GPU load	Загрузка ГП
+GPU memory	Память ГП
+Driver	Драйвер
+Temperature	Температура
+Clock	Частота
+Suspended	Приостановлен
+Unavailable	Недоступно
+No GPUs detected	Графические процессоры не найдены
+Sampling GPU data…	Сбор данных о ГП…
+GPU data unavailable	Данные о ГП недоступны

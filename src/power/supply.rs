@@ -23,6 +23,9 @@ pub struct Supply {
     /// Whether a non-battery power supply reports that it is online.
     /// `None` means that no online-capable supply was exposed by sysfs.
     pub online: Option<bool>,
+    /// Current lid state from UPower, when the machine exposes a lid.
+    /// This is telemetry only.  Suspend and lid policy remain logind's job.
+    pub lid_closed: Option<bool>,
     pub status: Status,
     pub percent: Option<f64>,
     /// Absolute battery transfer rate in watts.  This is charging or

@@ -15,9 +15,6 @@ export XDG_CURRENT_DESKTOP=Vetrune XDG_SESSION_TYPE=wayland
 ulimit -c 0
 export VETRUNE_LOGIN_SESSION=1
 cd "$HOME"
-if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-    exec dbus-run-session -- "$VETRUNE_ROOT/session"
-fi
 has_render_node() {
     for node in /dev/dri/renderD*; do
         [ -c "$node" ] && [ -r "$node" ] && [ -w "$node" ] && return 0

@@ -24,7 +24,7 @@ pub fn run() -> eframe::Result {
             .with_app_id("vetrune-files")
             .with_title(tr("Files"))
             .with_inner_size(crate::display::window([1040., 620.]))
-            .with_min_inner_size(crate::display::window([820., 430.]))
+            .with_min_inner_size(crate::display::minimum([820., 430.]))
             .with_transparent(true)
             .with_decorations(false),
         ..Default::default()
@@ -406,6 +406,18 @@ impl Browser {
             self.reload();
             ui.close();
         }
+        ui.separator();
+        ui.strong(tr("View"));
+        for (index, title) in [(0, "Icons"), (1, "List"), (2, "Columns"), (3, "Gallery")] {
+            if ui
+                .selectable_label(self.view == index, tr(title))
+                .on_hover_text(tr(title))
+                .clicked()
+            {
+                self.view = index;
+                ui.close();
+            }
+        }
         self.menu_button(ui, "Refresh", dir);
         self.menu_button(ui, "Files Settings…", dir);
     }
@@ -748,6 +760,7 @@ impl eframe::App for Browser {
             .corner_radius(24)
             .inner_margin(7);
         CentralPanel::default().frame(frame).show(ctx, |ui| {
+            vetrune_ui::window::resizable_frame(ui);
             let bounds = ui.max_rect();
             if !self.side {
                 ui.painter()
@@ -876,6 +889,7 @@ impl eframe::App for Browser {
                     .layout(Layout::left_to_right(Align::Center)),
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 3.;
+                    let narrow = body.width() < 680.;
                     if !self.side && icon(ui, "sidebar", "Sidebar", false).clicked() {
                         self.side = !self.side;
                     }
@@ -892,8 +906,9 @@ impl eframe::App for Browser {
                     } else {
                         name(&self.path)
                     };
+                    let title_reserve = if narrow { 225. } else { 409. };
                     let (title_rect, drag) = ui.allocate_exact_size(
-                        vec2((ui.available_width() - 409.).max(42.), 35.),
+                        vec2((ui.available_width() - title_reserve).max(42.), 35.),
                         Sense::drag(),
                     );
                     let clipped = title_rect.shrink2(vec2(9., 0.));
@@ -906,13 +921,15 @@ impl eframe::App for Browser {
                     );
                     let drag = drag.on_hover_text(&title);
                     vetrune_ui::window::title_bar(&drag);
-                    pill().show(ui, |ui| {
-                        for i in 0..4 {
-                            if icon(ui, views[i], titles[i], self.view == i).clicked() {
-                                self.view = i;
+                    if !narrow {
+                        pill().show(ui, |ui| {
+                            for i in 0..4 {
+                                if icon(ui, views[i], titles[i], self.view == i).clicked() {
+                                    self.view = i;
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
                     pill().show(ui, |ui| {
                         if trash {
                             if icon(ui, "trash", "Empty Trash…", false).clicked()
@@ -939,7 +956,7 @@ impl eframe::App for Browser {
                             TextEdit::singleline(&mut self.query)
                                 .frame(false)
                                 .id(Id::new("files-search"))
-                                .desired_width(104.)
+                                .desired_width(ui.available_width().min(104.).max(48.))
                                 .hint_text(tr("Search")),
                         );
                         if search.clicked() {

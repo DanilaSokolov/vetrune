@@ -1,6 +1,7 @@
 //! FileChooser backend. The session portal alone mediates access to the selected files.
 //! Each active request has a private dialog process, pipe pair and cancellation channel.
 mod chooser;
+pub(crate) mod settings;
 mod share;
 pub fn share_display() -> eframe::Result {
     share::run()
@@ -15,7 +16,7 @@ struct Consent {
 use async_process::{Command, Stdio};
 use futures_lite::{AsyncWriteExt, future};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, sync::OnceLock};
+use std::collections::HashMap;
 use zbus::{
     Connection, fdo,
     message::Header,
@@ -99,18 +100,29 @@ impl Options {
 }
 
 pub fn start() {
-    static CONNECTION: OnceLock<zbus::blocking::Connection> = OnceLock::new();
     std::thread::spawn(|| {
+        let settings = settings::Settings::new();
         let result = zbus::blocking::connection::Builder::session().and_then(|b| {
             b.name(NAME)?
                 .serve_at(ROOT, Backend)?
                 .serve_at(ROOT, Access)?
+                .serve_at(ROOT, settings.clone())?
                 .build()
         });
-        match result {
-            Ok(conn) => {
-                let _ = CONNECTION.set(conn);
-                // The compositor assigns WAYLAND_DISPLAY after dbus-run-session starts.
+        let shared = std::env::var_os("VETRUNE_SYSTEMD_SESSION").is_some();
+        if shared {
+            // Start the frontend after registering our backend. A failed
+            // portal must not prevent XDG autostart.
+            let status = std::process::Command::new("systemctl")
+                .args(["--user", "start", "--no-block", "vetrune-session.target"])
+                .status();
+            if !status.is_ok_and(|s| s.success()) {
+                eprintln!("Vetrune session: could not start vetrune-session.target");
+            }
+        }
+        if let Err(e) = result.and_then(|conn| {
+            if !shared {
+                // A private preview bus was created before the display existed.
                 let vars: HashMap<String, String> = [
                     "WAYLAND_DISPLAY",
                     "DISPLAY",
@@ -119,21 +131,23 @@ pub fn start() {
                     "XDG_SESSION_TYPE",
                     "XDG_RUNTIME_DIR",
                     "PIPEWIRE_RUNTIME_DIR",
+                    "QT_QPA_PLATFORM",
+                    "ELECTRON_OZONE_PLATFORM_HINT",
                 ]
                 .into_iter()
                 .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_owned(), v)))
                 .collect();
-                if let Some(conn) = CONNECTION.get() {
-                    let _ = conn.call_method(
-                        Some("org.freedesktop.DBus"),
-                        "/org/freedesktop/DBus",
-                        Some("org.freedesktop.DBus"),
-                        "UpdateActivationEnvironment",
-                        &(vars,),
-                    );
-                }
+                let _ = conn.call_method(
+                    Some("org.freedesktop.DBus"),
+                    "/org/freedesktop/DBus",
+                    Some("org.freedesktop.DBus"),
+                    "UpdateActivationEnvironment",
+                    &(vars,),
+                );
             }
-            Err(e) => eprintln!("Vetrune Desktop Portal: {e}"),
+            settings.watch(&conn)
+        }) {
+            eprintln!("Vetrune Desktop Portal: {e}");
         }
     });
 }

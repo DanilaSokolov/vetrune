@@ -24,7 +24,7 @@ use std::{
     time::Duration,
 };
 use vetrune_ui::frames::pill;
-use vetrune_ui::window::{RESIZE_EDGE, resize_handles};
+use vetrune_ui::window::{RESIZE_EDGE, resizable_frame};
 
 const DEFAULT_ROWS: u16 = 24;
 const DEFAULT_COLS: u16 = 80;
@@ -68,7 +68,7 @@ fn run_mode(result: Option<Arc<AtomicBool>>) -> eframe::Result {
             .with_app_id(app_id)
             .with_title(title)
             .with_inner_size(crate::display::window([760.0, 460.0]))
-            .with_min_inner_size(crate::display::window([520.0, 260.0]))
+            .with_min_inner_size(crate::display::minimum([520.0, 260.0]))
             .with_transparent(true)
             .with_decorations(false),
         ..Default::default()
@@ -152,7 +152,9 @@ impl PtySession {
 
     fn arch_upgrade(rows: u16, cols: u16, ctx: Context, scrollback: usize) -> Result<Self, String> {
         let mut command = CommandBuilder::new(SUDO);
-        command.args(["-k", "--", PACMAN, "-Syu"]);
+        // Let sudo read directly from its controlling terminal with echo off.
+        // Never route the upgrade password through the shell or a cached ticket.
+        command.args(["-k", "-p", tr("updates.password"), "--", PACMAN, "-Syu"]);
         command.env("LANG", "C.UTF-8");
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
@@ -378,12 +380,7 @@ impl eframe::App for TerminalApp {
                     StrokeKind::Inside,
                 );
 
-                let resize_hovered = resize_handles(
-                    ui,
-                    outer,
-                    self.settings.is_open()
-                        || ctx.input(|i| i.viewport().maximized.unwrap_or(false)),
-                );
+                let resize_hovered = !self.settings.is_open() && resizable_frame(ui);
 
                 let controls = Rect::from_center_size(
                     header.right_center() - Vec2::new(108., 0.),
@@ -547,7 +544,7 @@ fn draw_title_bar(
     upgrade: bool,
     exit_code: Option<u32>,
 ) {
-    p.text(
+    let title = p.text(
         crate::display::snap_pos(p.ctx(), rect.left_center() + Vec2::new(91., 0.)),
         Align2::LEFT_CENTER,
         tr(if upgrade {
@@ -569,14 +566,19 @@ fn draw_title_bar(
         } else {
             format!("{}   ·   {} × {}", shell.name(), size.cols, size.rows)
         };
-        let center = crate::display::snap_pos(p.ctx(), rect.center() + Vec2::new(5., 0.));
-        let label_rect = p.text(
-            center,
-            Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(13.),
-            rgb(0x435068),
+        let galley = p.layout_no_wrap(label, FontId::proportional(13.), rgb(0x435068));
+        let half = galley.size().x * 0.5;
+        let left = title.right() + 32. + half;
+        let right = rect.right() - 170. - half;
+        if left > right {
+            return;
+        }
+        let center = crate::display::snap_pos(
+            p.ctx(),
+            egui::pos2(rect.center().x.clamp(left, right), rect.center().y),
         );
+        let label_rect = Rect::from_center_size(center, galley.size());
+        p.galley(label_rect.min, galley, rgb(0x435068));
         let origin = label_rect.left_center() - Vec2::new(15., 0.);
         let stroke = Stroke::new(1.7_f32, theme::accent());
         p.add(egui::Shape::line(

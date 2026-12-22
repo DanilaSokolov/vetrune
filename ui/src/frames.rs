@@ -95,45 +95,21 @@ impl Palette {
         Frame::NONE.fill(self.background()).corner_radius(22)
     }
 
-    /// Opaque sidebar for windows without a compositor-provided backdrop.
+    /// Blend the theme tint onto a solid base, even for a zero-opacity tint.
     pub fn sidebar_fill(self) -> Color32 {
         crate::rgb(0xe2ebf7).blend(self.sidebar)
     }
 
-    /// A solid window with a cutout for the live glass layer supplied by the
-    /// compositor. Matching quarter arcs keep the outer and inner rims concentric.
+    /// Paint the whole window behind the sidebar, including its rounded edges.
     pub fn sheet(self, ui: &Ui, side: Rect, body: Color32, classic: bool) {
         let p = ui.painter();
         let outer = ui.max_rect().expand(7.);
         let body = self.surface.unwrap_or(body);
-        let mut mesh = Mesh::default();
-        let arc = |r: Rect, radius: f32, k: usize, i: usize| {
-            let origin = match k {
-                0 => r.left_top() + vec2(radius, radius),
-                1 => r.right_top() + vec2(-radius, radius),
-                2 => r.right_bottom() - vec2(radius, radius),
-                _ => r.left_bottom() + vec2(radius, -radius),
-            };
-            let theta = std::f32::consts::FRAC_PI_2 * (2. + k as f32 + i as f32 / 14.);
-            origin + vec2(theta.cos(), theta.sin()) * radius
-        };
-        for k in 0..4 {
-            for i in 0..=14 {
-                mesh.colored_vertex(arc(outer, 24., k, i), body);
-                mesh.colored_vertex(arc(side, 19., k, i), body);
-            }
-        }
-        let len = mesh.vertices.len() as u32;
-        for a in (0..len).step_by(2) {
-            let b = (a + 2) % len;
-            mesh.add_triangle(a, b, b + 1);
-            mesh.add_triangle(a, b + 1, a + 1);
-        }
-        p.add(Shape::mesh(mesh));
+        p.rect_filled(outer, 24, body);
         let tint = if classic {
             Color32::from_rgb(231, 235, 242)
         } else {
-            self.sidebar
+            self.sidebar_fill()
         };
         p.rect_filled(side, 19, tint);
         for (inset, alpha) in [(2., 6), (1., 10), (0., 17)] {

@@ -1,6 +1,8 @@
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
+    fs,
+    path::PathBuf,
     sync::Arc,
 };
 
@@ -12,7 +14,7 @@ use smithay::{
         wayland_server::{
             backend::{ClientData, ClientId, DisconnectReason},
             protocol::wl_surface::WlSurface,
-            Display, DisplayHandle,
+            Display, DisplayHandle, Resource,
         },
     },
     utils::{Logical, Point, Rectangle},
@@ -44,6 +46,7 @@ pub struct Smallvil {
     pub viewer: Option<crate::bridge::Sink>,
     pub pending_frame: bool,
     pub cursor_hidden: bool,
+    pub(crate) client_cursor: smithay::input::pointer::CursorIcon,
     #[cfg(all(target_os = "linux", feature = "drm"))]
     pub(crate) screens: crate::native::Screens,
     #[cfg(all(target_os = "linux", feature = "drm"))]
@@ -65,6 +68,9 @@ pub struct Smallvil {
     pub output_manager_state: OutputManagerState,
     pub dock_tooltip_rows: u16,
     pub dock_bounds: Option<smithay::utils::Rectangle<i32, Logical>>,
+    /// Last effective output size published for each Wayland client PID.
+    /// Files are rewritten only when this value changes.
+    pub(crate) output_files: HashMap<u32, (i32, i32)>,
     pub passive_overlay: bool,
     pub flat_overlay: bool,
     pub overlay: Option<smithay::utils::Rectangle<i32, smithay::utils::Physical>>,
@@ -85,6 +91,7 @@ pub struct Smallvil {
     pub desktop_hidden: bool,
     /// Physical keycodes whose compositor shortcut press was consumed.
     pub swallowed: HashSet<u32>,
+    pub shell_pid: u32,
     pub shell: Option<WlSurface>,
     pub dock_surface: Option<WlSurface>,
     pub seat_state: SeatState<Smallvil>,
@@ -132,6 +139,7 @@ impl Smallvil {
         let decorations =
             smithay::wayland::shell::xdg::decoration::XdgDecorationState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
+        smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
         let viewporter = ViewporterState::new::<Self>(&dh);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let mut seat_state = SeatState::new();
@@ -195,6 +203,7 @@ impl Smallvil {
             alt_tab_index: 0,
             desktop_hidden: false,
             swallowed: HashSet::new(),
+            shell_pid: 0,
             shell: None,
             dock_surface: None,
             start_time,
@@ -204,6 +213,7 @@ impl Smallvil {
             viewer: None,
             pending_frame: true,
             cursor_hidden: false,
+            client_cursor: Default::default(),
             #[cfg(all(target_os = "linux", feature = "drm"))]
             screens: Default::default(),
             #[cfg(all(target_os = "linux", feature = "drm"))]
@@ -225,6 +235,7 @@ impl Smallvil {
             shm_state,
             _viewporter: viewporter,
             output_manager_state,
+            output_files: HashMap::new(),
             seat_state,
             data_device_state,
             primary_selection_state,
@@ -306,6 +317,125 @@ impl Smallvil {
             let dx = self.points(48);
             x >= -dx && x < r.size.w + dx && y >= -self.points(36)
         })
+    }
+
+    fn output_file(pid: u32) -> Option<PathBuf> {
+        if pid == 0 {
+            return None;
+        }
+        let socket = PathBuf::from(std::env::var_os("VETRUNE_SOCKET")?);
+        Some(socket.parent()?.join(format!("vetrune-output-{pid}")))
+    }
+
+    pub(crate) fn client_pid(&self, surface: &WlSurface) -> Option<u32> {
+        let client = self.display_handle.get_client(surface.id()).ok()?;
+        let credentials = client.get_credentials(&self.display_handle).ok()?;
+        (credentials.pid > 0).then_some(credentials.pid as u32)
+    }
+
+    fn window_pid(&self, window: &Window) -> Option<u32> {
+        self.client_pid(window.toplevel()?.wl_surface())
+    }
+
+    fn replace_output_file(pid: u32, size: (i32, i32)) -> std::io::Result<()> {
+        let Some(path) = Self::output_file(pid) else {
+            return Ok(());
+        };
+        crate::preferences::replace_file(&path, format!("{}x{}\n", size.0, size.1).as_bytes())
+    }
+
+    fn remove_output_file(&mut self, pid: u32) {
+        if self.output_files.remove(&pid).is_none() {
+            return;
+        }
+        if let Some(path) = Self::output_file(pid) {
+            match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => eprintln!("Vetrune: cannot remove output file for {pid}: {error}"),
+            }
+        }
+    }
+
+    fn refresh_output_file_for_pid(&mut self, pid: u32, excluded: Option<&WlSurface>) {
+        let mut best: Option<(i64, Rectangle<i32, Logical>)> = None;
+        for window in self.space.elements() {
+            let Some(top) = window.toplevel() else {
+                continue;
+            };
+            if excluded.is_some_and(|surface| top.wl_surface() == surface)
+                || (!self.is_visible_window(window) && !self.is_shell_window(window))
+                || self.window_pid(window) != Some(pid)
+            {
+                continue;
+            }
+            let Some(geometry) = self.space.element_geometry(window) else {
+                continue;
+            };
+            let output = self.screen_for(geometry);
+            let overlap = output
+                .intersection(geometry)
+                .map(|rect| i64::from(rect.size.w.max(0)) * i64::from(rect.size.h.max(0)))
+                .unwrap_or(0);
+            if best.as_ref().is_none_or(|(current, _)| overlap > *current) {
+                best = Some((overlap, output));
+            }
+        }
+
+        let Some((_, output)) = best else {
+            self.remove_output_file(pid);
+            return;
+        };
+        let size = (output.size.w, output.size.h);
+        if self.output_files.get(&pid) == Some(&size) {
+            return;
+        }
+        match Self::replace_output_file(pid, size) {
+            Ok(()) => {
+                self.output_files.insert(pid, size);
+            }
+            Err(error) => eprintln!("Vetrune: cannot publish output for {pid}: {error}"),
+        }
+    }
+
+    pub(crate) fn refresh_output_file_for_window(&mut self, window: &Window) {
+        if let Some(pid) = self.window_pid(window) {
+            self.refresh_output_file_for_pid(pid, None);
+        }
+    }
+
+    pub(crate) fn refresh_output_files(&mut self) {
+        let pids: HashSet<u32> = self
+            .space
+            .elements()
+            .filter(|window| self.is_visible_window(window) || self.is_shell_window(window))
+            .filter_map(|window| self.window_pid(window))
+            .collect();
+        for pid in &pids {
+            self.refresh_output_file_for_pid(*pid, None);
+        }
+        let stale: Vec<u32> = self
+            .output_files
+            .keys()
+            .copied()
+            .filter(|pid| !pids.contains(pid))
+            .collect();
+        for pid in stale {
+            self.remove_output_file(pid);
+        }
+    }
+
+    pub(crate) fn clear_output_files(&mut self) {
+        let pids: Vec<u32> = self.output_files.keys().copied().collect();
+        for pid in pids {
+            self.remove_output_file(pid);
+        }
+    }
+
+    pub(crate) fn forget_output_file_for_surface(&mut self, surface: &WlSurface) {
+        if let Some(pid) = self.client_pid(surface) {
+            self.refresh_output_file_for_pid(pid, Some(surface));
+        }
     }
 
     pub fn surface_under(

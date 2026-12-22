@@ -15,6 +15,8 @@ services:
       - VETRUNE_HOST_CHIP
       - VETRUNE_HOST_MEMORY
       - VETRUNE_HOST_CORES
+      - VETRUNE_HOST_GPU
+      - VETRUNE_HOST_GPU_CORES
     tmpfs: ["/usr/local/share/fonts/custom:size=128m,mode=0700,uid=1000,gid=1000"]
 volumes:
   wayland-home:

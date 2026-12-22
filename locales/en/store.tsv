@@ -47,6 +47,16 @@ Authentication required	Authentication required
 Authentication method	Authentication method
 Fingerprint or system authorization	Fingerprint or system authorization
 The system authentication dialog offers the methods configured by your administrator.	The system authentication dialog offers the methods configured by your administrator.
+store.auth.remember	Remember the password for installations?
+store.auth.never	Never
+store.auth.minutes	For 15 minutes while the Store is open
+store.auth.always	Always · system keyring
+store.auth.warning	This saves your Linux login password. Other applications with access to the keyring may be able to read it.
+store.auth.reuse_temp	The Store will reuse your password within the original 15-minute period.
+store.auth.reuse_keyring	The Store will request the saved password from the system keyring.
+store.auth.forget	Forget password
+store.auth.save_failed	Could not save the password. Enter it again for the next installation.
+store.auth.delete_failed	Could not remove the password. Unlock the keyring and retry.
 Password via sudo	Password via sudo
 Install with polkit	Install with polkit
 Install with sudo	Install with sudo
@@ -82,7 +92,8 @@ updates.driver	Driver
 updates.firmware	Firmware
 updates.package	Package
 updates.news	Read Arch Linux news before upgrading
-updates.confirm	Terminal will open for a full system upgrade, including packages hidden by the filter. Review the final package list and confirm in pacman. Keep the machine powered on until the update finishes.
+updates.confirm	The upgrade includes all packages. Enter your password in Terminal and review the pacman transaction before confirming. Keep the computer powered on until it finishes.
+updates.password	Arch Linux upgrade · Enter the password for %p (input hidden) →
 updates.continue	Open Terminal
 updates.failed	Could not check for updates. Check your network and mirrors, then try again.
 updates.busy	A package check or transaction is in progress. Try again when it finishes.
@@ -93,3 +104,29 @@ updates.alert.kernel	Kernel update available
 updates.alert.driver	Driver update available
 updates.alert.firmware	Firmware update available
 updates.incomplete	The upgrade did not finish. Check pacman output before retrying.
+updates.alert.relogin	Vetrune Desktop was updated
+updates.alert.relogin.detail	Log out and back in to finish applying the desktop update.
+updates.alert.security	Security advisories found
+updates.security	Security (arch-audit)
+updates.security.checking	Checking security advisories…
+updates.security.none	No known vulnerabilities in installed packages
+updates.paccache	Clean package cache
+updates.paccache.confirm	Remove superseded packages from the pacman cache? Authentication is required.
+updates.paccache.keep	Three versions of each package are kept; current packages are not removed.
+updates.paccache.done	Pacman cache cleaned; the latest three versions were kept.
+updates.paccache_missing	paccache or pkexec is unavailable.
+updates.paccache_timeout	paccache took too long and was stopped.
+updates.paccache_failed	Could not clean the pacman cache.
+updates.reflector	Test mirror speed
+updates.unavailable	Updates are disabled in this Arch Linux session. Reopen the Store after configuring the session.
+updates.cache_error	Could not write the update cache. Check free space and cache directory permissions.
+updates.timeout	The update check timed out after 3 minutes. Check your network and mirrors.
+updates.invalid_response	Could not read the package list returned by checkupdates.
+updates.mirrors_ranked	Mirrors ranked by Reflector
+updates.mirrors_configured	Configured mirror speeds for core.db
+updates.reflector.done	Mirror check complete. The mirror list is unchanged.
+updates.reflector_failed	Could not measure download speeds. Check your network and HTTPS mirrors for the core repository.
+updates.maintenance_failed	The maintenance operation did not finish.
+security.missing	arch-audit is not installed.
+security.timeout	arch-audit took too long and was stopped.
+security.failed	Could not check Arch security advisories.

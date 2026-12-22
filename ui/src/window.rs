@@ -6,6 +6,9 @@ use egui::*;
 /// Space to reserve at each edge when using [`resize_handles`].
 pub const RESIZE_EDGE: f32 = 9.0;
 const RESIZE_CORNER: f32 = 14.0;
+// Keep a narrow grip above the draggable toolbar, including at HiDPI scales.
+const RESIZE_TOP: f32 = 5.0;
+const HEADER_HEIGHT: f32 = 46.0;
 
 fn toggle_maximized(ctx: &Context) -> ViewportCommand {
     ViewportCommand::Maximized(!ctx.input(|i| i.viewport().maximized.unwrap_or(false)))
@@ -14,7 +17,7 @@ fn toggle_maximized(ctx: &Context) -> ViewportCommand {
 /// Attach window movement to an existing title or label response.
 /// Use `Sense::click_and_drag()` to enable double-click maximization too.
 pub fn title_bar(response: &Response) {
-    if response.drag_started() {
+    if response.drag_started_by(PointerButton::Primary) {
         response.ctx.send_viewport_cmd(ViewportCommand::StartDrag);
     }
     if response.double_clicked() {
@@ -123,9 +126,40 @@ pub fn edit_button_colors(ui: &mut Ui, colors: &mut ButtonColors, labels: [&str;
     changed
 }
 
+/// Resize an undecorated root window and let unused toolbar space move it.
+/// Returns whether the pointer is over a resize handle.
+pub fn resizable_frame(ui: &Ui) -> bool {
+    let ctx = ui.ctx();
+    let fixed = ctx.input(|i| {
+        let v = i.viewport();
+        v.maximized == Some(true) || v.fullscreen == Some(true)
+    });
+    if fixed || ctx.memory(|m| m.top_modal_layer().is_some()) {
+        return false;
+    }
+
+    let outer = ctx.screen_rect();
+    let resizing = resize_handles(ui, outer, false);
+    // egui hit-tests the previous frame before layout. Keep controls, text
+    // fields and existing title widgets in charge of their own presses.
+    if !resizing
+        && ctx.input(|i| i.pointer.primary_pressed() && i.pointer.primary_down())
+        && !ctx.is_using_pointer()
+    {
+        let header = Rect::from_min_max(
+            outer.min + vec2(RESIZE_CORNER, RESIZE_TOP),
+            outer.right_top() + vec2(-RESIZE_CORNER, HEADER_HEIGHT),
+        );
+        if ui.rect_contains_pointer(header) {
+            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        }
+    }
+    resizing
+}
+
 /// Install eight resize regions and report whether the pointer is over one.
 /// Disable these while maximized or while a modal dialog owns the input.
-pub fn resize_handles(ui: &mut egui::Ui, outer: Rect, disabled: bool) -> bool {
+pub fn resize_handles(ui: &egui::Ui, outer: Rect, disabled: bool) -> bool {
     if disabled {
         return false;
     }
@@ -162,7 +196,7 @@ pub fn resize_handles(ui: &mut egui::Ui, outer: Rect, disabled: bool) -> bool {
             egui::CursorIcon::ResizeSouthEast,
         ),
         (
-            Rect::from_min_max(pos2(left + c, top), pos2(right - c, top + e)),
+            Rect::from_min_max(pos2(left + c, top), pos2(right - c, top + RESIZE_TOP)),
             ResizeDirection::North,
             "n",
             egui::CursorIcon::ResizeNorth,

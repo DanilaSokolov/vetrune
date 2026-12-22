@@ -53,7 +53,7 @@ pub(super) fn run(
         .with_app_id("vetrune-polkit")
         .with_title(title)
         .with_inner_size(crate::display::window([560., 438.]))
-        .with_min_inner_size(crate::display::window([430., 360.]))
+        .with_min_inner_size(crate::display::minimum([430., 360.]))
         .with_decorations(false)
         .with_transparent(true);
     eframe::run_native(
@@ -72,6 +72,7 @@ pub(super) fn run(
 }
 
 struct Dialog {
+    output_watch: crate::watch::Watch,
     action: String,
     message: String,
     identities: Vec<String>,
@@ -106,6 +107,7 @@ impl Dialog {
             .map(|identity| bounded(&identity, MAX_IDENTITY))
             .collect();
         Self {
+            output_watch: Default::default(),
             action: bounded(&action, MAX_ACTION),
             message: bounded(&message, MAX_MESSAGE),
             identities,
@@ -298,6 +300,7 @@ impl eframe::App for Dialog {
     }
 
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        crate::display::watch_output(ctx, &mut self.output_watch);
         self.poll(ctx);
 
         // The polkit exchange is complete once Done arrives.  Keep the result

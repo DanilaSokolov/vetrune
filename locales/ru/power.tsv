@@ -50,6 +50,7 @@ power.save_error	Не удалось сохранить профиль пита�
 power.wait	Ожидание применения профиля в сеансе Vetrune.
 power.no_compositor	Композитор не подтвердил лимит кадров.
 power.external	В Linux активен другой режим. Нажмите на профиль ещё раз для повторной попытки.
+power.managed_externally	Питанием управляет TLP или auto-cpufreq. Vetrune меняет только частоту кадров рабочего стола.
 power.unavailable	Служба профилей питания Linux недоступна.
 power.unsupported	На этом устройстве Linux не поддерживает выбранный профиль.
 power.denied	Linux отклонил запрос на смену профиля.

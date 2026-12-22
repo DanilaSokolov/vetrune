@@ -5,10 +5,28 @@ use std::{collections::HashMap, fs};
 mod panels;
 mod wallpapers;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppScheme {
+    Theme,
+    Light,
+    Dark,
+}
+
+impl AppScheme {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Theme => "auto",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
 /// Settings persisted by the Vetrune shell and its standalone Settings app.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub theme: String,
+    pub app_scheme: AppScheme,
     pub accent: Option<Color32>,
     pub window_buttons: Option<vetrune_ui::window::ButtonColors>,
     pub mac_icons: Option<bool>,
@@ -26,6 +44,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             theme: "Vetrune".into(),
+            app_scheme: AppScheme::Theme,
             accent: None,
             window_buttons: None,
             mac_icons: None,
@@ -65,7 +84,7 @@ impl Config {
             self.seconds as u8,
         );
         let panels = serde_json::to_string(&self.panels).expect("panel settings contain only integers and flags");
-        let text = format!("{text}panels={panels}\n");
+        let text = format!("{text}panels={panels}\napp_scheme={}\n", self.app_scheme.name());
         let flags = |v: Option<bool>| v.map(|b| if b { "1" } else { "0" }).unwrap_or("auto");
         let accent = self
             .accent
@@ -110,6 +129,11 @@ fn parse_config(text: &str) -> Config {
         match key.trim() {
             "theme" if crate::theme::valid_name(value.trim()) => config.theme = value.trim().into(),
             "panels" => config.panels = panels::Panels::parse(value.trim()),
+            "app_scheme" => config.app_scheme = match value.trim() {
+                "light" => AppScheme::Light,
+                "dark" => AppScheme::Dark,
+                _ => AppScheme::Theme,
+            },
             "accent" => config.accent = crate::theme::parse_color(value.trim()),
             "window_buttons" => {
                 let mut values = value.trim().split(',');
@@ -223,7 +247,7 @@ pub fn run() -> eframe::Result {
             .with_app_id("vetrune-settings")
             .with_title(crate::i18n::tr("Settings"))
             .with_inner_size(crate::display::window(INITIAL_SIZE))
-            .with_min_inner_size(crate::display::window([720.0, 500.0]))
+            .with_min_inner_size(crate::display::minimum([720.0, 500.0]))
             .with_transparent(true)
             .with_decorations(false),
         ..Default::default()
@@ -280,6 +304,7 @@ impl eframe::App for SettingsApp {
                     .inner_margin(7),
             )
             .show(ctx, |ui| {
+                vetrune_ui::window::resizable_frame(ui);
                 let r = ui.max_rect();
                 let side = Rect::from_min_size(r.min, vec2(217., r.height()));
                 crate::theme::palette().sheet(
@@ -539,7 +564,7 @@ fn preferences(
                     ui.set_width(ui.available_width());
                     ui.strong(crate::i18n::tr("Window style"));
                     ui.add_space(10.);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         for (classic, label) in [
                             (false, crate::i18n::tr("Vetrune")),
                             (true, crate::i18n::tr("Classic")),
@@ -594,7 +619,7 @@ fn preferences(
                     ui.set_width(ui.available_width());
                     ui.strong(crate::i18n::tr("Wallpaper"));
                     ui.add_space(9.);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         for (i, label) in ["Coast", "Dusk", "Lagoon", "Night"]
                             .iter()
                             .map(|label| crate::i18n::tr(label))
@@ -698,10 +723,10 @@ fn appearance(
     ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.set_width(width - 8.);
+            ui.set_width((width - 8.).max(0.));
             card.show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.strong(tr("Desktop theme"));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui
@@ -810,7 +835,18 @@ fn appearance(
             ui.add_space(12.);
             card.show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr("Application appearance"));
+                    for (scheme, label) in [
+                        (AppScheme::Theme, "Follow theme"),
+                        (AppScheme::Light, "Light"),
+                        (AppScheme::Dark, "Dark"),
+                    ] {
+                        ui.selectable_value(&mut cfg.app_scheme, scheme, tr(label));
+                    }
+                });
+                ui.add_space(8. * scale);
+                ui.horizontal_wrapped(|ui| {
                     ui.label(tr("Accent color"));
                     for n in [
                         0x007aff, 0x7646c9, 0xc82c76, 0xc73b33, 0xbc5d0a, 0x138052, 0x526685,

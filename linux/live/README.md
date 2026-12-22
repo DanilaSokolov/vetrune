@@ -27,19 +27,19 @@
 
 ```sh
 cargo build --release --locked --manifest-path arch/live/installer/Cargo.toml
-sudo linux/live/build.sh arch ../vetrune-desktop-0.4.0-1-x86_64.pkg.tar.zst ../iso
+sudo linux/live/build.sh arch ../vetrune-desktop-0.5.0-1-x86_64.pkg.tar.zst ../iso
 ```
 
 **Debian 13**
 
 ```sh
-sudo linux/live/build.sh debian ../vetrune-desktop_0.4.0-1_amd64.deb ../iso
+sudo linux/live/build.sh debian ../vetrune-desktop_0.5.0-1_amd64.deb ../iso
 ```
 
 **Fedora 44**
 
 ```sh
-sudo linux/live/build.sh fedora ../vetrune-desktop-0.4.0-1.x86_64.rpm ../iso
+sudo linux/live/build.sh fedora ../vetrune-desktop-0.5.0-1.x86_64.rpm ../iso
 ```
 
 Для готовой ОС см. [инструкцию по установке Vetrune](../../README.md). В режиме .run доступен выбор ядра, драйверов и дополнительных пакетов. Диск не размечается. Флаг `--check` проверяет совместимость и встроенный пакет без установки.

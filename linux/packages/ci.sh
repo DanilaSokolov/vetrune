@@ -34,7 +34,7 @@ for crate in compositor viewer; do
     cp -a "/source/$crate"/{Cargo.toml,Cargo.lock,src} "$crate/"
 done
 cp /source/compositor/LICENSE-Smithay.txt compositor/
-cp /source/arch/{PKGBUILD,vetrune-arch.sh,vetrune-desktop} arch/
+cp -a /source/arch/{PKGBUILD,vetrune-arch.sh,vetrune-desktop,hooks} arch/
 if [[ $target == arch ]]; then
     useradd -m builder
     chown -R builder:builder /build
@@ -67,6 +67,7 @@ fi
 
 for path in usr/lib/vetrune/bin/{desktop,vetrune-compositor,vetrune-viewer} \
     usr/lib/vetrune/lock-auth usr/share/wayland-sessions/vetrune.desktop \
+    usr/lib/systemd/user/vetrune-session.target usr/lib/vetrune/share/vetrune/session-bus.sh \
     usr/share/licenses/vetrune-desktop/{LICENSE,LICENSE-Smithay.txt}; do
     grep -F "$path" /build/files >/dev/null || { echo "Missing package file: $path" >&2; exit 1; }
 done

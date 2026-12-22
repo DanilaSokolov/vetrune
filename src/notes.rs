@@ -1,4 +1,5 @@
-//! Vetrune Notes. A small local-first note editor with a Finder-like list.
+//! Vetrune Notes. A small local-first note editor.
+pub(crate) mod fonts;
 use crate::{
     glyph,
     i18n::{self, tr},
@@ -35,7 +36,7 @@ pub fn run() -> eframe::Result {
             .with_app_id("vetrune-notes")
             .with_title(tr("Notes"))
             .with_inner_size(crate::display::window([900., 620.]))
-            .with_min_inner_size(crate::display::window([720., 500.]))
+            .with_min_inner_size(crate::display::minimum([720., 500.]))
             .with_transparent(true)
             .with_decorations(false),
         ..Default::default()
@@ -44,14 +45,20 @@ pub fn run() -> eframe::Result {
         "vetrune-notes",
         options,
         Box::new(|cc| {
+            fonts::prepare(&cc.egui_ctx);
             crate::theme::init(&cc.egui_ctx);
-            Ok(Box::new(NotesApp::load()))
+            Ok(Box::new(NotesApp {
+                typography: fonts::Typography::load(&cc.egui_ctx),
+                ..NotesApp::load()
+            }))
         }),
     )
 }
 
 #[derive(Default)]
 struct NotesApp {
+    typography: fonts::Typography,
+    font_error: Option<String>,
     store: Option<crate::app_data::Store>,
     disk: DiskNotes,
     selected: Option<usize>,
@@ -226,8 +233,11 @@ impl NotesApp {
                 for i in filtered {
                     let note = &self.disk.notes[i];
                     let (rect, hit) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 63.), Sense::click());
+                        ui.allocate_exact_size(vec2(ui.available_width(), 53.), Sense::click());
                     let active = self.selected == Some(i);
+                    if active && self.focus_title {
+                        hit.scroll_to_me(Some(Align::Center));
+                    }
                     if active || hit.hovered() {
                         ui.painter().rect_filled(
                             rect,
@@ -239,7 +249,7 @@ impl NotesApp {
                             },
                         );
                     }
-                    let mut content = rect.shrink2(vec2(13., 9.));
+                    let mut content = rect.shrink2(vec2(11., 6.));
                     if note.pinned {
                         glyph::draw(
                             ui.painter(),
@@ -261,19 +271,26 @@ impl NotesApp {
                             .body
                             .lines()
                             .find(|l| !l.trim().is_empty())
-                            .unwrap_or(tr("Empty note"));
+                            .unwrap_or_default();
+                        if excerpt.is_empty() {
+                            ui.add_space(9.);
+                        }
                         ui.add(
                             Label::new(
-                                RichText::new(title).strong().size(15.).color(rgb(0x252731)),
+                                RichText::new(title).strong().size(14.).color(rgb(0x252731)),
                             )
                             .truncate()
                             .sense(Sense::hover()),
                         );
-                        ui.add(
-                            Label::new(RichText::new(excerpt).size(13.).color(rgb(0x63616a)))
+                        if !excerpt.is_empty() {
+                            ui.add(
+                                Label::new(
+                                    RichText::new(excerpt.trim()).size(13.).color(rgb(0x626b78)),
+                                )
                                 .truncate()
                                 .sense(Sense::hover()),
-                        );
+                            );
+                        }
                     }
                     if hit.clicked() {
                         select = Some(i);
@@ -313,7 +330,7 @@ impl NotesApp {
         let n = &mut self.disk.notes[i];
         let title = ui.add(
             TextEdit::singleline(&mut n.title)
-                .font(FontId::proportional(25.))
+                .font(self.typography.font(true))
                 .hint_text(tr("Note title"))
                 .id_salt(("note-title", n.id))
                 .text_color(rgb(0x20242a))
@@ -324,9 +341,7 @@ impl NotesApp {
             title.request_focus();
         }
         let body_id = ui.make_persistent_id(("note-body", n.id));
-        if title.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
-            ui.memory_mut(|mem| mem.request_focus(body_id));
-        }
+        let enter_body = title.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         ui.add_space(8.);
         let changed = ScrollArea::vertical()
             .id_salt(("note-scroll", n.id))
@@ -336,7 +351,7 @@ impl NotesApp {
                     ui.available_size(),
                     TextEdit::multiline(&mut n.body)
                         .id(body_id)
-                        .font(FontId::proportional(16.))
+                        .font(self.typography.font(false))
                         .text_color(rgb(0x333740))
                         .hint_text(tr("Write something…"))
                         .frame(false)
@@ -345,25 +360,37 @@ impl NotesApp {
                 .changed()
             })
             .inner;
+        // Give the body focus after its edit pass, so input already handled by
+        // the title in this frame cannot be inserted into both fields.
+        if enter_body {
+            ui.memory_mut(|mem| mem.request_focus(body_id));
+        }
         if title.changed() || changed {
             self.changed();
         }
     }
 
     fn panel(&mut self, ui: &mut Ui) {
+        vetrune_ui::window::resizable_frame(ui);
         let r = ui.max_rect();
-        let split = r.left() + (r.width() * 0.31).clamp(235., 340.);
+        let split = r.left() + (r.width() * 0.275).clamp(222., 300.);
         let top = r.top() + 27.;
         let mut rail = r;
         rail.max.x = split;
         theme::palette().sheet(ui, rail, Color32::WHITE, theme::classic());
-        ui.painter().vline(
-            split,
-            r.y_range(),
-            Stroke::new(1_f32, Color32::from_black_alpha(24)),
+        // Exclude toolbar buttons from draggable title bar regions.
+        let left_drag = Rect::from_min_max(
+            r.min + vec2(80., 0.),
+            pos2((split - 48.).max(r.left() + 80.), top + 23.),
         );
-        let drag = Rect::from_min_max(r.min + vec2(80., 0.), pos2(r.right() - 115., top + 23.));
-        vetrune_ui::window::drag_area(ui, drag, ui.id().with("drag"));
+        vetrune_ui::window::drag_area(ui, left_drag, ui.id().with("drag-left"));
+        let right_drag = Rect::from_min_max(
+            pos2(split + 14., r.top()),
+            pos2(r.right() - 140., top + 23.),
+        );
+        if right_drag.width() > 0. {
+            vetrune_ui::window::drag_area(ui, right_drag, ui.id().with("drag-right"));
+        }
         crate::accessibility::window_controls(ui, pos2(r.left() + 23., top));
         ui.painter().text(
             pos2(r.left() + 91., top),
@@ -381,6 +408,9 @@ impl NotesApp {
                 && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::N)))
         {
             self.create();
+        }
+        if let Err(e) = self.typography.menu(ui, pos2(r.right() - 114., top)) {
+            self.font_error = Some(e.to_string());
         }
         if let Some(index) = self.selected {
             let pinned = self.disk.notes[index].pinned;
@@ -403,20 +433,15 @@ impl NotesApp {
             ) {
                 self.confirm_delete = true;
             }
-            let status = if self.error.is_some() {
-                "Save failed"
-            } else if self.dirty {
-                "Unsaved changes"
-            } else {
-                "Saved"
-            };
-            ui.painter().text(
-                pos2(split + 28., top),
-                Align2::LEFT_CENTER,
-                tr(status),
-                FontId::proportional(13.),
-                rgb(0x747982),
-            );
+            if self.dirty && self.save_due.is_none() {
+                ui.painter().text(
+                    pos2(split + 24., top),
+                    Align2::LEFT_CENTER,
+                    tr("Save failed"),
+                    FontId::proportional(13.),
+                    Color32::DARK_RED,
+                );
+            }
         }
         ui.scope_builder(
             UiBuilder::new().max_rect(Rect::from_min_max(
@@ -481,15 +506,21 @@ impl eframe::App for NotesApp {
                         {
                             self.confirm_delete = false;
                         }
-                        if ui
-                            .add(
-                                theme::palette().destructive(tr("Delete")),
-                            )
-                            .clicked()
-                        {
+                        if ui.add(theme::palette().destructive(tr("Delete"))).clicked() {
                             self.delete();
                         }
                     });
+                });
+        }
+        if let Some(error) = self.font_error.clone() {
+            Modal::new(Id::new("notes-font-error"))
+                .frame(frames::dialog())
+                .show(ctx, |ui| {
+                    ui.heading(tr("Save failed"));
+                    ui.label(error);
+                    if ui.button(tr("Close")).clicked() {
+                        self.font_error = None;
+                    }
                 });
         }
         if let Some(error) = self.error.clone() {

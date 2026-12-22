@@ -27,6 +27,7 @@ pub(crate) fn fixed(id: &str) -> bool {
 }
 const MAX_PITCH: f32 = 80.;
 const DIVIDER: f32 = 14.;
+const TOOLTIP_MAX_WIDTH: f32 = 640.;
 #[derive(Default)]
 pub struct Dock {
     layer: std::sync::Arc<std::sync::Mutex<Shelf>>,
@@ -327,7 +328,9 @@ impl Dock {
         let screen = ui.max_rect().size();
         let count = items(clients, &shelf.pinned).len();
         let width = (count as f32 * MAX_PITCH + 320.).min(screen.x);
-        let height = 204.;
+        // Leave space above the largest magnified icon for launch bounce,
+        // one line of text, the arrow and the shadow, all in egui points.
+        let height = (MAX_PITCH * 1.55 + 104.).ceil();
         drop(shelf);
         let layer = self.layer.clone();
         let (texture, cfg, clients) = (texture.clone(), cfg.clone(), clients.to_vec());
@@ -393,7 +396,8 @@ impl Shelf {
         let items = items(clients, &self.pinned);
         let extra = items.iter().filter(|it| it.divider).count() as f32 * DIVIDER;
         let pitch = f32::from(cfg.panels.dock_size)
-            .min((r.width() - extra - 144.) / items.len().max(1) as f32).max(1.);
+            .min((r.width() - extra - 144.) / items.len().max(1) as f32)
+            .max(1.);
         let height = pitch.clamp(40., MAX_PITCH) + 14.;
         let center = pos2(r.center().x, r.bottom() - height * 0.5 - 10.);
         let base = pitch * items.len() as f32 + extra + 22.;
@@ -420,8 +424,8 @@ impl Shelf {
             ref_x += pitch;
         }
         let dock = Rect::from_center_size(center, vec2(width, height));
-        let static_dock =
-            Rect::from_center_size(center, vec2(base, height)).translate(origin.unwrap_or_default());
+        let static_dock = Rect::from_center_size(center, vec2(base, height))
+            .translate(origin.unwrap_or_default());
         if self.dock_bounds != Some(static_dock) {
             self.dock_bounds = Some(static_dock);
             windows::dock_bounds(static_dock, ui.ctx().pixels_per_point());
@@ -562,11 +566,19 @@ impl Shelf {
         // Only rows above this gap are composited over other windows.
         let mut rows = 0;
         if let Some((label, x)) = tooltip.filter(|_| self.menu.is_none()) {
-            let layout = p.layout_no_wrap(label, FontId::proportional(13.), Color32::from_gray(28));
+            let max_width = (r.width() - 2. * 10.).min(TOOLTIP_MAX_WIDTH);
+            let mut job = text::LayoutJob::simple_singleline(
+                label.replace(['\n', '\r'], " "),
+                FontId::proportional(13.),
+                Color32::from_gray(28),
+            );
+            job.wrap = text::TextWrapping::truncate_at_width((max_width - 23.).max(1.));
+            let layout = p.layout_job(job);
             let size = layout.size() + vec2(23., 12.);
-            let half = (size.x * 0.5).min(r.width() * 0.5);
+            let half = (size.x * 0.5 + 10.).min(r.width() * 0.5);
             let x = x.clamp(r.left() + half, r.right() - half);
-            let tip = Rect::from_center_size(pos2(x, top - size.y * 0.5 - 10.), size);
+            let tip_top = (top - size.y - 10.).max(r.top() + 5.);
+            let tip = Rect::from_min_size(pos2(x - size.x * 0.5, tip_top), size);
             let fill = Color32::from_rgba_unmultiplied(249, 250, 254, 243);
             p.add(
                 Shadow {

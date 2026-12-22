@@ -1,0 +1,4 @@
+# A single repository package or a full, interactive system upgrade.
+Defaults:demo passwd_tries=1, timestamp_timeout=0
+demo ALL=(root) PASSWD: /usr/bin/pacman ^-S --needed --noconfirm -- (core|extra|multilib)/[a-zA-Z0-9_+@][a-zA-Z0-9_+@.-]*$
+demo ALL=(root) PASSWD: /usr/bin/pacman -Syu

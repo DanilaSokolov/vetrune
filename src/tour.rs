@@ -75,7 +75,7 @@ pub fn run(first_login: bool) -> eframe::Result {
         } else {
             viewport
                 .with_inner_size(crate::display::window([740., 540.]))
-                .with_min_inner_size(crate::display::window([680., 510.]))
+                .with_min_inner_size(crate::display::minimum([680., 510.]))
                 .with_transparent(true)
         },
         ..Default::default()

@@ -35,7 +35,7 @@ pub fn run() -> eframe::Result {
             .with_app_id("vetrune-calendar")
             .with_title(tr("Calendar"))
             .with_inner_size(crate::display::window([920., 640.]))
-            .with_min_inner_size(crate::display::window([760., 520.]))
+            .with_min_inner_size(crate::display::minimum([760., 520.]))
             .with_transparent(true)
             .with_decorations(false),
         ..Default::default()
@@ -343,6 +343,7 @@ impl eframe::App for CalendarApp {
                     .inner_margin(7.),
             )
             .show(ctx, |ui| {
+                vetrune_ui::window::resizable_frame(ui);
                 let area = ui.max_rect();
                 let split = area.right() - (area.width() * 0.34).clamp(265., 390.);
                 let mut side = area;

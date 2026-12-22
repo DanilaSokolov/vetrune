@@ -3,7 +3,9 @@
 mod updates;
 use crate::{
     i18n::{self, tr},
-    installer::{self, Event as InstallEvent, Method, Phase, Progress, Secret},
+    installer::{
+        self, Credentials, Event as InstallEvent, Method, Phase, Progress, Remember, Secret,
+    },
     packages::{self, Distro, Package},
     theme,
 };
@@ -28,11 +30,36 @@ fn ranked_catalog(distro: Distro, ranking: &popular::Ranking) -> ResultSet {
 }
 struct Transaction {
     name: String,
+    source: String,
+    version: String,
     events: Receiver<InstallEvent>,
     progress: Progress,
 }
 
 impl Transaction {
+    fn start(
+        ctx: &Context,
+        distro: Distro,
+        pkg: Package,
+        method: Method,
+        credentials: Credentials,
+        reuse: Remember,
+    ) -> Self {
+        Self {
+            name: pkg.name.clone(),
+            source: pkg.source.clone(),
+            version: pkg.version.clone(),
+            events: installer::start_with_method(
+                ctx.clone(),
+                distro,
+                pkg,
+                method,
+                credentials,
+                reuse,
+            ),
+            progress: Progress::default(),
+        }
+    }
     fn show(&self, ui: &mut Ui) {
         let progress = &self.progress;
         let accent = theme::accent();
@@ -54,7 +81,7 @@ impl Transaction {
                         info.push_str(&progress.detail);
                     }
                     ui.add_sized(
-                        [ui.available_width() - 60., 20.],
+                        [(ui.available_width() - 60.).max(1.), 20.],
                         Label::new(info).truncate(),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -111,6 +138,14 @@ impl Transaction {
     }
 }
 
+struct PasswordPrompt {
+    reply: mpsc::Sender<(Secret, Remember)>,
+    secret: Secret,
+    focus: bool,
+    remember: Remember,
+    can_save: bool,
+}
+
 struct Store {
     updates: Option<updates::Panel>,
     distro: Distro,
@@ -131,8 +166,14 @@ struct Store {
     confirm: Option<(Package, Option<String>)>,
     install_method: Method,
     transaction: Option<Transaction>,
-    auth: Option<(mpsc::Sender<Secret>, Secret, bool)>,
+    auth: Option<PasswordPrompt>,
+    credentials: Credentials,
+    reuse: Remember,
+    has_keyring_entry: bool,
+    forgetting: Option<Receiver<bool>>,
+    credential_warning: Option<&'static str>,
     result: Option<(&'static str, String)>,
+    arch_event_seen: Option<String>,
 }
 
 fn preference() -> std::path::PathBuf {
@@ -150,7 +191,7 @@ pub fn run() -> eframe::Result {
             .with_app_id("vetrune-store")
             .with_title(tr("App Store"))
             .with_inner_size(crate::display::window([930., 620.]))
-            .with_min_inner_size(crate::display::window([420., 360.]))
+            .with_min_inner_size(crate::display::minimum([420., 360.]))
             .with_transparent(true)
             .with_decorations(false),
         ..Default::default()
@@ -181,12 +222,42 @@ pub fn run() -> eframe::Result {
                 install_method: installer::preferred_method(distro),
                 transaction: None,
                 auth: None,
+                credentials: Credentials::default(),
+                reuse: Remember::Never,
+                has_keyring_entry: Credentials::has_keyring_entry(),
+                forgetting: None,
+                credential_warning: None,
                 result: None,
+                arch_event_seen: (distro == Distro::Arch)
+                    .then(packages::updates::packages_event)
+                    .flatten()
+                    .map(|event| event.token),
             }))
         }),
     )
 }
 impl Store {
+    fn poll_arch_event(&mut self, ctx: &Context) {
+        let Some(event) = packages::updates::packages_event() else {
+            return;
+        };
+        if self.arch_event_seen.as_ref() == Some(&event.token) {
+            return;
+        }
+        self.arch_event_seen = Some(event.token);
+        self.pending = None;
+        self.ranking = None;
+        self.items.clear();
+        self.installed_indices.clear();
+        self.warnings.clear();
+        if let Some(panel) = self.updates.as_mut() {
+            panel.on_arch_event(ctx);
+        }
+        if self.transaction.is_none() && self.distro != Distro::Unsupported {
+            self.load(ctx);
+        }
+    }
+
     fn set_items(&mut self, items: Vec<Package>) {
         self.installed_indices = items
             .iter()
@@ -248,6 +319,27 @@ impl Store {
     }
 
     fn install_dialogs(&mut self, ctx: &Context) {
+        // Without reuse, the demo password dialog itself confirms the package.
+        // Never send a saved password until the user confirms the package.
+        if installer::demo()
+            && self.install_method == Method::Sudo
+            && self.reuse == Remember::Never
+            && self
+                .confirm
+                .as_ref()
+                .is_some_and(|(_, setup)| setup.is_none())
+            && let Some((pkg, _)) = self.confirm.take()
+        {
+            self.result = None;
+            self.transaction = Some(Transaction::start(
+                ctx,
+                self.distro,
+                pkg,
+                Method::Sudo,
+                self.credentials.clone(),
+                Remember::Never,
+            ));
+        }
         if let Some((pkg, setup)) = &self.confirm {
             let mut proceed = false;
             let modal = Modal::new(Id::new("install-confirm")).frame(vetrune_ui::frames::dialog()).show(ctx, |ui| {
@@ -289,6 +381,14 @@ impl Store {
                         tr("Password via sudo"),
                     );
                 }
+                if self.install_method == Method::Sudo && self.reuse != Remember::Never {
+                    ui.add_space(6.);
+                    ui.small(tr(if self.reuse == Remember::Minutes {
+                        "store.auth.reuse_temp"
+                    } else {
+                        "store.auth.reuse_keyring"
+                    }));
+                }
                 });
                 ui.add_space(14.);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -316,59 +416,81 @@ impl Store {
             });
             if proceed {
                 self.result = None;
-                self.transaction = Some(Transaction {
-                    name: pkg.name.clone(),
-                    events: installer::start_with_method(
-                        ctx.clone(),
-                        self.distro,
-                        pkg.clone(),
-                        self.install_method,
-                    ),
-                    progress: Progress::default(),
-                });
+                self.transaction = Some(Transaction::start(
+                    ctx,
+                    self.distro,
+                    pkg.clone(),
+                    self.install_method,
+                    self.credentials.clone(),
+                    self.reuse,
+                ));
                 self.confirm = None;
             } else if modal.should_close() {
                 self.confirm = None;
             }
         }
-        if let Some((_, secret, focus)) = &mut self.auth {
+        if let Some(PasswordPrompt {
+            secret,
+            focus,
+            remember,
+            can_save,
+            ..
+        }) = &mut self.auth
+        {
             let mut submit = false;
             let modal = Modal::new(Id::new("store-auth"))
                 .frame(vetrune_ui::frames::dialog())
                 .show(ctx, |ui| {
-                    ui.set_width((ctx.screen_rect().width() - 60.).min(366.));
-                    ui.heading(tr("Authentication required"));
-                    ui.add_space(6.);
-                    if let Some(job) = &self.transaction {
-                        ui.strong(&job.name);
-                    }
-                    ui.label(tr(if installer::demo() {
-                        "Enter the demo password for this container."
-                    } else {
-                        "Enter your Linux password for sudo."
-                    }));
-                    let field = ui.add(
-                        TextEdit::singleline(&mut **secret)
-                            .password(true)
-                            .char_limit(512)
-                            .hint_text(tr("Password"))
-                            .desired_width(f32::INFINITY)
-                            .margin(vec2(9., 7.)),
-                    );
-                    // Password widgets otherwise keep the secret in their undo history.
-                    if let Some(mut state) = TextEdit::load_state(ui.ctx(), field.id) {
-                        state.clear_undoer();
-                        TextEdit::store_state(ui.ctx(), field.id, state);
-                    }
-                    if *focus {
-                        field.request_focus();
-                        *focus = false;
-                    }
-                    let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    ui.set_width((ctx.screen_rect().width() - 60.).clamp(120., 400.));
+                    let mut enter = false;
+                    ScrollArea::vertical()
+                        .max_height((ctx.screen_rect().height() - 110.).max(72.))
+                        .show(ui, |ui| {
+                            ui.heading(tr("Authentication required"));
+                            ui.add_space(6.);
+                            if let Some(job) = &self.transaction {
+                                ui.strong(format!("{}  ·  {}", job.name, job.source));
+                                ui.weak(&job.version);
+                                ui.label(tr("This will install the package and its dependencies."));
+                            }
+                            ui.label(tr(if installer::demo() {
+                                "Enter the demo password for this container."
+                            } else {
+                                "Enter your Linux password for sudo."
+                            }));
+                            let field = ui.add(
+                                TextEdit::singleline(&mut **secret)
+                                    .password(true)
+                                    .char_limit(512)
+                                    .hint_text(tr("Password"))
+                                    .desired_width(f32::INFINITY)
+                                    .margin(vec2(9., 7.)),
+                            );
+                            // Password widgets otherwise keep the secret in their undo history.
+                            if let Some(mut state) = TextEdit::load_state(ui.ctx(), field.id) {
+                                state.clear_undoer();
+                                TextEdit::store_state(ui.ctx(), field.id, state);
+                            }
+                            if *focus {
+                                field.request_focus();
+                                *focus = false;
+                            }
+                            enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                            ui.add_space(7.);
+                            ui.strong(tr("store.auth.remember"));
+                            ui.radio_value(remember, Remember::Never, tr("store.auth.never"));
+                            ui.radio_value(remember, Remember::Minutes, tr("store.auth.minutes"));
+                            if *can_save {
+                                ui.radio_value(remember, Remember::Always, tr("store.auth.always"));
+                                if *remember == Remember::Always {
+                                    ui.small(tr("store.auth.warning"));
+                                }
+                            }
+                        });
                     ui.add_space(10.);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         submit = ui
-                            .add_enabled_ui(!secret.is_empty(), |ui| primary(ui, tr("Continue")))
+                            .add_enabled_ui(!secret.is_empty(), |ui| primary(ui, tr("Install")))
                             .inner
                             || (enter && !secret.is_empty());
                         if ui.add(theme::palette().secondary(tr("Cancel"))).clicked() {
@@ -377,8 +499,8 @@ impl Store {
                     });
                 });
             if submit {
-                if let Some((tx, secret, _)) = self.auth.take() {
-                    let _ = tx.send(secret);
+                if let Some(prompt) = self.auth.take() {
+                    let _ = prompt.reply.send((prompt.secret, prompt.remember));
                 }
             } else if modal.should_close() {
                 self.auth = None;
@@ -398,10 +520,31 @@ impl Store {
                     job.progress = progress;
                     continue;
                 }
-                Ok(InstallEvent::Password(sender)) => {
-                    self.auth = Some((sender, Secret::default(), true));
+                Ok(InstallEvent::Password(reply)) => {
+                    self.auth = Some(PasswordPrompt {
+                        reply,
+                        can_save: false,
+                        secret: Secret::default(),
+                        focus: true,
+                        remember: Remember::Never,
+                    });
+                }
+                Ok(InstallEvent::KeyringAvailable) => {
+                    if let Some(prompt) = &mut self.auth {
+                        prompt.can_save = true;
+                    }
+                    continue;
+                }
+                Ok(InstallEvent::CredentialWarning(key)) => {
+                    self.credential_warning = Some(key);
+                    continue;
                 }
                 Ok(InstallEvent::Finished(outcome)) => {
+                    self.auth = None;
+                    self.has_keyring_entry = Credentials::has_keyring_entry();
+                    if self.credentials.temporary() {
+                        ctx.request_repaint_after(std::time::Duration::from_secs(900));
+                    }
                     self.result = match outcome {
                         Ok(()) => Some(("Installation complete", job.name.clone())),
                         Err(("Cancelled", _)) => None,
@@ -527,6 +670,28 @@ impl Store {
                         ui.label(tr("Unsupported distribution"));
                     }
                 }
+                if self.has_keyring_entry || self.credentials.temporary() {
+                    ui.separator();
+                    if ui
+                        .add_enabled(
+                            self.transaction.is_none() && self.forgetting.is_none(),
+                            theme::palette().secondary(tr("store.auth.forget")),
+                        )
+                        .clicked()
+                    {
+                        let credentials = self.credentials.clone();
+                        let (tx, rx) = mpsc::channel();
+                        self.forgetting = Some(rx);
+                        let ctx = ui.ctx().clone();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(credentials.forget().is_ok());
+                            ctx.request_repaint();
+                        });
+                    }
+                }
+                if let Some(key) = self.credential_warning {
+                    ui.colored_label(Color32::DARK_RED, tr(key));
+                }
             });
     }
     fn catalog(&mut self, ui: &mut Ui, collapsed: bool) {
@@ -590,8 +755,8 @@ impl Store {
             return;
         }
         ui.add_space(9.);
-        ui.horizontal(|ui| {
-            let w = (ui.available_width() - 140.).max(60.);
+        ui.horizontal_wrapped(|ui| {
+            let w = (ui.available_width() - 122. - ui.spacing().item_spacing.x * 2.).max(44.);
             let entry = ui.add(
                 TextEdit::singleline(&mut self.query)
                     .hint_text(tr("Search all packages"))
@@ -623,7 +788,7 @@ impl Store {
             }
         });
         ui.add_space(12.);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let title = if self.submitted.is_empty() {
                 if self.group == 0 && self.ranked {
                     format!(
@@ -644,7 +809,7 @@ impl Store {
                 format!("{} · {}", tr("Search"), self.submitted)
             };
             ui.add_sized(
-                [(ui.available_width() - 182.).max(20.), 24.],
+                [(ui.available_width() - 150.).max(48.), 24.],
                 Label::new(RichText::new(&title).size(16.).strong())
                     .halign(Align::Min)
                     .truncate(),
@@ -697,7 +862,7 @@ impl Store {
             return;
         }
         let narrow = layout::compact(ui, 532.);
-        let row_height = if narrow { 86. } else { 66. };
+        let row_height = if narrow { 90. } else { 76. };
         layout::virtual_list(
             ui,
             ("catalog", self.group, &self.submitted, self.installed),
@@ -738,28 +903,78 @@ impl Store {
                     FontId::proportional(22.),
                     Color32::WHITE,
                 );
-                let text = p.with_clip_rect(r.shrink2(vec2(0., 2.)).intersect(Rect::from_min_max(
-                    r.min,
-                    r.max - vec2(if narrow { 127. } else { 246. }, 0.),
-                )));
-                let left = r.left_center() + vec2(59., if narrow { -22. } else { -11. });
-                let line = |offset: f32, value: &str, size: f32, color: Color32| {
-                    let mut job = text::LayoutJob::simple_singleline(
-                        value.to_owned(),
-                        FontId::proportional(size),
-                        color,
-                    );
-                    job.wrap.max_rows = 1;
-                    job.wrap.max_width = (text.clip_rect().right() - left.x).max(1.);
-                    let galley = text.layout_job(job);
-                    text.galley(
-                        left + vec2(0., offset - galley.size().y * 0.5),
-                        galley,
-                        color,
-                    );
+                let content_left = r.left() + 59.;
+                let content_right = button.left() - 10.;
+                let content_width = (content_right - content_left).max(1.);
+                let metadata_width = if narrow {
+                    content_width
+                } else {
+                    content_width * 0.46
                 };
-                line(0., &pkg.name, 16., Color32::from_gray(28));
-                line(23., &pkg.summary, 13., Color32::from_gray(88));
+                let title_width = if narrow {
+                    content_width
+                } else {
+                    (content_width - metadata_width - 8.).max(1.)
+                };
+                let top = r.top() + 7.;
+                let title_rect =
+                    Rect::from_min_size(pos2(content_left, top), vec2(title_width, 19.));
+                let metadata_rect = Rect::from_min_size(
+                    pos2(
+                        content_right - metadata_width,
+                        top + if narrow { 19. } else { 0. },
+                    ),
+                    vec2(metadata_width, 19.),
+                );
+                let description_rect = Rect::from_min_max(
+                    pos2(content_left, metadata_rect.bottom() + 3.),
+                    pos2(content_right, r.bottom() - 6.),
+                );
+                let mut title_job = text::LayoutJob::simple(
+                    pkg.name.clone(),
+                    FontId::proportional(16.),
+                    Color32::from_gray(28),
+                    title_rect.width(),
+                );
+                title_job.wrap.max_rows = 1;
+                let title_galley = p.layout_job(title_job);
+                p.with_clip_rect(title_rect).galley(
+                    title_rect.left_center() - vec2(0., title_galley.size().y * 0.5),
+                    title_galley,
+                    Color32::from_gray(28),
+                );
+                let metadata = format!("{} · {}", pkg.source, pkg.version);
+                let mut metadata_job = text::LayoutJob::simple(
+                    metadata,
+                    FontId::proportional(12.),
+                    theme::accent(),
+                    metadata_rect.width(),
+                );
+                metadata_job.wrap.max_rows = 1;
+                metadata_job.halign = if narrow { Align::LEFT } else { Align::RIGHT };
+                let metadata_galley = p.layout_job(metadata_job);
+                p.with_clip_rect(metadata_rect).galley(
+                    if narrow {
+                        metadata_rect.left_top()
+                    } else {
+                        metadata_rect.right_top()
+                    },
+                    metadata_galley,
+                    theme::accent(),
+                );
+                let mut description_job = text::LayoutJob::simple(
+                    pkg.summary.clone(),
+                    FontId::proportional(13.),
+                    Color32::from_gray(88),
+                    description_rect.width(),
+                );
+                description_job.wrap.max_rows = 2;
+                let description_galley = p.layout_job(description_job);
+                p.with_clip_rect(description_rect).galley(
+                    description_rect.left_top(),
+                    description_galley,
+                    Color32::from_gray(88),
+                );
                 let installing = self.transaction.as_ref().filter(|job| job.name == pkg.name);
                 if pkg.installed || pkg.source == "AUR" || installing.is_some() {
                     let (key, color) = if pkg.installed {
@@ -786,6 +1001,7 @@ impl Store {
                     );
                 } else {
                     let enabled = self.transaction.is_none()
+                        && self.forgetting.is_none()
                         && !self.updates.as_ref().is_some_and(|p| p.upgrading());
                     let b = Button::new(RichText::new(tr("Install")).size(14.).strong().color(
                         if enabled {
@@ -805,48 +1021,19 @@ impl Store {
                     });
                     if ui.place(button, b).clicked() && enabled {
                         self.install_method = installer::preferred_method(self.distro);
+                        self.reuse = self.credentials.mode();
+                        self.credential_warning = None;
                         self.confirm = Some((pkg.clone(), installer::setup_command()));
                     }
-                }
-                if narrow {
-                    line(
-                        45.,
-                        &format!("{} · {}", pkg.source, pkg.version),
-                        12.,
-                        theme::accent(),
-                    );
-                } else {
-                    let meta = p.with_clip_rect(Rect::from_min_max(
-                        r.min + vec2(r.width() - 239., 0.),
-                        r.max - vec2(124., 0.),
-                    ));
-                    meta.text(
-                        r.right_center() - vec2(134., 11.),
-                        Align2::RIGHT_CENTER,
-                        &pkg.source,
-                        FontId::proportional(12.),
-                        theme::accent(),
-                    );
-                    let version = if pkg.version.chars().count() <= 17 {
-                        pkg.version.clone()
-                    } else {
-                        format!("{}…", pkg.version.chars().take(15).collect::<String>())
-                    };
-                    meta.text(
-                        r.right_center() + vec2(-134., 11.),
-                        Align2::RIGHT_CENTER,
-                        version,
-                        FontId::proportional(11.),
-                        Color32::from_gray(95),
-                    );
                 }
                 p.line_segment(
                     [r.left_bottom() + vec2(61., 0.), r.right_bottom()],
                     Stroke::new(1_f32, Color32::from_black_alpha(18)),
                 );
                 if h.on_hover_text(format!(
-                    "{}  {}\n{}\n{}",
+                    "{}\n{} · {}\n{}\n{}",
                     pkg.name,
+                    pkg.source,
                     pkg.version,
                     pkg.summary,
                     tr("Copy package name")
@@ -864,8 +1051,19 @@ impl eframe::App for Store {
         [0.; 4]
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
-        if i18n::changed(&mut self.watch, ctx, vec![]) {
+        let watched = self
+            .updates
+            .as_ref()
+            .map(|_| packages::updates::packages_event_path())
+            .into_iter()
+            .chain([Credentials::preference_path()])
+            .collect();
+        if i18n::changed(&mut self.watch, ctx, watched) {
+            self.has_keyring_entry = Credentials::has_keyring_entry();
             i18n::refresh();
+            if self.updates.is_some() {
+                self.poll_arch_event(ctx);
+            }
         }
         if self.initial {
             if let Some(panel) = self
@@ -909,6 +1107,20 @@ impl eframe::App for Store {
                 Err(TryRecvError::Empty) => {}
             }
         }
+        if let Some(rx) = &self.forgetting {
+            match rx.try_recv() {
+                Ok(true) => {
+                    self.credential_warning = None;
+                    self.has_keyring_entry = false;
+                    self.forgetting = None;
+                }
+                Ok(false) | Err(TryRecvError::Disconnected) => {
+                    self.credential_warning = Some("store.auth.delete_failed");
+                    self.forgetting = None;
+                }
+                Err(TryRecvError::Empty) => {}
+            }
+        }
         self.poll_install(ctx);
         if self.transaction.is_some() && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -917,9 +1129,7 @@ impl eframe::App for Store {
         CentralPanel::default()
             .frame(Frame::NONE.inner_margin(7))
             .show(ctx, |ui| {
-                let disabled = ctx.input(|i| i.viewport().maximized.unwrap_or(false))
-                    || ctx.memory(|m| m.top_modal_layer().is_some());
-                vetrune_ui::window::resize_handles(ui, ctx.screen_rect(), disabled);
+                vetrune_ui::window::resizable_frame(ui);
                 let (side, body) = layout::split_panes(ui, 206., 22., 510.);
                 let palette = theme::palette();
                 if let Some(side) = side {

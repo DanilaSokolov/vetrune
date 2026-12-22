@@ -3,6 +3,7 @@ pub(crate) mod buffers;
 mod bypass;
 mod cursor;
 mod devices;
+mod hardware;
 pub(crate) mod import;
 mod kms;
 mod outputs;
@@ -19,6 +20,7 @@ use smithay::{
         session::{libseat::LibSeatSession, Event, Session},
         udev::{all_gpus, primary_gpu, UdevBackend},
     },
+    input::pointer::CursorIcon,
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::{calloop::EventLoop, rustix::fs::OFlags},
     utils::Transform,
@@ -248,6 +250,7 @@ pub(super) fn init(
     event_loop: &mut EventLoop<'static, CalloopData>,
     data: &mut CalloopData,
 ) -> Result<Draw> {
+    hardware::warn_nvidia_drm();
     if env::var_os("DISPLAY").is_some() || env::var_os("WAYLAND_DISPLAY").is_some() {
         return Err("Direct output needs an active Linux VT outside a graphical session".into());
     }
@@ -403,7 +406,7 @@ pub(super) fn init(
                 |_, mode, gpu, presentation| {
                     let (w, h) = mode.mode.size();
                     let local = lock.frame(w.into(), h.into(), eco_glass);
-                    presentation.draw(gpu, &local, None, None)
+                    presentation.draw(gpu, &local, None, CursorIcon::Default, None)
                 },
             );
             match result {
@@ -429,7 +432,7 @@ pub(super) fn init(
             }
         }
         if state.cursor_hidden {
-            cursors.update(&devices, modes, None);
+            cursors.update(&devices, modes, None, CursorIcon::Default);
         }
         if zero_copy
             && !state.capture.pending()
@@ -465,18 +468,24 @@ pub(super) fn init(
             .map(|p| p.current_location())
             .filter(|_| !state.cursor_hidden);
         let position = cursor.map(|p| (p.x.floor() as i32, p.y.floor() as i32));
+        let cursor_icon = state.cursor_icon();
         // The first KMS commit establishes the CRTC routing. Only probe the
         // cursor plane once that commit has completed. Hardware motion is not
         // part of the software scene, so it needs no Vulkan present.
         let first = previous.is_none();
-        let cursor = if first || position.is_none() || cursors.update(&devices, modes, position) {
+        let cursor = if first
+            || position.is_none()
+            || cursors.update(&devices, modes, position, cursor_icon)
+        {
             None
         } else {
             cursor
         };
         let changed = previous
             .as_ref()
-            .is_none_or(|(old, pos)| !frame.same_scene(old) || *pos != cursor);
+            .is_none_or(|(old, pos, icon)| {
+                !frame.same_scene(old) || *pos != cursor || *icon != cursor_icon
+            });
         let mut ready = !frame.layers.is_empty();
         if ready && (animating || changed || state.force_redraw || state.capture.pending()) {
             let result = present(
@@ -499,7 +508,7 @@ pub(super) fn init(
                         .iter()
                         .find(|o| o.name() == source.name && state.capture.wants(o))
                         .map(|o| (&mut state.capture, o));
-                    presentation.draw(gpu, &local, local_cursor, capture)
+                    presentation.draw(gpu, &local, local_cursor, cursor_icon, capture)
                 },
             );
             match result {
@@ -521,10 +530,10 @@ pub(super) fn init(
         }
         if first && ready && position.is_some() {
             // Schedule one software redraw if the device has no usable plane.
-            animating |= !cursors.update(&devices, modes, position);
+            animating |= !cursors.update(&devices, modes, position, cursor_icon);
         }
         if !first || ready {
-            previous = Some((frame, cursor));
+            previous = Some((frame, cursor, cursor_icon));
         }
         finish_frame(state, waylands);
         Ok(animating)

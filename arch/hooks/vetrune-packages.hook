@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+# A full pacman -Syu can update any package. The marker invalidates the
+# per-user App Store snapshot; package changes do not require a privileged UI.
+Target = *
+
+[Action]
+Description = Invalidating Vetrune App Store package data
+When = PostTransaction
+Exec = /usr/lib/vetrune/arch/vetrune-pacman-hook packages

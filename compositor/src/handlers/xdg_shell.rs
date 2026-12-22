@@ -35,10 +35,18 @@ impl XdgShellHandler for Smallvil {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        // A client launched during login can map before the desktop. Only
+        // the process started by the compositor may own the shell surface.
+        let shell = self.shell.is_none()
+            && self.client_pid(surface.wl_surface()) == Some(self.shell_pid);
         let window = Window::new_wayland_window(surface);
-        if self.shell.is_none() {
+        if shell {
             self.shell = Some(window.toplevel().unwrap().wl_surface().clone());
+            let early_clients: Vec<_> = self.space.elements().cloned().collect();
             self.space.map_element(window, (0, 0), false);
+            for client in early_clients {
+                self.space.raise_element(&client, false);
+            }
         } else if self.dock_surface.is_none()
             && self.shell.as_ref().is_some_and(|root| {
                 root.id()
@@ -280,6 +288,11 @@ impl XdgShellHandler for Smallvil {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        let had_credentials = self.client_pid(surface.wl_surface()).is_some();
+        self.forget_output_file_for_surface(surface.wl_surface());
+        if !had_credentials {
+            self.refresh_output_files();
+        }
         if self.dock_surface.as_ref() == Some(surface.wl_surface()) {
             self.dock_surface = None;
             self.dock_tooltip_rows = 0;

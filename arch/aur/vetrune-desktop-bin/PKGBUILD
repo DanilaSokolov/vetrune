@@ -1,0 +1,91 @@
+pkgname=vetrune-desktop-bin
+pkgver=0.4.0
+pkgrel=1
+pkgdesc='Vetrune Desktop native Linux session'
+arch=('x86_64')
+url='https://github.com/DanilaSokolov/vetrune'
+license=('MIT')
+backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
+provides=('vetrune-desktop')
+conflicts=('vetrune-desktop')
+
+depends=(
+    'coreutils'
+    'pacman-contrib'
+    'fakeroot'
+    'curl'
+    'ca-certificates'
+    'pam'
+    'fontconfig'
+    'ttf-dejavu'
+    'ttf-liberation'
+    'cage'
+    'dbus'
+    'at-spi2-core'
+    'xdg-desktop-portal'
+    'libdrm'
+    'libinput'
+    'seatd'
+    'glib2'
+    'librsvg'
+    'libx11'
+    'libxcursor'
+    'libxi'
+    'libxrandr'
+    'libxkbcommon'
+    'xkeyboard-config'
+    'libxkbcommon-x11'
+    'libxtst'
+    'mesa'
+    'util-linux'
+    'vulkan-icd-loader'
+    'vulkan-swrast'
+    'vulkan-tools'
+    'wayland'
+    'xdotool'
+    'xorg-server-xvfb'
+    'xorg-xauth'
+    'polkit'
+    'xdg-desktop-portal-wlr'
+    'grim'
+    'slurp'
+    'networkmanager'
+    'sudo'
+    'alsa-utils'
+)
+
+optdepends=(
+    'xorg-xwayland: X11 clients via xwayland-satellite'
+    'xwayland-satellite: rootless X11 integration'
+    'mesa-utils: check XWayland OpenGL acceleration'
+    'xorg-xdpyinfo: inspect DRI3 and Present support'
+    'wayland-utils: inspect DMA-BUF and explicit sync support'
+    'noto-fonts-cjk: Chinese, Japanese and Korean glyphs'
+    'noto-fonts-emoji: emoji fonts'
+    'orca: screen reader for the Vetrune session'
+    'fprintd: fingerprint authentication'
+    'pipewire: audio server'
+    'pipewire-pulse: PulseAudio compatibility'
+    'wireplumber: PipeWire session manager'
+    'bluez: Bluetooth service'
+    'bluez-utils: Bluetooth controls'
+    'brightnessctl: screen backlight'
+    'upower: battery and AC events'
+    'power-profiles-daemon: system power profiles'
+    'libpulse: PulseAudio volume controls'
+    'vulkan-radeon: AMD Vulkan driver'
+    'vulkan-intel: Intel Vulkan driver'
+    'nvidia-utils: proprietary NVIDIA Vulkan driver'
+    'vulkan-nouveau: NVIDIA NVK Vulkan driver'
+)
+
+_asset="vetrune-desktop-${pkgver}-1-x86_64.pkg.tar.zst"
+source=("https://github.com/DanilaSokolov/vetrune/releases/download/v${pkgver}/${_asset}")
+noextract=("${_asset}")
+sha256sums=('98858b750dd95cd3a91d040881643f749fc62fd970f353f47dc53b9a89d20447')
+
+package() {
+    # Extract only the package payload.  Do not nest the source package's
+    # .PKGINFO/.BUILDINFO/.MTREE metadata inside the repacked AUR package.
+    bsdtar -xpf "${srcdir}/${_asset}" -C "${pkgdir}" etc usr
+}

@@ -1,4 +1,4 @@
-//! A single confirmed transaction. No shell, no credential cache and no
+//! A single confirmed transaction. No shell and no
 //! timeout that could interrupt dpkg or pacman while writing their databases.
 use crate::packages::{Distro, Package};
 use eframe::egui::Context;
@@ -10,6 +10,8 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+mod credentials;
+pub use credentials::{Credentials, Remember};
 mod progress;
 pub use progress::{Phase, Progress};
 
@@ -50,7 +52,9 @@ pub fn preferred_method(distro: Distro) -> Method {
 }
 
 pub enum Event {
-    Password(Sender<Secret>),
+    Password(Sender<(Secret, Remember)>),
+    KeyringAvailable,
+    CredentialWarning(&'static str),
     Progress(Progress),
     Finished(Result<(), (&'static str, String)>),
 }
@@ -86,14 +90,77 @@ pub fn start_with_method(
     distro: Distro,
     pkg: Package,
     method: Method,
+    credentials: Credentials,
+    reuse: Remember,
 ) -> Receiver<Event> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let result = install(&ctx, &tx, distro, &pkg, method);
+        let mut auth = Authorization {
+            credentials,
+            reuse,
+            rejected: false,
+            pending: None,
+        };
+        let result = install(&ctx, &tx, distro, &pkg, method, &mut auth);
+        if result.is_ok() {
+            if let Some((secret, mode)) = auth.pending.take()
+                && auth.credentials.save(mode, secret).is_err()
+            {
+                let _ = tx.send(Event::CredentialWarning("store.auth.save_failed"));
+            }
+        } else if auth.rejected
+            && auth.reuse != Remember::Never
+            && auth.credentials.forget().is_err()
+        {
+            let _ = tx.send(Event::CredentialWarning("store.auth.delete_failed"));
+        }
         let _ = tx.send(Event::Finished(result));
         ctx.request_repaint();
     });
     rx
+}
+
+struct Authorization {
+    credentials: Credentials,
+    reuse: Remember,
+    rejected: bool,
+    pending: Option<(Secret, Remember)>,
+}
+
+impl Authorization {
+    fn password(&mut self, ctx: &Context, tx: &Sender<Event>) -> Option<Secret> {
+        if let Some(secret) = self.credentials.get(self.reuse) {
+            return Some(secret);
+        }
+        let (send, receive) = mpsc::channel();
+        tx.send(Event::Password(send)).ok()?;
+        ctx.request_repaint();
+        // Show the prompt immediately even if the session bus is slow.
+        if !demo() {
+            let tx = tx.clone();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                if credentials::unlocked() && tx.send(Event::KeyringAvailable).is_ok() {
+                    ctx.request_repaint();
+                }
+            });
+        }
+        let (secret, mode) = receive.recv().ok()?;
+        if secret.is_empty() || secret.contains(['\r', '\n', '\0']) {
+            return None;
+        }
+        if self.reuse == Remember::Always
+            && mode != Remember::Always
+            && self.credentials.forget().is_err()
+        {
+            let _ = tx.send(Event::CredentialWarning("store.auth.delete_failed"));
+            ctx.request_repaint();
+        }
+        if mode != Remember::Never {
+            self.pending = Some((secret.clone(), mode));
+        }
+        Some(secret)
+    }
 }
 
 fn install(
@@ -102,6 +169,7 @@ fn install(
     distro: Distro,
     pkg: &Package,
     method: Method,
+    auth: &mut Authorization,
 ) -> Result<(), (&'static str, String)> {
     let invalid = || ("Invalid package name", String::new());
     let name = &pkg.name;
@@ -232,22 +300,26 @@ fn install(
         .lines()
         .map_while(Result::ok)
     {
-        if line.trim_end().ends_with(PROMPT) {
+        if method == Method::Sudo && line.trim() == PROMPT {
             if let Some(mut stdin) = input.take() {
-                let (send, receive) = mpsc::channel();
-                let _ = tx.send(Event::Password(send));
-                ctx.request_repaint();
-                if let Ok(password) = receive.recv() {
-                    if !password.contains(['\r', '\n', '\0']) {
-                        let _ = stdin
-                            .write_all(password.as_bytes())
-                            .and_then(|_| stdin.write_all(b"\n"));
-                    }
+                if let Some(password) = auth.password(ctx, tx) {
+                    let _ = stdin
+                        .write_all(password.as_bytes())
+                        .and_then(|_| stdin.write_all(b"\n"));
                 } else {
                     cancelled = true;
                 }
+            } else {
+                // Never replay credentials on a second sudo prompt.
+                auth.rejected = true;
             }
         } else if !line.trim().is_empty() {
+            if method == Method::Sudo
+                && line.starts_with("sudo:")
+                && (line.contains("incorrect password") || line.contains("authentication failure"))
+            {
+                auth.rejected = true;
+            }
             details = line.chars().filter(|c| !c.is_control()).take(300).collect();
         }
     }

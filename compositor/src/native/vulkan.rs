@@ -2,6 +2,7 @@
 use super::{kms, Card, Result};
 use crate::{render::Renderer, wire::Frame};
 use ash::{ext, khr, vk};
+use smithay::input::pointer::CursorIcon;
 use std::{
     env,
     os::fd::{AsFd, AsRawFd},
@@ -211,7 +212,13 @@ impl Gpu {
             )
         };
         let renderer = Renderer::new(&self.device, format, self.linear);
-        let pointer = pointer(self, &renderer);
+        let pointer = [
+            pointer(self, &renderer, CursorIcon::Default),
+            pointer(self, &renderer, CursorIcon::EwResize),
+            pointer(self, &renderer, CursorIcon::NsResize),
+            pointer(self, &renderer, CursorIcon::NwseResize),
+            pointer(self, &renderer, CursorIcon::NeswResize),
+        ];
         Ok(Presentation {
             target,
             renderer,
@@ -674,7 +681,7 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
 pub(super) struct Presentation {
     target: Target,
     renderer: Renderer,
-    pointer: wgpu::BindGroup,
+    pointer: [wgpu::BindGroup; 5],
     mirror_format: wgpu::TextureFormat,
     mirror_renderer: Option<MirrorRenderer>,
     readback: Option<MirrorFrame>,
@@ -788,12 +795,24 @@ impl Presentation {
         gpu: &Gpu,
         frame: &Frame,
         cursor: Option<[f32; 2]>,
+        icon: CursorIcon,
         capture: Option<(&mut crate::screencopy::Capture, &smithay::output::Output)>,
     ) -> Result<(bool, bool)> {
         let (width, height) = (frame.width, frame.height);
         let scale = crate::display::scale(width, height);
-        self.renderer.cursor =
-            cursor.map(|[x, y]| (self.pointer.clone(), [x, y, 16. * scale, 22. * scale]));
+        self.renderer.cursor = cursor.map(|[x, y]| {
+            let index = super::cursor::icon_index(icon);
+            let hotspot = super::cursor::hotspot(icon, scale);
+            (
+                self.pointer[index].clone(),
+                [
+                    x - hotspot.0 as f32,
+                    y - hotspot.1 as f32,
+                    16. * scale,
+                    22. * scale,
+                ],
+            )
+        });
         let (device, queue) = (&gpu.device, &gpu.queue);
         match &mut self.target {
             Target::Direct(direct) => {
@@ -873,27 +892,14 @@ impl Presentation {
 }
 
 // Draw a high contrast pointer in the final pass, outside the cached scene.
-fn pointer(gpu: &Gpu, renderer: &Renderer) -> wgpu::BindGroup {
-    let mut pixels = [0u8; 16 * 22 * 4];
-    for (y, line) in super::cursor::POINTER.iter().enumerate() {
-        for (x, c) in line.bytes().enumerate() {
-            if c == b' ' {
-                continue;
-            }
-            let color = if c == b'#' {
-                [255; 4]
-            } else {
-                [18, 21, 28, 255]
-            };
-            let i = (y * 16 + x) * 4;
-            pixels[i..i + 4].copy_from_slice(&color);
-        }
-    }
+fn pointer(gpu: &Gpu, renderer: &Renderer, icon: CursorIcon) -> wgpu::BindGroup {
+    let mut pixels = [0u8; super::cursor::CURSOR_WIDTH * super::cursor::CURSOR_HEIGHT * 4];
+    super::cursor::paint_rgba(icon, &mut pixels);
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("VT pointer"),
         size: wgpu::Extent3d {
-            width: 16,
-            height: 22,
+            width: super::cursor::CURSOR_WIDTH as u32,
+            height: super::cursor::CURSOR_HEIGHT as u32,
             depth_or_array_layers: 1,
         },
         mip_level_count: 1,
@@ -908,7 +914,7 @@ fn pointer(gpu: &Gpu, renderer: &Renderer) -> wgpu::BindGroup {
         &pixels,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(64),
+            bytes_per_row: Some((super::cursor::CURSOR_WIDTH * 4) as u32),
             rows_per_image: None,
         },
         texture.size(),

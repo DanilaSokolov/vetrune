@@ -47,9 +47,9 @@ fn field(ui: &mut Ui, label: &str, value: &mut String, hint: &str) {
 }
 fn server(ui: &mut Ui, label: &str, host: &mut String, port: &mut u16, hint: &str) {
     ui.label(RichText::new(label).color(rgb(0x555f72)));
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.add_sized(
-            [ui.available_width() - 82., 28.],
+            [(ui.available_width() - 82.).max(1.), 28.],
             TextEdit::singleline(host)
                 .hint_text(hint)
                 .char_limit(255)
@@ -68,8 +68,14 @@ impl Mail {
                     .inner_margin(7.),
             )
             .show(ctx, |ui| {
+                vetrune_ui::window::resizable_frame(ui);
                 let r = ui.max_rect();
-                let split = r.left() + (r.width() * 0.355).clamp(274., 390.);
+                let compact = r.width() < 860.;
+                let split = r.left()
+                    + (r.width() * if compact { 0.32 } else { 0.355 }).clamp(
+                        if compact { 220. } else { 274. },
+                        if compact { 310. } else { 390. },
+                    );
                 let top = r.top() + 27.;
                 let mut rail = r;
                 rail.max.x = split;
@@ -229,7 +235,7 @@ impl Mail {
                             &mut self.form.smtp_port,
                             "smtp.example.org",
                         );
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             if ui
                                 .selectable_label(!self.form.starttls, "TLS · 465")
                                 .clicked()
@@ -260,7 +266,7 @@ impl Mail {
                             && self.form.email.contains('@')
                             && !self.form.imap.trim().is_empty()
                             && !self.form.smtp.trim().is_empty();
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             if ui.add_enabled(ok, primary(tr("Connect"))).clicked()
                                 || (ok
                                     && pw.lost_focus()
@@ -441,7 +447,7 @@ impl Mail {
                             r.max - vec2(9., 7.),
                         )));
                         row.scope(|ui| {
-                            ui.set_width(ui.available_width() - 51.);
+                            ui.set_width((ui.available_width() - 51.).max(1.));
                             ui.add(
                                 Label::new(RichText::new(sender).size(15.).color(ink).strong())
                                     .truncate()
@@ -483,8 +489,9 @@ impl Mail {
             } else {
                 tr("Offline")
             };
+            let action_reserve = if online { 150. } else { 82. };
             ui.add_sized(
-                [(pane.width() - 220.).max(96.), 28.],
+                [(ui.available_width() - action_reserve).max(48.), 28.],
                 Label::new(RichText::new(title).color(rgb(0x536379)).size(14.))
                     .truncate()
                     .halign(Align::Min),
@@ -565,7 +572,7 @@ impl Mail {
     fn editor(&mut self, ui: &mut Ui, i: usize) {
         let d = &mut self.local.drafts[i];
         let mut changed = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.heading(tr("New message"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let ok = self.job.is_none()

@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = vetrune-desktop
+Target = vetrune-desktop-bin
+
+[Action]
+Description = Recording Vetrune Desktop relogin notice
+When = PostTransaction
+Exec = /usr/lib/vetrune/arch/vetrune-pacman-hook desktop

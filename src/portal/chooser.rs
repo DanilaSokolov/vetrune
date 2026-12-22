@@ -14,7 +14,7 @@ pub(super) fn run(options: Options) -> eframe::Result {
         .with_app_id("vetrune-portal")
         .with_title(tr("portal.title"))
         .with_inner_size(crate::display::window([780., 524.]))
-        .with_min_inner_size(crate::display::window([580., 420.]))
+        .with_min_inner_size(crate::display::minimum([580., 420.]))
         .with_decorations(false)
         .with_transparent(true);
     eframe::run_native(

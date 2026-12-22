@@ -62,7 +62,7 @@ pub(super) fn run() -> eframe::Result {
         .with_app_id("vetrune-share-display")
         .with_title(title)
         .with_inner_size(crate::display::window([560., 410.]))
-        .with_min_inner_size(crate::display::window([430., 330.]))
+        .with_min_inner_size(crate::display::minimum([430., 330.]))
         .with_decorations(false)
         .with_transparent(true);
     eframe::run_native(
@@ -74,6 +74,7 @@ pub(super) fn run() -> eframe::Result {
         Box::new(move |cc| {
             crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(ShareDisplay {
+                output_watch: Default::default(),
                 names,
                 selected: None,
                 russian,
@@ -84,6 +85,7 @@ pub(super) fn run() -> eframe::Result {
 }
 
 struct ShareDisplay {
+    output_watch: crate::watch::Watch,
     names: Vec<String>,
     selected: Option<usize>,
     russian: bool,
@@ -106,6 +108,7 @@ impl eframe::App for ShareDisplay {
     }
 
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        crate::display::watch_output(ctx, &mut self.output_watch);
         // Escape is a cancellation path and must never emit a display name.
         if ctx.input(|input| input.key_pressed(Key::Escape)) {
             ctx.send_viewport_cmd(ViewportCommand::Close);

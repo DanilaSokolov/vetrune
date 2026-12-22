@@ -2,7 +2,7 @@
 # The checkout is intentionally not declared as a source archive: prepare() copies
 # only the Cargo crates and runtime files needed for this package into $srcdir.
 pkgname=vetrune-desktop
-pkgver=0.4.0
+pkgver=0.5.0
 pkgrel=1
 backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
@@ -23,6 +23,7 @@ depends=(
     'ttf-liberation'
     'cage'
     'dbus'
+    'systemd'
     'at-spi2-core'
     'xdg-desktop-portal'
     'libdrm'
@@ -69,6 +70,9 @@ optdepends=(
     'pipewire: audio server'
     'pipewire-pulse: PulseAudio compatibility'
     'wireplumber: PipeWire session manager'
+    'arch-audit: security advisories in the update center'
+    'reflector: rank HTTPS package mirrors'
+    'networkmanager-openvpn: connect saved OpenVPN profiles'
     'bluez: Bluetooth service'
     'bluez-utils: Bluetooth controls'
     'brightnessctl: screen backlight'
@@ -104,6 +108,7 @@ prepare() {
     cp -a "$_checkout/viewer/Cargo.toml" "$_checkout/viewer/Cargo.lock" "$_tree/viewer/"
     cp -a "$_checkout/viewer/src" "$_tree/viewer/"
 
+    cp -a "$_checkout/arch/hooks" "$_tree/arch/"
     cp -a "$_checkout/arch/vetrune-arch.sh" "$_checkout/arch/vetrune-desktop" "$_tree/arch/"
     cp -a "$_checkout/themes/Iris/theme.json" "$_tree/themes/Iris/theme.json"
 }
@@ -129,6 +134,8 @@ package() {
     install -Dm755 linux-native.sh "$pkgdir/usr/lib/vetrune/linux-native.sh"
     install -Dm755 linux/session "$pkgdir/usr/lib/vetrune/session"
     install -Dm755 linux/greeter "$pkgdir/usr/lib/vetrune/greeter"
+    install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" arch/hooks/*.hook
+    install -Dm755 arch/hooks/vetrune-pacman-hook "$pkgdir/usr/lib/vetrune/arch/vetrune-pacman-hook"
     install -Dm755 arch/vetrune-arch.sh "$pkgdir/usr/lib/vetrune/arch/vetrune-arch.sh"
     install -Dm644 themes/Iris/theme.json "$pkgdir/usr/lib/vetrune/themes/Iris/theme.json"
     install -Dm644 src/vetrune.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/vetrune.svg"
@@ -145,6 +152,7 @@ DesktopNames=Vetrune
 Icon=vetrune
 SESSION
     install -Dm644 -t "$pkgdir/usr/lib/vetrune/share/applications" share/applications/*
+    install -Dm644 share/systemd/user/vetrune-session.target "$pkgdir/usr/lib/systemd/user/vetrune-session.target"
     cp -a share/xdg-desktop-portal "$pkgdir/usr/share/"
     install -Dm644 share/xdg-desktop-portal/Vetrune "$pkgdir/etc/xdg/xdg-desktop-portal-wlr/Vetrune"
     cp -a share/vetrune "$pkgdir/usr/lib/vetrune/share/"

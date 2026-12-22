@@ -1,17 +1,23 @@
 //! English UI strings are also the fallback keys. Do not translate paths,
 //! commands, document names or user-provided text.
-use eframe::egui::{self, Ui};
+use eframe::egui::{self, ComboBox, Ui};
 use std::{
     collections::HashMap,
     fs, io,
     path::PathBuf,
     sync::{
         OnceLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicU8, Ordering},
     },
 };
 
-static RUSSIAN: AtomicBool = AtomicBool::new(false);
+#[derive(Debug)]
+struct Language {
+    code: &'static str,
+    tables: &'static [&'static str],
+    catalog: OnceLock<Catalog>,
+}
+
 macro_rules! tables {
     ($lang:literal) => {
         [
@@ -44,19 +50,31 @@ macro_rules! tables {
         ]
     };
 }
-const TABLES: [&str; 26] = tables!("ru");
-const EN_TABLES: [&str; 26] = tables!("en");
 type Catalog = HashMap<&'static str, &'static str>;
-fn catalog(ru: bool) -> &'static Catalog {
-    static RU: OnceLock<Catalog> = OnceLock::new();
-    static EN: OnceLock<Catalog> = OnceLock::new();
-    let (cache, source) = if ru {
-        (&RU, &TABLES)
-    } else {
-        (&EN, &EN_TABLES)
-    };
-    cache.get_or_init(|| {
-        source
+const EN_INDEX: usize = 0;
+const RU_INDEX: usize = 1;
+
+// Add a language and its `tables!()` source in this one array. Each catalog
+// is initialized lazily and independently on first use.
+static LANGUAGES: [Language; 2] = [
+    Language {
+        code: "en",
+        tables: &tables!("en"),
+        catalog: OnceLock::new(),
+    },
+    Language {
+        code: "ru",
+        tables: &tables!("ru"),
+        catalog: OnceLock::new(),
+    },
+];
+static LANGUAGE: AtomicU8 = AtomicU8::new(EN_INDEX as u8);
+
+fn catalog(index: usize) -> &'static Catalog {
+    let language = &LANGUAGES[index.min(LANGUAGES.len() - 1)];
+    let tables = language.tables;
+    language.catalog.get_or_init(|| {
+        tables
             .iter()
             .flat_map(|s| s.lines())
             .filter_map(|line| line.split_once('\t'))
@@ -64,35 +82,55 @@ fn catalog(ru: bool) -> &'static Catalog {
     })
 }
 pub fn select_for_process(russian: bool) {
-    RUSSIAN.store(russian, Ordering::Relaxed);
+    set_language(if russian { RU_INDEX } else { EN_INDEX });
 }
 pub fn ru() -> bool {
-    RUSSIAN.load(Ordering::Relaxed)
+    current_index() == RU_INDEX
 }
 pub fn tr(key: &str) -> &str {
-    for_language(key, ru())
+    language_text(key, current_index())
 }
 pub fn for_language(key: &str, ru: bool) -> &str {
-    catalog(ru)
+    language_text(key, if ru { RU_INDEX } else { EN_INDEX })
+}
+fn language_text(key: &str, index: usize) -> &str {
+    catalog(index)
         .get(key)
-        .or_else(|| catalog(false).get(key))
+        .or_else(|| catalog(EN_INDEX).get(key))
         .copied()
         .unwrap_or(key)
 }
 pub fn russian(key: &str) -> &str {
-    for_language(key, true)
+    language_text(key, RU_INDEX)
 }
 
 fn config_path() -> PathBuf {
     crate::preferences::path("language")
 }
 
-fn is_russian(locale: &str) -> bool {
-    locale
+fn current_index() -> usize {
+    (LANGUAGE.load(Ordering::Relaxed) as usize).min(LANGUAGES.len() - 1)
+}
+
+fn set_language(index: usize) {
+    LANGUAGE.store(index.min(LANGUAGES.len() - 1) as u8, Ordering::Relaxed);
+}
+
+fn language_index(locale: &str) -> usize {
+    let code = locale
         .trim()
         .split(['.', '_', '-', '@'])
         .next()
-        .is_some_and(|s| s.eq_ignore_ascii_case("ru"))
+        .unwrap_or_default();
+    LANGUAGES
+        .iter()
+        .position(|language| language.code.eq_ignore_ascii_case(code))
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+fn is_russian(locale: &str) -> bool {
+    language_index(locale) == RU_INDEX
 }
 
 pub fn changed(
@@ -102,8 +140,13 @@ pub fn changed(
 ) -> bool {
     paths.push(config_path());
     paths.push(crate::settings::config_path());
+    let output = crate::display::output_path();
+    paths.extend(output.iter().cloned());
     let changed = watch.update(ctx, &paths);
     if changed {
+        if let Some(path) = output {
+            crate::display::sync_output(ctx, &path);
+        }
         crate::theme::refresh(ctx);
     }
     changed
@@ -118,35 +161,43 @@ pub fn refresh() -> bool {
                 .find_map(|name| std::env::var(name).ok().filter(|s| !s.is_empty()))
         })
         .unwrap_or_default();
-    let next = is_russian(&language);
-    RUSSIAN.swap(next, Ordering::Relaxed) != next
+    let next = language_index(&language);
+    let changed = current_index() != next;
+    set_language(next);
+    changed
 }
 
-fn save(russian: bool) -> io::Result<()> {
-    crate::preferences::write("language", if russian { b"ru\n" } else { b"en\n" })?;
-    RUSSIAN.store(russian, Ordering::Relaxed);
+fn save(index: usize) -> io::Result<()> {
+    let language = &LANGUAGES[index.min(LANGUAGES.len() - 1)];
+    crate::preferences::write("language", format!("{}\n", language.code).as_bytes())?;
+    set_language(index);
     Ok(())
 }
 
 pub fn picker(ui: &mut Ui) {
     let id = ui.make_persistent_id("language-save-error");
+    let mut selected = current_index();
     ui.horizontal(|ui| {
         ui.set_min_height(32.);
         ui.label(tr("Language"));
-        for (russian, name) in [
-            (true, for_language("language.name", true)),
-            (false, for_language("language.name", false)),
-        ] {
-            if ui.selectable_label(ru() == russian, name).clicked() {
-                let error = save(russian)
-                    .err()
-                    .map(|e| e.to_string())
-                    .unwrap_or_default();
-                ui.data_mut(|data| data.insert_temp(id, error));
-                ui.ctx().request_repaint();
-            }
-        }
+        ComboBox::from_id_salt("settings-language")
+            .selected_text(language_text("language.name", current_index()))
+            .width(ui.available_width().clamp(96., 190.))
+            .show_ui(ui, |ui| {
+                for index in 0..LANGUAGES.len() {
+                    let name = language_text("language.name", index);
+                    ui.selectable_value(&mut selected, index, name);
+                }
+            });
     });
+    if selected != current_index() {
+        let error = save(selected)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        ui.data_mut(|data| data.insert_temp(id, error));
+        ui.ctx().request_repaint();
+    }
     if let Some(error) = ui
         .data(|data| data.get_temp::<String>(id))
         .filter(|s| !s.is_empty())
@@ -173,7 +224,8 @@ mod tests {
     #[test]
     fn consistent_catalogs() {
         let mut seen = HashMap::new();
-        for line in TABLES
+        for line in LANGUAGES[RU_INDEX]
+            .tables
             .iter()
             .flat_map(|s| s.lines())
             .filter(|s| !s.is_empty())

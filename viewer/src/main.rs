@@ -39,6 +39,16 @@ fn instance() -> wgpu::Instance {
         ..Default::default()
     })
 }
+fn set_cursor(window: &Window, icon: wire::CursorIcon) {
+    use winit::window::CursorIcon as NativeCursorIcon;
+    window.set_cursor(match icon {
+        wire::CursorIcon::Default => NativeCursorIcon::Default,
+        wire::CursorIcon::EwResize => NativeCursorIcon::EwResize,
+        wire::CursorIcon::NsResize => NativeCursorIcon::NsResize,
+        wire::CursorIcon::NwseResize => NativeCursorIcon::NwseResize,
+        wire::CursorIcon::NeswResize => NativeCursorIcon::NeswResize,
+    });
+}
 fn vendor(id: u32) -> &'static str {
     match id {
         0x1002 | 0x1022 => "AMD",
@@ -378,7 +388,11 @@ impl ApplicationHandler<Notice> for App {
                 let next = self.latest.lock().unwrap().take();
                 if let Some(f) = next {
                     let size_changed = (self.frame.width, self.frame.height) != (f.width, f.height);
+                    let cursor_changed = self.frame.cursor != f.cursor;
                     self.frame = f;
+                    if cursor_changed && let Some(native) = self.native.as_ref() {
+                        set_cursor(&native.window, self.frame.cursor);
+                    }
                     // Report the new frame grid before forwarding any pointer events.
                     if size_changed && let Some(session) = &mut self.session {
                         let size = [3, self.frame.width as i32, self.frame.height as i32];

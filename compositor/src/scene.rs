@@ -255,12 +255,6 @@ impl Layer {
             18.
         };
         let radius = base_radius * sx;
-        let width = match self.app.as_str() {
-            "vetrune-files" => 204,
-            "vetrune-settings" => 217,
-            "vetrune-store" => 206,
-            _ => 0,
-        };
         if client_window {
             material.shadow(f, dest, radius, strength * if active { 1. } else { 0.63 })?;
             if self.app == "vetrune-apps" {
@@ -271,23 +265,6 @@ impl Layer {
                 let height = crate::display::TERMINAL_HEADER + crate::display::WINDOW_RADIUS;
                 header.size.h = header.size.h.min((height * sy * scale).ceil() as i32);
                 material.glass(f, header, radius)?;
-            }
-            if width > 0 {
-                let side = Rect::new(
-                    (
-                        dest.loc.x + (7. * scale * sx) as i32,
-                        dest.loc.y + (7. * scale * sy) as i32,
-                    )
-                        .into(),
-                    (
-                        (width as f32 * scale * sx) as i32,
-                        dest.size.h - (14. * scale * sy) as i32,
-                    )
-                        .into(),
-                );
-                if side.size.h > 0 {
-                    material.glass(f, side, 19. * scale * sx)?;
-                }
             }
         }
         if let Some((_, texture)) = &self.caption {

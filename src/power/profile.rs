@@ -122,6 +122,7 @@ impl Plan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum SystemProfile {
     Active(Mode),
+    ManagedExternally,
     Unavailable,
     Unsupported,
     Denied,
@@ -137,6 +138,7 @@ fn system(target: Option<Mode>) -> SystemProfile {
             .into_iter()
             .find(|m| m.name() == id && *m != Mode::Automatic)
             .map_or(SystemProfile::Failed, SystemProfile::Active),
+        Err(Failure::ManagedExternally) => SystemProfile::ManagedExternally,
         Err(Failure::Unavailable) => SystemProfile::Unavailable,
         Err(Failure::Unsupported) => SystemProfile::Unsupported,
         Err(Failure::Denied) => SystemProfile::Denied,
@@ -303,6 +305,7 @@ impl ProfilePanel {
                 }
                 "power.external"
             }
+            SystemProfile::ManagedExternally => "power.managed_externally",
             SystemProfile::Unavailable => "power.unavailable",
             SystemProfile::Unsupported => "power.unsupported",
             SystemProfile::Denied => "power.denied",

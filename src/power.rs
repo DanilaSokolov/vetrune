@@ -5,7 +5,7 @@ mod profile;
 pub use profile::{ProfilePanel, select_profile};
 mod history;
 mod indicator;
-mod sensors;
+pub(crate) mod sensors;
 mod supply;
 #[cfg(target_os = "linux")]
 mod upower;
@@ -41,7 +41,7 @@ fn battery(root: &Path, live: bool) -> (Supply, &'static str) {
     // detection, and only fill gaps from the same direction of energy flow.
     #[cfg(target_os = "linux")]
     if live && let Some(mut display) = upower::read() {
-        display.online = physical.online;
+        display.online = physical.online.or(display.online);
         if physical.batteries > 0 {
             display.batteries = physical.batteries;
             display.cycles = if physical.batteries == 1 {

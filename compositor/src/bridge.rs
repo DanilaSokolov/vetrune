@@ -52,8 +52,12 @@ impl Sink {
     }
 }
 pub fn listen(tx: Sender<Request>) -> io::Result<()> {
-    let path = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap())
-        .join("vetrune-layers");
+    let path = std::path::PathBuf::from(
+        std::env::var_os("VETRUNE_SESSION_DIR")
+            .or_else(|| std::env::var_os("XDG_RUNTIME_DIR"))
+            .unwrap(),
+    )
+    .join("vetrune-layers");
     let listener = UnixListener::bind(path)?;
     thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {

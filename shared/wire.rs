@@ -33,11 +33,43 @@ const MAGIC: u32 = u32::from_le_bytes(*b"THL1");
 const ECO_GLASS: u32 = 1 << 8;
 // A fullscreen client must cover the complete output, including its corners.
 const FULLSCREEN: u32 = 1 << 9;
+// Cursor hints live in currently unused kind bits. Old THL1 readers only
+// consume the low byte, so these hints do not alter their layer semantics.
+const CURSOR_SHIFT: u32 = 10;
+const CURSOR_MASK: u32 = 0b111 << CURSOR_SHIFT;
 // Budget enough room for a 5K desktop and multiple overlapping 5K windows.
 const MAX_BYTES: usize = 384 * 1024 * 1024;
 // Compositor-owned IDs, outside the Wayland object ID space.
 pub const LOCK_BACKDROP: u64 = u64::MAX - 1;
 pub const LOCK_CARD: u64 = u64::MAX - 2;
+
+#[repr(u8)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub enum CursorIcon {
+    #[default]
+    Default = 0,
+    EwResize = 1,
+    NsResize = 2,
+    NwseResize = 3,
+    NeswResize = 4,
+}
+
+impl CursorIcon {
+    fn encode(self) -> u32 {
+        u32::from(self as u8)
+    }
+
+    fn decode(value: u32) -> Self {
+        match value {
+            0 => Self::Default,
+            1 => Self::EwResize,
+            2 => Self::NsResize,
+            3 => Self::NwseResize,
+            4 => Self::NeswResize,
+            _ => Self::Default,
+        }
+    }
+}
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Frame {
@@ -46,6 +78,7 @@ pub struct Frame {
     pub overlay: Option<[i32; 4]>,
     pub flat_overlay: bool,
     pub eco_glass: bool,
+    pub cursor: CursorIcon,
     pub layers: Vec<Layer>,
 }
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -140,6 +173,7 @@ impl Frame {
             && self.overlay == other.overlay
             && self.flat_overlay == other.flat_overlay
             && self.eco_glass == other.eco_glass
+            && self.cursor == other.cursor
             && self.layers.len() == other.layers.len()
             && self.layers.iter().zip(&other.layers).all(|(a, b)| {
                 (
@@ -190,6 +224,11 @@ impl Frame {
             } else {
                 0
             };
+            let cursor = if index == 0 {
+                self.cursor.encode() << CURSOR_SHIFT
+            } else {
+                0
+            };
             let len = size(l.width, l.height)?;
             require(len <= remaining && len == l.pixels.len())?;
             remaining -= len;
@@ -203,6 +242,7 @@ impl Frame {
                 l.height,
                 l.kind as u32
                     | hint
+                    | cursor
                     | (u32::from(l.tooltip_rows) << 16)
                     | if l.fullscreen { FULLSCREEN } else { 0 },
                 l.hidden as u32,
@@ -246,6 +286,7 @@ impl Frame {
         let mut layers: Vec<Layer> = vec![];
         let mut remaining = MAX_BYTES;
         let mut eco_glass = false;
+        let mut cursor = CursorIcon::default();
         for index in 0..count {
             let tooltip_rows;
             let fullscreen;
@@ -260,6 +301,7 @@ impl Frame {
                     let raw = read32(input)?;
                     if index == 0 {
                         eco_glass = raw & ECO_GLASS != 0;
+                        cursor = CursorIcon::decode((raw & CURSOR_MASK) >> CURSOR_SHIFT);
                     }
                     tooltip_rows = (raw >> 16) as u16;
                     fullscreen = raw & FULLSCREEN != 0;
@@ -311,6 +353,7 @@ impl Frame {
             overlay,
             flat_overlay,
             eco_glass,
+            cursor,
             layers,
         })
     }

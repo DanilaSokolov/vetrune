@@ -35,6 +35,7 @@ impl PointerGrab<Smallvil> for MoveSurfaceGrab {
         );
         data.space
             .map_element(self.window.clone(), new_location, true);
+        data.refresh_output_file_for_window(&self.window);
     }
 
     fn relative_motion(

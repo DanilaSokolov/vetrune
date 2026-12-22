@@ -14,6 +14,7 @@ const SERVICES: [(&str, &str); 2] = [
 ];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Failure {
+    ManagedExternally,
     Unavailable,
     Unsupported,
     Denied,
@@ -38,10 +39,61 @@ fn classify(e: zbus::Error) -> Failure {
     }
 }
 
+// GetUnit only looks up loaded units. Avoid activating a second CPU
+// policy daemon by probing its D-Bus API when another one is running.
+async fn active(bus: &zbus::Connection, unit: &str) -> Result<bool, Failure> {
+    let service = Some("org.freedesktop.systemd1");
+    let reply = match bus
+        .call_method(
+            service,
+            "/org/freedesktop/systemd1",
+            Some("org.freedesktop.systemd1.Manager"),
+            "GetUnit",
+            &(unit,),
+        )
+        .await
+    {
+        Ok(reply) => reply,
+        Err(zbus::Error::MethodError(name, _, _))
+            if matches!(
+                name.as_str(),
+                "org.freedesktop.systemd1.NoSuchUnit"
+                    | "org.freedesktop.DBus.Error.ServiceUnknown"
+                    | "org.freedesktop.DBus.Error.NameHasNoOwner"
+            ) =>
+        {
+            return Ok(false);
+        }
+        Err(e) => return Err(classify(e)),
+    };
+    let path: zbus::zvariant::OwnedObjectPath =
+        reply.body().deserialize().map_err(|_| Failure::Failed)?;
+    let response = bus
+        .call_method(
+            service,
+            path.as_str(),
+            Some(PROPERTIES),
+            "Get",
+            &("org.freedesktop.systemd1.Unit", "ActiveState"),
+        )
+        .await
+        .map_err(classify)?;
+    let value: OwnedValue = response.body().deserialize().map_err(|_| Failure::Failed)?;
+    Ok(matches!(
+        <&str>::try_from(&value),
+        Ok("active" | "activating" | "reloading")
+    ))
+}
+
 async fn run(target: Option<&str>) -> Result<String, Failure> {
     let bus = zbus::Connection::system()
         .await
         .map_err(|_| Failure::Unavailable)?;
+    if active(&bus, "auto-cpufreq.service").await?
+        || (active(&bus, "tlp.service").await? && !active(&bus, "tlp-pd.service").await?)
+    {
+        return Err(Failure::ManagedExternally);
+    }
     for (name, path) in SERVICES {
         let reply = match bus
             .call_method(Some(name), path, Some(PROPERTIES), "GetAll", &(name,))

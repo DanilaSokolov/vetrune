@@ -56,7 +56,7 @@ fn face_matches(bytes: &[u8], index: u32, required: &[char]) -> bool {
     })
 }
 
-fn load_asset(path: &Path, required: &[char]) -> Option<FontAsset> {
+pub(crate) fn load_asset(path: &Path, required: &[char]) -> Option<FontAsset> {
     let meta = fs::symlink_metadata(path).ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_FONT_BYTES {
         return None;
@@ -295,7 +295,7 @@ pub fn catalog() -> Vec<Theme> {
     themes.extend(custom.into_values());
     themes
 }
-fn resolve(cfg: &Config) -> Theme {
+pub(crate) fn resolve(cfg: &Config) -> Theme {
     let mut t = match cfg.theme.as_str() {
         "Classic" => classic_profile(),
         "Vetrune" => Theme::default(),

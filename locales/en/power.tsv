@@ -50,6 +50,7 @@ power.save_error	Could not save the power profile.
 power.wait	Waiting for the Vetrune session to apply the profile.
 power.no_compositor	The compositor has not confirmed the frame limit.
 power.external	Linux is using a different profile. Select your profile again to retry.
+power.managed_externally	TLP or auto-cpufreq manages system power. Vetrune only changes its own frame rate.
 power.unavailable	The Linux power profile service is unavailable.
 power.unsupported	Linux does not offer this profile on this device.
 power.denied	Linux denied the profile change.

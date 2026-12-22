@@ -23,7 +23,7 @@ pub fn run() -> eframe::Result {
             .with_app_id("vetrune-mail")
             .with_title(tr("Mail"))
             .with_inner_size(crate::display::window([960., 630.]))
-            .with_min_inner_size(crate::display::window([760., 510.]))
+            .with_min_inner_size(crate::display::minimum([760., 510.]))
             .with_transparent(true)
             .with_decorations(false),
         ..Default::default()

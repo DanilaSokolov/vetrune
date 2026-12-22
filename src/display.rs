@@ -10,6 +10,8 @@ use std::{
 };
 
 mod panel;
+#[cfg(target_os = "linux")]
+pub mod xvfb;
 use panel::DisplayPanel;
 
 #[path = "../shared/display.rs"]
@@ -29,10 +31,66 @@ pub fn window([w, h]: [f32; 2]) -> [f32; 2] {
     // account for the zoom on later viewport commands, so callers must pass
     // logical design points here and must not multiply them again.
     let zoom = scale();
-    [
-        (w.max(1.) * zoom).round(),
-        (h.max(1.) * zoom).round(),
-    ]
+    [(w.max(1.) * zoom).round(), (h.max(1.) * zoom).round()]
+}
+
+// One root window per built-in app process. Keep the design minimum in
+// points so a new monitor can replace the startup pixel constraints.
+static MINIMUM: OnceLock<Vec2> = OnceLock::new();
+
+pub fn minimum(points: [f32; 2]) -> [f32; 2] {
+    let _ = MINIMUM.set(points.into());
+    window(points)
+}
+
+pub fn output_path() -> Option<std::path::PathBuf> {
+    MINIMUM.get()?;
+    let socket = std::path::PathBuf::from(env::var_os("VETRUNE_SOCKET")?);
+    Some(socket.with_file_name(format!("vetrune-output-{}", std::process::id())))
+}
+
+// Existing inotify subscriptions wake the app when its dominant output
+// changes, even when the user is not interacting with its contents.
+pub fn sync_output(ctx: &Context, path: &std::path::Path) {
+    let Some((w, h)) = fs::read_to_string(path).ok().and_then(|s| parse(&s)) else {
+        return;
+    };
+    let old = scale();
+    LIVE.store(
+        ((w as u32) << 16) | h as u32,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    let next = scale();
+    if old == next {
+        return;
+    }
+    let Some(&minimum) = MINIMUM.get() else { return };
+    let ratio = next / ctx.zoom_factor();
+    // egui applies the pending zoom on the next pass. Viewport commands in
+    // this pass still use the old scale. Never resize a maximized surface.
+    ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(minimum * ratio));
+    let fixed = ctx.input(|i| {
+        let v = i.viewport();
+        v.maximized == Some(true) || v.fullscreen == Some(true) || v.minimized == Some(true)
+    });
+    if !fixed {
+        let available = vec2(w as f32, h as f32) / next - vec2(0., 136.);
+        let logical = ctx
+            .screen_rect()
+            .size()
+            .max(minimum)
+            .min(available.max(minimum));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(logical * ratio));
+    }
+    ctx.set_zoom_factor(next);
+}
+
+pub fn watch_output(ctx: &Context, watch: &mut crate::watch::Watch) {
+    if let Some(path) = output_path()
+        && watch.update(ctx, std::slice::from_ref(&path))
+    {
+        sync_output(ctx, &path);
+    }
 }
 
 /// Round a logical coordinate to a physical pixel boundary and convert it

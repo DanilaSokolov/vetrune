@@ -1,0 +1,22 @@
+#!/bin/sh
+# Called by a root-owned pacman PostTransaction hook. It only publishes a
+# read-only marker for running Vetrune sessions; it never runs pacman or edits
+# the package database.
+set -eu
+
+case "${1-}" in
+    desktop) marker=arch-pacman-desktop ;;
+    packages) marker=arch-pacman-packages ;;
+    *) exit 64 ;;
+esac
+
+event_dir=/run/vetrune
+/usr/bin/mkdir -p -m 0755 -- "$event_dir" || exit 0
+tmp=$(/usr/bin/mktemp "$event_dir/.pacman-event.XXXXXX") || exit 0
+trap '/usr/bin/rm -f -- "$tmp"' EXIT HUP INT TERM
+umask 022
+/usr/bin/printf '%s %s\n' "$marker" "$(/usr/bin/date +%s%N)" >"$tmp" || exit 0
+/usr/bin/chmod 0644 -- "$tmp" || exit 0
+/usr/bin/mv -f -- "$tmp" "$event_dir/$marker" || exit 0
+trap - EXIT HUP INT TERM
+exit 0

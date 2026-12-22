@@ -1,7 +1,7 @@
 set -eu
 export LANG="${LANG:-C.UTF-8}"
 mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-rm -f "$VETRUNE_SOCKET" "$XDG_RUNTIME_DIR/vetrune-layers"
+rm -f "$VETRUNE_SOCKET" "$XDG_RUNTIME_DIR/vetrune-layers" "$XDG_RUNTIME_DIR/vetrune-host-gpu"
 # The Docker entrypoint owns display :99. A stopped Xvfb can leave a
 # stale socket and PID lock that match a new process on container restart.
 if { [ "$$" = 1 ] || [ "${PPID:-}" = 1 ]; } && [ -e /.dockerenv ] && ! xdpyinfo -display :99 >/dev/null 2>&1; then
@@ -10,12 +10,13 @@ fi
 if [ -n "${VETRUNE_RESOLUTION:-}" ]; then export VETRUNE_RESOLUTION_OVERRIDE=1; fi
 VETRUNE_RESOLUTION=$(desktop --print-resolution)
 export VETRUNE_RESOLUTION
-Xvfb :99 -screen 0 "${VETRUNE_RESOLUTION}x24" -nolisten tcp &
+Xvfb :99 -screen 0 "${VETRUNE_RESOLUTION}x24" -noreset -nolisten tcp &
 xvfb_pid=$!
 until xdpyinfo -display :99 >/dev/null 2>&1; do
     kill -0 "$xvfb_pid" 2>/dev/null || exit 1
     sleep .1
 done
+desktop --sync-xvfb || echo "Warning: Xvfb output mode unchanged" >&2
 x11vnc -localhost -display :99 -forever -shared -nopw -rfbport 5900 &
 vetrune-vnc &
 bridge_pid=$!

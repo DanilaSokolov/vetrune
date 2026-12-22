@@ -18,6 +18,8 @@ use std::{
 use vetrune_ui::frames::{card, dialog as dialog_frame};
 
 const EDITOR_FONT_SIZE: f32 = 15.0;
+const LINE_NUMBER_FONT_SIZE: f32 = 13.0;
+const MIN_LINE_DIGITS: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NewlineStyle {
@@ -206,7 +208,7 @@ pub fn run(path: Option<PathBuf>) -> eframe::Result {
         .with_transparent(true)
         .with_decorations(false)
         .with_inner_size(crate::display::window([980., 720.]))
-        .with_min_inner_size(crate::display::window([780., 470.]));
+        .with_min_inner_size(crate::display::minimum([780., 470.]));
     eframe::run_native(
         "vetrune-editor",
         eframe::NativeOptions {
@@ -244,6 +246,7 @@ struct EditorApp {
     reset_view: bool,
     cursor_line: usize,
     cursor_column: usize,
+    line_digits: usize,
     language: &'static str,
     manual_language: Option<&'static str>,
 }
@@ -274,6 +277,7 @@ impl EditorApp {
             reset_view: true,
             cursor_line: 0,
             cursor_column: 0,
+            line_digits: MIN_LINE_DIGITS,
             language: crate::syntax::detect(None, ""),
             manual_language: None,
         };
@@ -519,7 +523,7 @@ impl EditorApp {
         ui.horizontal(|ui| {
             let (lights, _) = ui.allocate_exact_size(vec2(76., 36.), Sense::hover());
             crate::accessibility::window_controls(ui, lights.left_center() + vec2(12., 0.));
-            let w = (ui.available_width() - 400.).max(110.);
+            let w = (ui.available_width() - 400.).clamp(80., 420.);
             let name = self
                 .path
                 .as_deref()
@@ -571,7 +575,7 @@ impl EditorApp {
             });
         });
         ui.add_space(4.);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for (label, key, dir) in [("Undo", Key::Z, 1.), ("Redo", Key::Y, -1.)] {
                 let icon = if dir > 0. { "back" } else { "forward" };
                 let hit = crate::theme::palette().icon_button(ui, icon, tr(label), false);
@@ -608,7 +612,7 @@ impl EditorApp {
             let input = ui.add(
                 TextEdit::singleline(&mut self.search)
                     .id_salt("find")
-                    .desired_width((ui.available_width() - 400.).clamp(120., 260.))
+                    .desired_width((ui.available_width() - 240.).clamp(100., 260.))
                     .hint_text(tr("Find"))
                     .margin(vec2(10., 6.)),
             );
@@ -707,9 +711,12 @@ impl EditorApp {
         }
         let font = FontId::monospace(EDITOR_FONT_SIZE);
         let r = ui.max_rect();
-        let gutter = Rect::from_min_max(r.min, pos2(r.left() + 65., r.bottom()));
+        let number_font = FontId::monospace(LINE_NUMBER_FONT_SIZE);
+        let digit_width = ui.fonts(|fonts| fonts.glyph_width(&number_font, '0'));
+        let width = (self.line_digits as f32 * digit_width).ceil() + 20.;
+        let gutter = Rect::from_min_max(r.min, pos2(r.left() + width, r.bottom()));
         ui.painter()
-            .rect_filled(gutter, 0, Color32::from_rgb(246, 248, 251));
+            .rect_filled(gutter, 0, Color32::from_rgb(248, 249, 251));
         ui.painter().vline(
             gutter.right(),
             gutter.y_range(),
@@ -717,7 +724,7 @@ impl EditorApp {
         );
         let number_painter = ui.painter().with_clip_rect(gutter);
         ui.scope_builder(
-            UiBuilder::new().max_rect(Rect::from_min_max(r.min + vec2(74., 0.), r.max)),
+            UiBuilder::new().max_rect(Rect::from_min_max(r.min + vec2(width + 5., 0.), r.max)),
             |ui| {
                 let size = ui.available_size();
                 ScrollArea::both()
@@ -759,6 +766,13 @@ impl EditorApp {
                                 .translate(output.galley_pos.to_vec2());
                             ui.scroll_to_rect(caret.expand(3.), Some(Align::Center));
                         }
+                        let digits = (output.galley.rows.len().max(1).ilog10() as usize + 1)
+                            .max(MIN_LINE_DIGITS);
+                        if digits != self.line_digits {
+                            self.line_digits = digits;
+                            ui.ctx()
+                                .request_discard("editor line-number gutter width changed");
+                        }
                         // Use the actual glyph row baselines, including the final empty line.
                         // Keep the gutter fixed when the code scrolls horizontally.
                         let rows = &output.galley.rows;
@@ -771,23 +785,24 @@ impl EditorApp {
                             }
                             let y = top + rect.center().y;
                             let color = if line == self.cursor_line {
+                                let marker = Rect::from_center_size(
+                                    pos2(gutter.center().x, y),
+                                    vec2(gutter.width() - 10., (rect.height() - 2.).max(1.)),
+                                );
                                 number_painter.rect_filled(
-                                    Rect::from_center_size(
-                                        pos2(gutter.center().x, y),
-                                        vec2(gutter.width() - 8., rect.height()),
-                                    ),
-                                    5,
-                                    crate::theme::selection(),
+                                    marker,
+                                    4,
+                                    crate::theme::selection().gamma_multiply(0.45),
                                 );
                                 crate::theme::accent()
                             } else {
-                                Color32::from_gray(135)
+                                Color32::from_rgb(125, 133, 145)
                             };
                             number_painter.text(
-                                pos2(gutter.right() - 12., y),
+                                pos2(gutter.right() - 10., y),
                                 Align2::RIGHT_CENTER,
                                 (line + 1).to_string(),
-                                FontId::monospace(13.),
+                                number_font.clone(),
                                 color,
                             );
                         }
@@ -836,10 +851,10 @@ impl EditorApp {
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .default_size([625., 388.])
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(tr("Path"));
                     let response = ui.add_sized(
-                        [ui.available_width() - 149., 28.],
+                        [(ui.available_width() - 149.).max(96.), 28.],
                         TextEdit::singleline(&mut dialog.path_text),
                     );
                     if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
@@ -863,10 +878,10 @@ impl EditorApp {
                     }
                 });
                 if dialog.mode == FileDialogMode::SaveAs {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(tr("File name"));
                         let field = ui.add_sized(
-                            [ui.available_width() - 80., 28.],
+                            [(ui.available_width() - 80.).max(96.), 28.],
                             TextEdit::singleline(&mut dialog.file_name),
                         );
                         if field.lost_focus()
@@ -1130,6 +1145,7 @@ impl eframe::App for EditorApp {
         CentralPanel::default()
             .frame(crate::theme::palette().window().inner_margin(13))
             .show(ctx, |ui| {
+                vetrune_ui::window::resizable_frame(ui);
                 if self.has_dialog() {
                     ui.disable();
                 }
@@ -1149,7 +1165,7 @@ impl eframe::App for EditorApp {
                     self.document(ui, jump)
                 });
                 ui.add_space(5.);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 12.;
                     let path = self
                         .path
@@ -1162,7 +1178,7 @@ impl eframe::App for EditorApp {
                         RichText::new(&self.error).color(Color32::DARK_RED)
                     };
                     ui.add_sized(
-                        [ui.available_width() - 384., 21.],
+                        [(ui.available_width() - 384.).max(80.), 21.],
                         Label::new(label).truncate(),
                     )
                     .on_hover_text(if self.error.is_empty() {
@@ -1193,7 +1209,7 @@ impl eframe::App for EditorApp {
             let modal = Modal::new(Id::new("go-to-line"))
                 .frame(dialog_frame())
                 .show(ctx, |ui| {
-                    ui.set_width(270.);
+                    ui.set_width((ctx.screen_rect().width() - 48.).clamp(180., 270.));
                     ui.heading(tr("Go to line"));
                     let field = ui.add(
                         TextEdit::singleline(line)

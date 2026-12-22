@@ -13,6 +13,7 @@ use futures_lite::future;
 use zbus::zvariant::OwnedValue;
 
 const DEVICE_INTERFACE: &str = "org.freedesktop.UPower.Device";
+const UPOWER_INTERFACE: &str = "org.freedesktop.UPower";
 
 fn f64_property(properties: &HashMap<String, OwnedValue>, name: &str) -> Option<f64> {
     let value = properties.get(name)?;
@@ -81,8 +82,8 @@ fn read_properties(properties: HashMap<String, OwnedValue>) -> Option<Supply> {
         // DisplayDevice is an aggregate. The sysfs backend may report the
         // exact count when more than one physical battery is present.
         batteries: 1,
-        // AC adapter state comes from sysfs.
         online: None,
+        lid_closed: None,
         status,
         percent,
         watts,
@@ -92,6 +93,18 @@ fn read_properties(properties: HashMap<String, OwnedValue>) -> Option<Supply> {
         cycles,
         remaining_minutes,
     })
+}
+
+fn root_properties(properties: HashMap<String, OwnedValue>) -> Option<bool> {
+    let present = properties
+        .get("LidIsPresent")
+        .and_then(|value| bool::try_from(value).ok());
+    if present == Some(false) {
+        return None;
+    }
+    properties
+        .get("LidIsClosed")
+        .and_then(|value| bool::try_from(value).ok())
 }
 
 // Each sampling worker reuses its bus connection. Drop it after transport
@@ -105,6 +118,22 @@ async fn read_async() -> Option<Supply> {
         Some(c) => c,
         None => zbus::Connection::system().await.ok()?,
     };
+    let root = connection
+        .call_method(
+            Some("org.freedesktop.UPower"),
+            "/org/freedesktop/UPower",
+            Some("org.freedesktop.DBus.Properties"),
+            "GetAll",
+            &(UPOWER_INTERFACE,),
+        )
+        .await
+        .ok()
+        .and_then(|reply| {
+            reply
+                .body()
+                .deserialize::<HashMap<String, OwnedValue>>()
+                .ok()
+        });
     let reply = connection
         .call_method(
             Some("org.freedesktop.UPower"),
@@ -116,7 +145,15 @@ async fn read_async() -> Option<Supply> {
         .await
         .ok()?;
     CONNECTION.with_borrow_mut(|c| *c = Some(connection));
-    read_properties(reply.body().deserialize().ok()?)
+    let mut supply = read_properties(reply.body().deserialize().ok()?)?;
+    if let Some(root) = root {
+        supply.online = root
+            .get("OnBattery")
+            .and_then(|v| bool::try_from(v).ok())
+            .map(|b| !b);
+        supply.lid_closed = root_properties(root);
+    }
+    Some(supply)
 }
 
 pub(super) fn read() -> Option<Supply> {
@@ -135,19 +172,27 @@ pub(super) fn listen(wake: std::sync::Weak<std::sync::mpsc::SyncSender<()>>) {
         };
         let Ok(proxy) = zbus::blocking::Proxy::new(
             &bus,
-            "org.freedesktop.UPower",
+            UPOWER_INTERFACE,
             "/org/freedesktop/UPower",
-            "org.freedesktop.UPower",
+            "org.freedesktop.DBus.Properties",
         ) else {
             return;
         };
-        let mut last = proxy.get_property::<bool>("OnBattery").ok();
-        if last.is_none() {
+        let Ok(changes) = proxy.receive_signal("PropertiesChanged") else {
             return;
-        }
-        for change in proxy.receive_property_changed::<bool>("OnBattery") {
-            let Ok(on_battery) = change.get() else { break };
-            if last.replace(on_battery) != Some(on_battery) {
+        };
+        for message in changes {
+            let body = message.body();
+            let Ok((interface, properties, invalidated)) =
+                body.deserialize::<(&str, HashMap<&str, OwnedValue>, Vec<&str>)>()
+            else {
+                continue;
+            };
+            if interface == UPOWER_INTERFACE
+                && ["OnBattery", "LidIsClosed", "LidIsPresent"]
+                    .iter()
+                    .any(|key| properties.contains_key(key) || invalidated.contains(key))
+            {
                 let Some(tx) = wake.upgrade() else { break };
                 let _ = tx.try_send(());
             }

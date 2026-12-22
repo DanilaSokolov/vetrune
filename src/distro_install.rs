@@ -75,8 +75,8 @@ fn open(system: Option<live::System>) -> eframe::Result {
             .with_app_id("vetrune-setup")
             .with_icon(brand::icon())
             .with_title(tr("Install Vetrune Desktop"))
-            .with_inner_size([952., 632.])
-            .with_min_inner_size([760., 520.]),
+            .with_inner_size(crate::display::window([952., 632.]))
+            .with_min_inner_size(crate::display::minimum([760., 520.])),
         ..Default::default()
     };
     eframe::run_native(
@@ -110,6 +110,7 @@ enum Event {
 }
 #[derive(Default)]
 struct Wizard {
+    output_watch: crate::watch::Watch,
     page: usize,
     package: Option<Arc<Package>>,
     system: Option<live::System>,
@@ -593,6 +594,7 @@ fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
 }
 impl eframe::App for Wizard {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        crate::display::watch_output(ctx, &mut self.output_watch);
         self.poll();
         if self.pending.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(200));

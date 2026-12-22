@@ -294,5 +294,6 @@ impl Smallvil {
         }
         self.pending_frame = true;
         self.force_redraw = true;
+        self.refresh_output_files();
     }
 }

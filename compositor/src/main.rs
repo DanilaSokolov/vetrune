@@ -44,7 +44,7 @@ mod x11_info;
 mod xwayland;
 
 use smithay::reexports::{
-    calloop::{channel, EventLoop},
+    calloop::{EventLoop, channel},
     wayland_server::{Display, DisplayHandle},
 };
 pub use state::Smallvil;
@@ -292,14 +292,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(bridge) => data.state.xwayland = bridge,
         Err(e) => eprintln!("Wayland-only session: {e}"),
     }
+    // Use the same environment as clients, including the real XWayland
+    // authority. The compositor itself may still be connected to Xvfb.
+    if std::env::var_os("VETRUNE_SYSTEMD_SESSION").is_some() {
+        let mut update = data.state.client("timeout");
+        update.args([
+            "5",
+            "dbus-update-activation-environment",
+            "--systemd",
+            "WAYLAND_DISPLAY",
+            "XDG_CURRENT_DESKTOP=Vetrune",
+            "XDG_SESSION_TYPE=wayland",
+            "VETRUNE_SOCKET",
+            "QT_QPA_PLATFORM",
+            "ELECTRON_OZONE_PLATFORM_HINT",
+        ]);
+        for key in ["DISPLAY", "XAUTHORITY"] {
+            if update.get_envs().any(|(k, v)| k == key && v.is_some()) {
+                update.arg(key);
+            } else {
+                update.arg(format!("{key}="));
+            }
+        }
+        if !update.status().is_ok_and(|status| status.success()) {
+            return Err("Failed to configure the user activation environment".into());
+        }
+    }
     let mut command = data.state.client("desktop");
     command.env_remove("VETRUNE_CAN_LOCK");
     if lock::available() {
         command.env("VETRUNE_CAN_LOCK", "1");
     }
     let mut shell = command.env("VETRUNE_DOCK_SURFACE", "1").spawn()?;
+    data.state.shell_pid = shell.id();
     if direct && std::env::var_os("VETRUNE_LOGIN_SESSION").is_some() {
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("missing runtime")?;
+        let runtime = std::env::var_os("VETRUNE_SESSION_DIR")
+            .or_else(|| std::env::var_os("XDG_RUNTIME_DIR"))
+            .ok_or("missing runtime")?;
         std::fs::write(
             std::path::PathBuf::from(runtime).join("session-ready"),
             b"1",
@@ -355,6 +384,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         data.display_handle.flush_clients()?;
     }
+    data.state.clear_output_files();
     Ok(())
 }
 

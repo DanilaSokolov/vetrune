@@ -27,6 +27,16 @@ VM	VM
 cgroup limit	Лимит cgroup
 cgroup used	Использовано cgroup
 Container filesystem	Файловая система контейнера
+Graphics adapters	Видеоадаптеры
+PCI address	Адрес PCI
+PCI ID	Идентификатор PCI
+Link	Соединение
+VRAM	Видеопамять
+Clock	Частота
+Temperature	Температура
+Power state	Состояние питания
+Active	Активен
+Suspended	Приостановлен
 Disk total	Всего на диске
 Disk free	Свободно на диске
 Used	Использовано
@@ -35,6 +45,10 @@ Unavailable	Недоступно
 Vetrune Desktop   •   Wayland	Рабочий стол Vetrune   •   Wayland
 Desktop theme	Тема рабочего стола
 Reload themes	Обновить темы
+Application appearance	Оформление приложений
+Follow theme	Как в теме
+Light	Светлое
+Dark	Тёмное
 Accent color	Цвет акцента
 Use Mac folder icons when available	Иконки папок с Mac, если доступны
 Use theme and local fonts	Шрифты темы и локальные шрифты
@@ -50,6 +64,7 @@ Off	Выключено
 Mute	Выключить звук
 Networks	Сети
 Devices	Устройства
+VPN connections	VPN-подключения
 Scan	Найти
 No devices found. Try scanning.	Список пуст. Нажми «Найти».
 Disconnect	Отключить
@@ -81,6 +96,9 @@ Join network	Подключиться
 Use saved password	Сохранённый пароль
 Saved network	Сохранённая сеть
 Open network	Открытая сеть
+Secured network	Защищённая сеть
+WireGuard	WireGuard
+OpenVPN	OpenVPN
 Signal	Сигнал
 Connected	Подключено
 Discovered	Обнаружено

@@ -152,10 +152,10 @@ fn temp_inputs(root: &Path) -> Vec<PathBuf> {
 }
 
 #[derive(Default)]
-struct Gpu {
-    mhz: Option<f64>,
-    temp_c: Option<f64>,
-    name: Option<String>,
+pub(crate) struct Gpu {
+    pub mhz: Option<f64>,
+    pub temp_c: Option<f64>,
+    pub name: Option<String>,
 }
 
 fn active_gpu(root: &Path) -> Option<Gpu> {
@@ -185,7 +185,7 @@ fn active_gpu(root: &Path) -> Option<Gpu> {
     None
 }
 
-fn read_gpu(card: &Path, device: &Path, driver: &str) -> Gpu {
+pub(crate) fn read_gpu(card: &Path, device: &Path, driver: &str) -> Gpu {
     let mhz = match driver {
         "i915" => [
             card.join("gt/gt0/rps_act_freq_mhz"),

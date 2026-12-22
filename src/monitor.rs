@@ -2,6 +2,7 @@
 mod actions;
 mod cpu;
 mod energy;
+mod gpu;
 mod sample;
 mod signal;
 use crate::{
@@ -21,10 +22,12 @@ enum Tab {
     Overview,
     Processes,
     Energy,
+    Gpu,
 }
 enum Update {
     Activity(std::io::Result<Snapshot>),
     Energy(crate::power::Sample, Vec<crate::power::Point>),
+    Gpu(Vec<crate::graphics::Gpu>),
 }
 struct Monitor {
     inbox: mpsc::Receiver<Update>,
@@ -34,6 +37,7 @@ struct Monitor {
     error: Option<String>,
     tab: Tab,
     energy: energy::Panel,
+    gpu: gpu::View,
     table: Table,
     watch: crate::watch::Watch,
     sampling: mpsc::Sender<Option<Tab>>,
@@ -45,7 +49,7 @@ pub fn run(energy: bool) -> eframe::Result {
             .with_app_id("vetrune-monitor")
             .with_title(tr("System Monitor"))
             .with_inner_size(crate::display::window([890., 584.]))
-            .with_min_inner_size(crate::display::window([756., 496.]))
+            .with_min_inner_size(crate::display::minimum([756., 496.]))
             .with_decorations(false)
             .with_transparent(true),
         ..Default::default()
@@ -60,6 +64,7 @@ pub fn run(energy: bool) -> eframe::Result {
             let (sampling, requests) = mpsc::channel();
             std::thread::spawn(move || {
                 let mut sampler = Sampler::default();
+                let mut gpu_sampler = crate::graphics::Sampler::default();
                 let mut active = None;
                 let mut last_energy = 0;
                 loop {
@@ -68,7 +73,9 @@ pub fn run(energy: bool) -> eframe::Result {
                         active = next;
                         continue;
                     };
-                    let (result, period) = if tab == Tab::Energy {
+                    let (result, period) = if tab == Tab::Gpu {
+                        (Update::Gpu(gpu_sampler.sample()), 1)
+                    } else if tab == Tab::Energy {
                         let sample = crate::power::Sample::read(None);
                         let recent = if sample.unix_seconds.abs_diff(last_energy) > 60 {
                             crate::power::recent()
@@ -92,6 +99,9 @@ pub fn run(energy: bool) -> eframe::Result {
                             if next.is_none() || next == Some(Tab::Energy) {
                                 sampler = Sampler::default();
                             }
+                            if next != Some(Tab::Gpu) {
+                                gpu_sampler = crate::graphics::Sampler::default();
+                            }
                             active = next;
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -105,8 +115,15 @@ pub fn run(energy: bool) -> eframe::Result {
                 cpu: Default::default(),
                 current: None,
                 error: None,
-                tab: if energy { Tab::Energy } else { Tab::Overview },
+                tab: if energy {
+                    Tab::Energy
+                } else if std::env::args_os().nth(2).is_some_and(|v| v == "--gpu") {
+                    Tab::Gpu
+                } else {
+                    Tab::Overview
+                },
                 energy: Default::default(),
+                gpu: Default::default(),
                 table: Table {
                     query: String::new(),
                     column: 4,
@@ -151,6 +168,7 @@ impl eframe::App for Monitor {
         while let Ok(result) = self.inbox.try_recv() {
             match result {
                 Update::Energy(sample, stored) => self.energy.update(sample, stored),
+                Update::Gpu(gpus) => self.gpu.sample(gpus),
                 Update::Activity(Ok(s)) => {
                     self.error = None;
                     let mem = (s.memory_total > 0)
@@ -181,11 +199,12 @@ impl eframe::App for Monitor {
         CentralPanel::default()
             .frame(theme::palette().window().inner_margin(18))
             .show(ctx, |ui| {
+                vetrune_ui::window::resizable_frame(ui);
                 let r = ui.max_rect();
                 let top = r.min + vec2(0., 10.);
                 let tabs = Rect::from_center_size(
-                    pos2(r.center().x.max(r.left() + 388.), top.y),
-                    vec2(311., 34.),
+                    pos2(r.center().x.max(r.left() + 462.), top.y),
+                    vec2(413., 34.),
                 );
                 let drag =
                     Rect::from_min_max(top + vec2(74., -18.), pos2(tabs.left() - 5., top.y + 20.));
@@ -204,6 +223,7 @@ impl eframe::App for Monitor {
                     ("Overview", Tab::Overview),
                     ("Processes", Tab::Processes),
                     ("Energy", Tab::Energy),
+                    ("GPU", Tab::Gpu),
                 ]
                 .into_iter()
                 .enumerate()
@@ -241,17 +261,32 @@ impl eframe::App for Monitor {
                 }
                 let request = (!minimized).then_some(self.tab);
                 if self.last_request != request {
-                    if self.last_request.is_none() || self.last_request == Some(Tab::Energy) {
+                    if self.last_request.is_none()
+                        || matches!(self.last_request, Some(Tab::Energy | Tab::Gpu))
+                    {
                         self.history.clear();
                         self.cpu.clear();
                         self.current = None;
                     }
+                    if self.last_request == Some(Tab::Gpu) || request == Some(Tab::Gpu) {
+                        self.gpu.clear();
+                    }
                     self.last_request = request;
                     let _ = self.sampling.send(request);
                 }
+                let area = Rect::from_min_max(r.min + vec2(0., 49.), r.max - vec2(0., 30.));
                 if self.tab == Tab::Energy {
                     if !minimized {
                         self.energy.show(ui, r);
+                    }
+                    return;
+                }
+                if self.tab == Tab::Gpu {
+                    if !minimized {
+                        ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                            ui.set_clip_rect(area);
+                            self.gpu.show(ui, area);
+                        });
                     }
                     return;
                 }
@@ -285,7 +320,6 @@ impl eframe::App for Monitor {
                 );
                 ui.painter()
                     .circle_filled(label.left_center() - vec2(11., 0.), 4., rgb(0x19ac70));
-                let area = Rect::from_min_max(r.min + vec2(0., 49.), r.max - vec2(0., 30.));
                 if self.tab == Tab::Processes {
                     self.table.show(ui, area, s);
                 } else {

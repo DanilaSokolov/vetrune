@@ -47,6 +47,16 @@ Authentication required	Требуется пароль
 Authentication method	Способ авторизации
 Fingerprint or system authorization	Отпечаток или системная авторизация
 The system authentication dialog offers the methods configured by your administrator.	В системном окне доступны способы подтверждения, настроенные администратором.
+store.auth.remember	Запомнить пароль для установки пакетов?
+store.auth.never	Никогда
+store.auth.minutes	На 15 минут, пока открыт Магазин
+store.auth.always	Всегда · системное хранилище
+store.auth.warning	В хранилище попадёт пароль входа в Linux. Другие приложения с доступом к нему смогут прочитать пароль.
+store.auth.reuse_temp	Магазин использует пароль в пределах первых 15 минут.
+store.auth.reuse_keyring	Магазин запросит сохранённый пароль из системного хранилища.
+store.auth.forget	Забыть пароль
+store.auth.save_failed	Не удалось запомнить пароль. При следующей установке введите его снова.
+store.auth.delete_failed	Не удалось удалить пароль. Разблокируйте хранилище и повторите попытку.
 Password via sudo	Пароль через sudo
 Install with polkit	Установить через polkit
 Install with sudo	Установить через sudo
@@ -82,7 +92,8 @@ updates.driver	Драйвер
 updates.firmware	Прошивка
 updates.package	Пакет
 updates.news	Новости Arch Linux перед обновлением
-updates.confirm	В Терминале откроется полное обновление системы, включая пакеты, скрытые фильтром. Проверьте итоговый список и подтвердите действие в pacman. До завершения обновления не выключайте компьютер.
+updates.confirm	Обновляется вся система. Введите пароль в Терминале и подтвердите список пакетов в pacman. Не выключайте компьютер до завершения.
+updates.password	Обновление Arch Linux · Введите пароль пользователя %p (ввод скрыт) →
 updates.continue	Открыть Терминал
 updates.failed	Не удалось проверить обновления. Проверьте подключение к сети и зеркала, затем повторите попытку.
 updates.busy	Уже идёт проверка или установка пакетов. Повторите после завершения.
@@ -93,3 +104,29 @@ updates.alert.kernel	Доступно обновление ядра
 updates.alert.driver	Доступно обновление драйвера
 updates.alert.firmware	Доступно обновление прошивки
 updates.incomplete	Обновление не завершено. Проверьте вывод pacman перед повторной попыткой.
+updates.alert.relogin	Vetrune Desktop обновлён
+updates.alert.relogin.detail	Выйдите из сеанса и войдите снова, чтобы применить обновление рабочего стола.
+updates.alert.security	Найдены уязвимости
+updates.security	Безопасность (arch-audit)
+updates.security.checking	Проверка уязвимостей…
+updates.security.none	Известных уязвимостей в установленных пакетах нет
+updates.paccache	Очистить кэш пакетов
+updates.paccache.confirm	Удалить устаревшие пакеты из кэша pacman? Потребуется авторизация.
+updates.paccache.keep	Для каждого пакета останутся три версии; текущие пакеты не удаляются.
+updates.paccache.done	Кэш pacman очищен; последние три версии сохранены.
+updates.paccache_missing	paccache или pkexec недоступны.
+updates.paccache_timeout	paccache выполнялся слишком долго и был остановлен.
+updates.paccache_failed	Не удалось очистить кэш pacman.
+updates.reflector	Проверить скорость зеркал
+updates.unavailable	Проверка обновлений отключена в этом сеансе Arch Linux. Откройте Магазин заново после настройки сеанса.
+updates.cache_error	Не удалось записать кэш обновлений. Проверьте свободное место и права на каталог кэша.
+updates.timeout	Проверка обновлений не завершилась за 3 минуты. Проверьте сеть и зеркала.
+updates.invalid_response	Не удалось прочитать список пакетов от checkupdates.
+updates.mirrors_ranked	Зеркала по рейтингу Reflector
+updates.mirrors_configured	Скорость настроенных зеркал по загрузке core.db
+updates.reflector.done	Проверка завершена. Список зеркал не изменён.
+updates.reflector_failed	Не удалось измерить скорость. Проверьте сеть и HTTPS-зеркала репозитория core.
+updates.maintenance_failed	Операция обслуживания не завершилась.
+security.missing	arch-audit не установлен.
+security.timeout	arch-audit выполнялся слишком долго и был остановлен.
+security.failed	Не удалось проверить уязвимости Arch.

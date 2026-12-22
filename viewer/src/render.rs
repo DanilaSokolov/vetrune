@@ -579,12 +579,6 @@ impl Renderer {
                 );
                 let sx = w / m.to[2] * ui_scale;
                 let sy = h / m.to[3] * ui_scale;
-                let sidebar = match m.kind {
-                    2 | 6 => 204.,
-                    3 => 217.,
-                    7 => 206.,
-                    _ => 0.,
-                };
                 if m.kind == 4 {
                     let glass = if eco_glass {
                         Op::EcoGlass
@@ -605,20 +599,6 @@ impl Renderer {
                         [x, y, w, height],
                         full,
                         [radius * sx, alpha, w, height],
-                    );
-                } else if sidebar > 0. && h > 14. * sy {
-                    let sw = sidebar * sx;
-                    let sh = h - 14. * sy;
-                    let glass = if eco_glass {
-                        Op::EcoGlass
-                    } else {
-                        Op::Glass([x + 7. * sx, y + 7. * sy, sw, sh])
-                    };
-                    add(
-                        glass,
-                        [x + 7. * sx, y + 7. * sy, sw, sh],
-                        full,
-                        [19. * sx, alpha, sw, sh],
                     );
                 }
             }

@@ -66,6 +66,7 @@ if [ "$MODE" != window ] && [ -z "${VETRUNE_LIVE_STARTED:-}" ]; then
 fi
 if [ "$MODE" = tty ]; then
     export VETRUNE_FULLSCREEN=1
+    export VETRUNE_CAGE_SESSION=1
     exec cage -s -- "$SCRIPT_DIR/linux-native.sh"
 fi
 if [ "$MODE" = drm ] && [ ! -d /dev/dri ]; then
@@ -76,6 +77,12 @@ if [ "$MODE" = drm ] && [ -n "${VETRUNE_DRM_DEVICE:-}" ] && [ ! -e "$VETRUNE_DRM
     echo "linux-native.sh: DRM device does not exist: $VETRUNE_DRM_DEVICE" >&2
     exit 1
 fi
+
+if [ "$MODE" = window ] && [ "${VETRUNE_CAGE_SESSION:-}" != 1 ]; then
+    unset VETRUNE_LOGIN_SESSION
+fi
+unset VETRUNE_CAGE_SESSION
+. "$SCRIPT_DIR/share/vetrune/session-bus.sh"
 
 run_drm() {
     need_command mktemp
@@ -105,6 +112,7 @@ run_drm() {
             kill -KILL "-$DRM_COMPOSITOR_PID" 2>/dev/null || true
         fi
         [ -n "$DRM_COMPOSITOR_PID" ] && wait "$DRM_COMPOSITOR_PID" 2>/dev/null || true
+        stop_vetrune_session "$DRM_RUNTIME"
         rm -rf "$DRM_TMP"
     }
     trap drm_cleanup EXIT
@@ -119,7 +127,12 @@ run_drm() {
         fi
     fi
     export XDG_CURRENT_DESKTOP=Vetrune XDG_SESSION_TYPE=wayland
-    export XDG_RUNTIME_DIR="$DRM_RUNTIME"
+    export VETRUNE_SESSION_DIR="$DRM_RUNTIME"
+    set -- "$COMPOSITOR_BIN" --drm
+    if [ -z "${VETRUNE_SYSTEMD_SESSION:-}" ]; then
+        export XDG_RUNTIME_DIR="$DRM_RUNTIME"
+        set -- dbus-run-session -- "$@"
+    fi
     export VETRUNE_SOCKET="$DRM_RUNTIME/control"
     export XDG_DATA_DIRS="$SCRIPT_DIR/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
     export VETRUNE_HARDWARE=1 VETRUNE_NATIVE_DISPLAYS=1
@@ -128,8 +141,7 @@ run_drm() {
         unset VETRUNE_RESOLUTION VETRUNE_RESOLUTION_OVERRIDE
     fi
     PATH="$DRM_BIN:$PATH" \
-        setsid sh "$SCRIPT_DIR/share/vetrune/gtk/session.sh" dbus-run-session -- \
-        "$COMPOSITOR_BIN" --drm >"$DRM_TMP/compositor.log" 2>&1 &
+        setsid sh "$SCRIPT_DIR/share/vetrune/gtk/session.sh" "$@" >"$DRM_TMP/compositor.log" 2>&1 &
     DRM_COMPOSITOR_PID=$!
     drm_status=0
     wait "$DRM_COMPOSITOR_PID" || drm_status=$?
@@ -227,6 +239,7 @@ cleanup() {
     [ -n "$VIEWER_PID" ] && wait "$VIEWER_PID" 2>/dev/null || true
     [ -n "$COMPOSITOR_PID" ] && wait "$COMPOSITOR_PID" 2>/dev/null || true
     [ -n "$XVFB_PID" ] && wait "$XVFB_PID" 2>/dev/null || true
+    stop_vetrune_session "$RUNTIME"
     rm -rf "$TMP_ROOT"
 }
 trap cleanup EXIT
@@ -280,12 +293,21 @@ if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
 fi
 export XDG_CURRENT_DESKTOP=Vetrune
 export XDG_DATA_DIRS="$SCRIPT_DIR/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+set -- "$COMPOSITOR_BIN"
+session_runtime=$RUNTIME
+if [ -n "${VETRUNE_SYSTEMD_SESSION:-}" ]; then
+    session_runtime=$XDG_RUNTIME_DIR
+else
+    set -- dbus-run-session -- "$@"
+fi
 PATH="$PRIVATE_BIN:$PATH" \
 DISPLAY="$XVFB_DISPLAY" \
 XAUTHORITY="$AUTH" \
-XDG_RUNTIME_DIR="$RUNTIME" \
+XDG_RUNTIME_DIR="$session_runtime" \
+VETRUNE_SESSION_DIR="$RUNTIME" \
+XDG_SESSION_TYPE=wayland \
 VETRUNE_SOCKET="$RUNTIME/control" \
-env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u GDK_BACKEND setsid sh "$SCRIPT_DIR/share/vetrune/gtk/session.sh" dbus-run-session -- "$COMPOSITOR_BIN" >"$TMP_ROOT/compositor.log" 2>&1 &
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u GDK_BACKEND setsid sh "$SCRIPT_DIR/share/vetrune/gtk/session.sh" "$@" >"$TMP_ROOT/compositor.log" 2>&1 &
 COMPOSITOR_PID=$!
 
 for _ in $(seq 1 1200); do
