@@ -14,7 +14,16 @@ Vetrune is an experimental Linux desktop environment written in Rust. It pairs a
 | Fedora 44 | [![Fedora 44 build](https://github.com/DanilaSokolov/vetrune/actions/workflows/fedora.yml/badge.svg)](https://github.com/DanilaSokolov/vetrune/actions/workflows/fedora.yml) | `.rpm` and `.run` | [Guide](linux/packages/README.md) |
 | Arch Linux | [![Arch Linux build](https://github.com/DanilaSokolov/vetrune/actions/workflows/arch.yml/badge.svg)](https://github.com/DanilaSokolov/vetrune/actions/workflows/arch.yml) | `.pkg.tar.zst` | [Guide](arch/README.md) |
 
-Each badge tracks a separate workflow. Open a completed run and download its **Artifacts** archive to get the package and `SHA256SUMS`. These are development builds. The workflows check package contents and checksums. They do not boot an installed desktop or publish releases.
+[Stable releases](https://github.com/DanilaSokolov/vetrune/releases/latest) · [Latest nightly build](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Release workflow](https://github.com/DanilaSokolov/vetrune/actions/workflows/release.yml)
+
+Each release includes three native packages, the Debian and Fedora graphical installers, and a single `SHA256SUMS` file. Download the file for your distribution and `SHA256SUMS` into an empty directory, then run `sha256sum --check --ignore-missing SHA256SUMS` there. Each downloaded file should report `OK`. The per-distribution workflows also retain build artifacts for 14 days.
+
+### Release channels
+
+- **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
+- **Stable** builds all three packages from a version tag such as `v0.1.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.1.0 -m "Vetrune 0.1.0"` followed by `git push origin v0.1.0`. Use a new version for the next stable release.
+
+The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 
 ## Get the source
 

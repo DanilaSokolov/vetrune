@@ -1,0 +1,179 @@
+name: Linux release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_run:
+    workflows: ["Debian 13", "Fedora 44", "Arch Linux"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-release-${{ github.event.workflow_run.head_sha || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Tags build all three packages in this run. For main, reuse the existing
+  # per-distribution runs so their badges stay independent and builds run once.
+  debian:
+    if: github.event_name == 'push' && !github.event.deleted
+    uses: ./.github/workflows/debian.yml
+  fedora:
+    if: github.event_name == 'push' && !github.event.deleted
+    uses: ./.github/workflows/fedora.yml
+  arch:
+    if: github.event_name == 'push' && !github.event.deleted
+    uses: ./.github/workflows/arch.yml
+
+  prepare:
+    needs: [debian, fedora, arch]
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'push' && needs.debian.result == 'success' &&
+         needs.fedora.result == 'success' && needs.arch.result == 'success') ||
+        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.head_branch == 'main' &&
+         github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      ready: ${{ steps.collect.outputs.ready }}
+      version: ${{ steps.collect.outputs.version }}
+      sha: ${{ steps.collect.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+          sparse-checkout: arch/PKGBUILD
+          sparse-checkout-cone-mode: false
+      - name: Verify package versions and checksums for one commit
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          version=$(sed -n 's/^pkgver=//p' arch/PKGBUILD)
+          revision=$(sed -n 's/^pkgrel=//p' arch/PKGBUILD)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $revision =~ ^[0-9]+$ ]]
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::Expected tag v$version to match arch/PKGBUILD"
+            exit 1
+          fi
+
+          declare -A runs
+          for distro in debian fedora arch; do
+            if [[ $GITHUB_EVENT_NAME == push ]]; then
+              runs[$distro]=$GITHUB_RUN_ID
+            else
+              # Each completion wakes this workflow. Only the last success
+              # needs to download artifacts. Never fall back to a different SHA.
+              runs[$distro]=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$distro.yml/runs" \
+                -f event=push -f branch=main -f head_sha="$sha" \
+                --jq '.workflow_runs | max_by(.run_number) | select(.conclusion == "success") | .id')
+              if [[ -z ${runs[$distro]} ]]; then
+                echo "No successful $distro build yet for $sha"
+                exit 0
+              fi
+            fi
+          done
+
+          mkdir release
+          build="$version-$revision"
+          for distro in debian fedora arch; do
+            gh run download "${runs[$distro]}" -n "vetrune-$distro-x86_64" -D "$distro-build"
+            case "$distro" in
+              debian) files=("vetrune-desktop_${build}_amd64.deb" "Vetrune-Debian-$build-x86_64.run") ;;
+              fedora) files=("vetrune-desktop-$build.x86_64.rpm" "Vetrune-Fedora-$build-x86_64.run") ;;
+              arch)   files=("vetrune-desktop-$build-x86_64.pkg.tar.zst") ;;
+            esac
+            (
+              cd "$distro-build"
+              for file in "${files[@]}"; do
+                [[ -s $file && -f $file && ! -L $file ]]
+                sha256sum "./$file" | grep -Fx -f - SHA256SUMS
+                cp "$file" ../release/
+              done
+            )
+          done
+          (cd release && sha256sum ./* > SHA256SUMS && sha256sum -c SHA256SUMS)
+          printf 'sha=%s\nversion=%s\nready=true\n' "$sha" "$build" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.collect.outputs.ready == 'true'
+        with:
+          name: release-assets
+          path: release/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: prepare
+    if: "!cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - name: Publish verified Linux packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -n release-assets -D release
+          cd release
+          sha256sum -c SHA256SUMS
+          notes="Linux x86_64 packages $VERSION from $SHA. Choose .deb for Debian 13, .rpm for Fedora 44 or .pkg.tar.zst for Arch Linux. Graphical installers (.run) are available for Debian and Fedora. Verify downloads with SHA256SUMS."
+
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            [[ $(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha) == "$SHA" ]]
+            gh release create "$GITHUB_REF_NAME" ./* --verify-tag --target "$SHA" \
+              --title "Vetrune $GITHUB_REF_NAME" --generate-notes --notes "$notes"
+            exit 0
+          fi
+
+          if [[ $(gh api "repos/$GH_REPO/commits/main" --jq .sha) != "$SHA" ]]; then
+            echo "Skipping superseded main commit $SHA"
+            exit 0
+          fi
+          title="Vetrune Nightly · ${SHA:0:8}"
+          if ! gh release view nightly --json isPrerelease,isImmutable,assets > ../nightly.json; then
+            gh release create nightly ./* --target "$SHA" --prerelease --latest=false \
+              --title "$title" --notes "$notes"
+            exit 0
+          fi
+          jq -e '.isPrerelease and (.isImmutable | not)' ../nightly.json
+          if [[ $(gh api "repos/$GH_REPO/git/ref/tags/nightly" --jq .object.sha) == "$SHA" ]]; then
+            echo "Nightly already published for $SHA"
+            exit 0
+          fi
+
+          gh release upload nightly ./*.deb ./*.rpm ./*.pkg.tar.zst ./*.run --clobber
+          gh release upload nightly SHA256SUMS --clobber
+          gh release edit nightly --prerelease --latest=false --title "$title" --notes "$notes"
+          # Clean up older package versions, preserving unrelated attachments.
+          while read -r asset; do
+            case "$asset" in
+              vetrune-desktop*.deb|vetrune-desktop*.rpm|vetrune-desktop*.pkg.tar.zst|Vetrune-*.run)
+                if [[ ! -e $asset ]]; then gh release delete-asset nightly "$asset" --yes; fi ;;
+            esac
+          done < <(jq -r '.assets[].name' ../nightly.json)
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$SHA" -F force=true --silent

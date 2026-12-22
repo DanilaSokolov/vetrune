@@ -11,6 +11,14 @@
 
 На Mac выполните `./mac.sh` и [откройте рабочий стол](http://127.0.0.1:6082/vnc.html?autoconnect=1&resize=scale). Профиль использует постоянный Docker-том для /home/demo и tmpfs для двух системных шрифтов, значка «Приложения» и значков папок и Dock. Остановка через `docker compose -p vetrune-mac -f compose.mac.yaml down`. В профиле `compose.wayland.yaml` на порту 6081 каталог `local-fonts/` подключается только для чтения. Чтобы использовать резервные шрифты, отключите локальные шрифты в настройках оформления.
 
+## Готовые сборки для Linux
+
+[Стабильный релиз](https://github.com/DanilaSokolov/vetrune/releases/latest) · [Сборка nightly](https://github.com/DanilaSokolov/vetrune/releases/tag/nightly) · [Публикация в GitHub Actions](https://github.com/DanilaSokolov/vetrune/actions/workflows/release.yml)
+
+Скачайте пакет для Debian 13 (`.deb`), Fedora 44 (`.rpm`) или Arch Linux (`.pkg.tar.zst`). Для Debian и Fedora также доступны графические установщики `.run`. Все сборки предназначены для x86_64. Сохраните выбранный файл и `SHA256SUMS` в пустую папку и выполните в ней `sha256sum --check --ignore-missing SHA256SUMS`. Проверьте, что для скачанного файла выведено `OK`.
+
+После успешной сборки одного коммита `main` на всех трёх дистрибутивах GitHub Actions обновляет предварительный релиз `nightly`. Отправка тега вида `v0.1.0` запускает отдельную сборку стабильного релиза. Версия тега должна совпадать с `pkgver` в [arch/PKGBUILD](arch/PKGBUILD). В имена файлов также входит номер сборки `pkgrel`.
+
 ## Установка Arch Linux в скриншотах
 
 На снимках показан [мастер установки из Live ISO](arch/live/README.md) в режиме **Preview**. Используются демонстрационные данные сети и оборудования, виртуальный диск 64 ГиБ, автоматическая разметка и ext4. Прогресс и результат имитируются. Записи на диск нет.

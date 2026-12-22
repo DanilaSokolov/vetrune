@@ -2,6 +2,8 @@ name: Arch Linux
 
 on:
   push:
+    branches: ["**"]
+  workflow_call:
   pull_request:
   workflow_dispatch:
 
@@ -9,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: arch-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   package:
@@ -31,5 +33,6 @@ jobs:
           name: vetrune-arch-x86_64
           path: ${{ runner.temp }}/packages/
           if-no-files-found: error
+          overwrite: true
           compression-level: 0
           retention-days: 14
