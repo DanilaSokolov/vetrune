@@ -52,6 +52,7 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub connected: bool,
+    pub trusted: bool,
     pub detail: String,
 }
 
@@ -64,6 +65,7 @@ pub enum Action {
     /// Optional password flow. The secret is written to nmcli's stdin and is
     /// never placed in argv, logs, or an error string.
     Join(String, Zeroizing<String>),
+    JoinHidden(String, Zeroizing<String>),
 }
 
 /// Query or change one radio. Call this function from a worker thread because
@@ -270,25 +272,36 @@ fn run_wifi(action: Action) -> Result<Radio, String> {
             .map_err(|error| command_error(error, false))?;
             wifi_snapshot().map_err(|error| command_error(error, false))
         }
-        Action::Join(id, password) => {
-            if password.is_empty() || password.len() > 256 || password.chars().any(char::is_control)
-            {
-                return Err(WIFI_PASSWORD_UNAVAILABLE.to_owned());
-            }
-            let target = target_from_id(&id)?;
-            let mut input = Zeroizing::new(Vec::with_capacity(password.len() + 1));
-            input.extend_from_slice(password.as_bytes());
-            input.push(b'\n');
-            execute(
-                "nmcli",
-                &args(&["--ask", "device", "wifi", "connect", &target]),
-                Some(input.as_slice()),
-                COMMAND_TIMEOUT,
-            )
-            .map_err(|error| command_error(error, false))?;
-            wifi_snapshot().map_err(|error| command_error(error, false))
-        }
+        Action::Join(id, password) => join_wifi(&target_from_id(&id)?, password, false),
+        Action::JoinHidden(ssid, password) => join_wifi(&ssid, password, true),
     }
+}
+
+fn join_wifi(target: &str, mut password: Zeroizing<String>, hidden: bool) -> Result<Radio, String> {
+    if hidden && (target.is_empty() || target.len() > 32 || target.chars().any(char::is_control)) {
+        return Err(INVALID_TARGET.into());
+    }
+    if (!hidden && password.is_empty())
+        || password.len() > 256
+        || password.chars().any(char::is_control)
+    {
+        return Err(WIFI_PASSWORD_UNAVAILABLE.into());
+    }
+    let mut command = vec!["--wait", "32"];
+    let input = if password.is_empty() {
+        None
+    } else {
+        command.push("--ask");
+        password.push('\n');
+        Some(password.as_bytes())
+    };
+    command.extend(["device", "wifi", "connect", target]);
+    if hidden {
+        command.extend(["hidden", "yes"]);
+    }
+    execute("nmcli", &args(&command), input, Duration::from_secs(36))
+        .map_err(|error| command_error(error, false))?;
+    wifi_snapshot().map_err(|error| command_error(error, false))
 }
 
 fn wifi_snapshot() -> Result<Radio, CommandError> {
@@ -376,6 +389,7 @@ fn saved_wifi_profiles() -> Result<Vec<Entry>, CommandError> {
         merge_entry(
             &mut entries,
             Entry {
+                trusted: false,
                 id: format!("profile:{}", fields[2]),
                 name: fields[0].clone(),
                 connected: false,
@@ -413,6 +427,7 @@ fn parse_wifi_networks(text: &str, entries: &mut Vec<Entry>) {
         merge_entry(
             entries,
             Entry {
+                trusted: false,
                 id,
                 name: name.to_owned(),
                 connected: in_use,
@@ -509,7 +524,7 @@ fn run_bluetooth(action: Action) -> Result<Radio, String> {
             bluetooth_snapshot().map_err(|error| command_error(error, true))
         }
         Action::Scan => bluetooth_scan(),
-        Action::Join(_, _) => Err(INVALID_TARGET.to_owned()),
+        Action::Join(_, _) | Action::JoinHidden(_, _) => Err(INVALID_TARGET.to_owned()),
     }
 }
 
@@ -603,6 +618,7 @@ fn parse_bluetooth_devices(text: &str, entries: &mut Vec<Entry>, paired: bool) {
         merge_entry(
             entries,
             Entry {
+                trusted: false,
                 id: mac.to_owned(),
                 name: if name.is_empty() {
                     mac.to_owned()
@@ -972,6 +988,7 @@ fn saved_profile_entries(
         merge_entry(
             &mut entries,
             Entry {
+                trusted: false,
                 id,
                 name: profile.name.clone(),
                 connected: active.contains_key(profile.path.as_str()),
@@ -1056,6 +1073,7 @@ fn dbus_wifi_snapshot(
                 merge_wifi_access_point(
                     &mut entries,
                     Entry {
+                        trusted: false,
                         id,
                         name,
                         connected: device_activated && active_ap.as_ref() == Some(&ap_path),
@@ -1233,7 +1251,7 @@ fn run_wifi_dbus(action: &Action) -> Option<Result<Radio, String>> {
     // Passwords remain in the pre-existing stdin-only flow. D-Bus never sees
     // or stores this secret, while all saved-profile/VPN operations below use
     // the real NetworkManager API.
-    if matches!(action, Action::Join(_, _)) {
+    if matches!(action, Action::Join(_, _) | Action::JoinHidden(_, _)) {
         return None;
     }
     let bus = match system_bus() {
@@ -1282,7 +1300,7 @@ fn run_wifi_dbus(action: &Action) -> Option<Result<Radio, String>> {
             }
             dbus_wifi_snapshot(&bus, &manager, enabled)
         }
-        Action::Join(_, _) => unreachable!(),
+        Action::Join(_, _) | Action::JoinHidden(_, _) => unreachable!(),
     };
     Some(result)
 }
@@ -1361,6 +1379,9 @@ fn bluez_snapshot(
         merge_entry(
             &mut entries,
             Entry {
+                trusted: device
+                    .get("Trusted")
+                    .is_some_and(|v| bool::try_from(v).unwrap_or(false)),
                 id: address.to_owned(),
                 name: name.to_owned(),
                 connected,
@@ -1386,24 +1407,32 @@ fn bluez_device(
     if !is_mac(id) {
         return Err(INVALID_TARGET.to_owned());
     }
-    objects
-        .iter()
-        .find_map(|(path, interfaces)| {
-            let device = interfaces.get(BLUEZ_DEVICE_INTERFACE)?;
-            let address = device
-                .get("Address")
-                .and_then(|value| <&str>::try_from(value).ok())?;
-            if address.eq_ignore_ascii_case(id) {
-                let paired = device
-                    .get("Paired")
-                    .and_then(|value| bool::try_from(value).ok())
-                    .unwrap_or(false);
-                Some((path.clone(), paired))
-            } else {
-                None
-            }
-        })
-        .ok_or_else(|| INVALID_TARGET.to_owned())
+    let mut matches = objects.iter().filter_map(|(path, interfaces)| {
+        let device = interfaces.get(BLUEZ_DEVICE_INTERFACE)?;
+        let address = device
+            .get("Address")
+            .and_then(|value| <&str>::try_from(value).ok())?;
+        if address.eq_ignore_ascii_case(id) {
+            let paired = device
+                .get("Paired")
+                .and_then(|value| bool::try_from(value).ok())
+                .unwrap_or(false);
+            Some((path.clone(), paired))
+        } else {
+            None
+        }
+    });
+    let first = matches.next().ok_or_else(|| INVALID_TARGET.to_owned())?;
+    if matches.next().is_some() {
+        return Err("bluetooth.ambiguous".into());
+    }
+    Ok(first)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn bluez_path(bus: &Connection, address: &str) -> Result<OwnedObjectPath, String> {
+    let objects = bluez_objects(bus).map_err(|_| dbus_failed(true))?;
+    bluez_device(&objects, address).map(|(path, _)| path)
 }
 
 #[cfg(target_os = "linux")]
@@ -1463,7 +1492,10 @@ fn run_bluetooth_dbus(action: &Action) -> Option<Result<Radio, String>> {
             (|| -> Result<Radio, String> {
                 let adapters: Vec<OwnedObjectPath> = objects
                     .iter()
-                    .filter(|(_, interfaces)| interfaces.contains_key(BLUEZ_ADAPTER_INTERFACE))
+                    .filter(|(_, interfaces)| {
+                        interfaces.contains_key(BLUEZ_ADAPTER_INTERFACE)
+                            && bluez_bool(interfaces, "Powered")
+                    })
                     .map(|(path, _)| path.clone())
                     .collect();
                 if adapters.is_empty() {
@@ -1478,7 +1510,7 @@ fn run_bluetooth_dbus(action: &Action) -> Option<Result<Radio, String>> {
                 }
                 // Discovery is asynchronous. Give BlueZ a short bounded
                 // window to add Device1 objects, then release our sessions.
-                std::thread::sleep(Duration::from_millis(800));
+                std::thread::sleep(Duration::from_secs(5));
                 for path in &adapters {
                     if let Ok(adapter) =
                         Proxy::new(&bus, BLUEZ_SERVICE, path, BLUEZ_ADAPTER_INTERFACE)
@@ -1490,7 +1522,7 @@ fn run_bluetooth_dbus(action: &Action) -> Option<Result<Radio, String>> {
                 bluez_snapshot(&objects)
             })()
         }
-        Action::Join(_, _) => Err(INVALID_TARGET.to_owned()),
+        Action::Join(_, _) | Action::JoinHidden(_, _) => Err(INVALID_TARGET.to_owned()),
     };
     Some(result)
 }

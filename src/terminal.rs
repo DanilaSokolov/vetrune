@@ -136,6 +136,15 @@ impl PtySession {
                 .path()
                 .ok_or_else(|| tr("terminal.unavailable").to_owned())?,
         );
+        if let Some(proxy) = crate::session_proxy::Proxy::load() {
+            for (key, value) in proxy.vars() {
+                if value.is_empty() {
+                    command.env_remove(key);
+                } else {
+                    command.env(key, value);
+                }
+            }
+        }
         command.env("HISTCONTROL", "ignoreboth");
         command.args(["-i"]);
         command.env("LANG", "C.UTF-8");

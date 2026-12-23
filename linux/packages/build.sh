@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Build distribution packages from already-linked target binaries.
 # Usage from the repository root:
-#   linux/packages/build.sh /tmp/bin /tmp/dist 0.8.1 1 [deb|rpm|both]
+#   linux/packages/build.sh /tmp/bin /tmp/dist 0.9.0 1 [deb|rpm|both]
 # This script only creates packages and standalone installers. It never invokes a package manager,
 # enables a display manager, edits host PAM policy, or strips executables.
 
@@ -126,7 +126,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: Vetrune Desktop contributors
 Depends: coreutils, sudo, apt, curl, ca-certificates, dbus-daemon, dbus-bin, at-spi2-core, udisks2, xdg-desktop-portal, cage, libdrm2, libinput10, libseat1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6, xkb-data, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xauth, xdotool, xserver-xorg-core, xvfb, fonts-dejavu-core, util-linux, libglib2.0-0t64, libpam0g, libpam-modules, libpam-modules-bin, polkitd, pkexec, libpolkit-agent-1-0
-Recommends: xdg-desktop-portal-wlr, pipewire, wireplumber, grim, slurp
+Recommends: xdg-desktop-portal-wlr, pipewire, pipewire-pulse, pulseaudio-utils, wireplumber, bluez, libspa-0.2-bluetooth, network-manager, network-manager-openvpn, grim, slurp
 Suggests: fwupd, mesa-utils, wayland-utils, x11-utils, fonts-noto-cjk, fonts-symbola, xwayland, orca, fprintd, libpam-fprintd, upower, power-profiles-daemon
 Description: Vetrune native Linux desktop session
  A Rust-based Wayland desktop session with a DRM/KMS compositor,
@@ -174,6 +174,13 @@ Requires:       /usr/bin/sudo
 Requires:       /usr/bin/dnf5
 Suggests:       fwupd
 Recommends:     xdg-desktop-portal-wlr
+Recommends:     pipewire
+Recommends:     pipewire-pulseaudio
+Recommends:     pulseaudio-utils
+Recommends:     wireplumber
+Recommends:     bluez
+Recommends:     NetworkManager
+Recommends:     NetworkManager-openvpn
 Recommends:     grim
 Recommends:     slurp
 Suggests:       wayland-utils
@@ -215,8 +222,6 @@ Requires:       pam
 Requires:       libpam.so.0()(64bit)
 Suggests:       fprintd
 Suggests:       fprintd-pam
-Suggests:       pipewire
-Suggests:       wireplumber
 Suggests:       upower
 Suggests:       tuned-ppd
 

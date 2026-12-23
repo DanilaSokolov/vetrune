@@ -17,7 +17,7 @@ impl Kind {
             Self::Wifi => "Wi-Fi",
             Self::Bluetooth => "Bluetooth",
             Self::Brightness => "Brightness",
-            Self::Volume => "Volume",
+            Self::Volume => "device.sound",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -28,11 +28,8 @@ impl Kind {
             Self::Volume => "volume",
         }
     }
-    fn is_radio(self) -> bool {
-        matches!(self, Self::Wifi | Self::Bluetooth)
-    }
     fn read(self) -> Request {
-        if self.is_radio() {
+        if self == Self::Wifi {
             Request::Radio(radios::Action::Refresh)
         } else {
             Request::Level(levels::Action::Read)
@@ -53,22 +50,55 @@ struct Panel {
     worker: Option<Receiver<Result<State, String>>>,
     visible: bool,
     error: String,
-    join: Option<(String, String, zeroize::Zeroizing<String>)>,
+    join: Option<JoinForm>,
+}
+
+#[derive(Default)]
+struct JoinForm {
+    network_id: Option<String>,
+    name: String,
+    secret: zeroize::Zeroizing<String>,
 }
 #[derive(Default)]
-pub struct Controls([Panel; 4]);
+pub struct Controls {
+    wifi: Panel,
+    brightness: Panel,
+    #[cfg(target_os = "linux")]
+    bluetooth: crate::bluetooth::Bluetooth,
+    mixer: crate::mixer::Mixer,
+}
 
 impl Controls {
     pub fn hide(&mut self, k: Kind) {
-        self.0[k as usize].visible = false;
-        self.0[k as usize].join = None;
+        let panel = match k {
+            Kind::Volume => return self.mixer.hide(),
+            Kind::Bluetooth => {
+                #[cfg(target_os = "linux")]
+                self.bluetooth.hide();
+                return;
+            }
+            Kind::Wifi => &mut self.wifi,
+            Kind::Brightness => &mut self.brightness,
+        };
+        panel.visible = false;
+        panel.join = None;
     }
     pub fn show(&mut self, ui: &mut Ui, k: Kind, compact: bool) {
-        ui.push_id(k, |ui| self.0[k as usize].render(ui, k, compact));
+        ui.push_id(k, |ui| match k {
+            Kind::Volume => self.mixer.show(ui, compact),
+            Kind::Bluetooth => {
+                #[cfg(target_os = "linux")]
+                self.bluetooth.show(ui, compact);
+                #[cfg(not(target_os = "linux"))]
+                ui.label(tr("device.linux"));
+            }
+            Kind::Wifi => self.wifi.render(ui, k, compact),
+            Kind::Brightness => self.brightness.render(ui, k, compact),
+        });
     }
 }
 impl Panel {
-    fn start(&mut self, ctx: &Context, k: Kind, req: Request) {
+    fn start(&mut self, ctx: &Context, req: Request) {
         if self.worker.is_some() {
             return;
         }
@@ -79,8 +109,8 @@ impl Panel {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let result = match req {
-                Request::Level(a) => levels::run(k == Kind::Volume, a).map(State::Level),
-                Request::Radio(a) => radios::run(k == Kind::Bluetooth, a).map(State::Radio),
+                Request::Level(a) => levels::run(false, a).map(State::Level),
+                Request::Radio(a) => radios::run(false, a).map(State::Radio),
             };
             let _ = tx.send(result);
             ctx.request_repaint();
@@ -108,7 +138,7 @@ impl Panel {
         }
         if !self.visible {
             self.visible = true;
-            self.start(ui.ctx(), k, k.read());
+            self.start(ui.ctx(), k.read());
         }
         let busy = self.worker.is_some();
         let mut request = None;
@@ -167,32 +197,15 @@ impl Panel {
         }
         ui.add_enabled_ui(!busy, |ui| match &mut self.state {
             Some(State::Level(level)) => {
-                ui.label(if level.device == "default-sink" {
-                    tr("Default output")
-                } else {
-                    &level.device
-                });
+                ui.label(&level.device);
                 ui.spacing_mut().slider_width = ui.available_width() - 68.;
                 let slider = ui.add(
-                    Slider::new(
-                        &mut level.percent,
-                        if k == Kind::Brightness {
-                            1..=100
-                        } else {
-                            0..=100
-                        },
-                    )
-                    .suffix("%")
-                    .trailing_fill(true),
+                    Slider::new(&mut level.percent, 1..=100)
+                        .suffix("%")
+                        .trailing_fill(true),
                 );
                 if slider.drag_stopped() || (slider.changed() && !slider.dragged()) {
                     request = Some(Request::Level(levels::Action::Set(level.percent)));
-                }
-                if k == Kind::Volume {
-                    let mut muted = level.muted;
-                    if theme::palette().toggle(ui, 1., tr("Mute"), &mut muted).changed() {
-                        request = Some(Request::Level(levels::Action::Mute(muted)));
-                    }
                 }
             }
             Some(State::Radio(radio)) => {
@@ -203,14 +216,16 @@ impl Panel {
                 ui.separator();
                 if radio.enabled {
                     ui.horizontal(|ui| {
-                        ui.strong(tr(if k == Kind::Wifi {
-                            "Networks"
-                        } else {
-                            "Devices"
-                        }));
+                        ui.strong(tr("Networks"));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui.button(tr("Scan")).clicked() {
                                 request = Some(Request::Radio(radios::Action::Scan));
+                            }
+                            if !compact
+                                && self.join.is_none()
+                                && ui.button(tr("network.hidden")).clicked()
+                            {
+                                self.join = Some(JoinForm::default());
                             }
                         });
                     });
@@ -219,9 +234,28 @@ impl Panel {
                     ui.label(tr("No devices found. Try scanning."));
                 }
                 if radio.enabled
-                    && let Some((id, name, secret)) = &mut self.join
+                    && let Some(JoinForm {
+                        network_id,
+                        name,
+                        secret,
+                    }) = &mut self.join
                 {
-                    ui.add(Label::new(name.as_str()).truncate());
+                    if network_id.is_some() {
+                        ui.add(Label::new(name.as_str()).truncate());
+                    } else {
+                        ui.add(
+                            TextEdit::singleline(name)
+                                .hint_text("SSID")
+                                .char_limit(32)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.small(tr("network.hidden_hint"));
+                    }
+                    let ready = if network_id.is_some() {
+                        !secret.is_empty()
+                    } else {
+                        !name.is_empty() && name.len() <= 32
+                    };
                     let field = ui.add(
                         TextEdit::singleline(&mut **secret)
                             .password(true)
@@ -232,18 +266,24 @@ impl Panel {
                     let mut cancel = false;
                     ui.horizontal_wrapped(|ui| {
                         let submit = ui
-                            .add_enabled(!secret.is_empty(), theme::palette().primary(tr("Join network")))
+                            .add_enabled(ready, theme::palette().primary(tr("Join network")))
                             .clicked()
-                            || (!secret.is_empty()
+                            || (ready
                                 && field.lost_focus()
                                 && ui.input(|i| i.key_pressed(Key::Enter)));
                         if submit {
-                            request = Some(Request::Radio(radios::Action::Join(
-                                id.clone(),
-                                std::mem::take(secret),
-                            )));
+                            request = Some(Request::Radio(match network_id {
+                                Some(id) => {
+                                    radios::Action::Join(id.clone(), std::mem::take(secret))
+                                }
+                                None => {
+                                    radios::Action::JoinHidden(name.clone(), std::mem::take(secret))
+                                }
+                            }));
                         }
-                        if ui.button(tr("Use saved password")).clicked() {
+                        if let Some(id) = network_id
+                            && ui.button(tr("Use saved password")).clicked()
+                        {
                             request = Some(Request::Radio(radios::Action::Connect(id.clone())));
                         }
                         cancel = ui.button(tr("Cancel")).clicked();
@@ -261,10 +301,7 @@ impl Panel {
                         for e in radio
                             .entries
                             .iter()
-                            .filter(|entry| {
-                                radio.enabled
-                                    || (k == Kind::Wifi && entry.id.starts_with("vpn:"))
-                            })
+                            .filter(|entry| radio.enabled || entry.id.starts_with("vpn:"))
                         {
                             if e.id.starts_with("vpn:") && !vpn_heading {
                                 if radio.enabled {
@@ -301,10 +338,6 @@ impl Panel {
                                         );
                                     });
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if k == Kind::Bluetooth && e.detail == "Discovered" {
-                                            ui.weak(tr("Not paired"));
-                                            return;
-                                        }
                                         if ui
                                             .button(tr(if e.connected {
                                                 "Disconnect"
@@ -313,16 +346,15 @@ impl Panel {
                                             }))
                                             .clicked()
                                         {
-                                            let requires_password = k == Kind::Wifi
-                                                && !e.connected
+                                            let requires_password = !e.connected
                                                 && e.detail.starts_with("Signal ")
                                                 && !e.detail.ends_with("Open network");
                                             if requires_password {
-                                                self.join = Some((
-                                                    e.id.clone(),
-                                                    e.name.clone(),
-                                                    Default::default(),
-                                                ));
+                                                self.join = Some(JoinForm {
+                                                    network_id: Some(e.id.clone()),
+                                                    name: e.name.clone(),
+                                                    ..Default::default()
+                                                });
                                                 return;
                                             }
                                             request = Some(Request::Radio(if e.connected {
@@ -341,7 +373,7 @@ impl Panel {
             _ => {}
         });
         if let Some(action) = request {
-            self.start(ui.ctx(), k, action);
+            self.start(ui.ctx(), action);
         }
     }
 }

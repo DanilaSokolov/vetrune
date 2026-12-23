@@ -8,7 +8,7 @@
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
-**Vetrune 0.8.1** adds [automatic mounting and safe removal](#removable-storage) for USB flash drives and external SSDs. See the [0.8 release guide](docs/release-0.8.md), [laptop setup](docs/laptops.md) and [session requirements](docs/platform.md#session-services).
+**Vetrune 0.9.0** adds a [per-application audio mixer, Bluetooth pairing and network settings](#audio-and-connections), including WireGuard, OpenVPN and manual proxies.
 
 **Have ten minutes on a Linux laptop?** Try two-finger scrolling after suspend, move an X11 window to an external display, or unplug a charger on a 120–180 Hz panel. [Report one result](https://github.com/DanilaSokolov/vetrune/issues/new?template=hardware-report.yml), including what worked. See [how to test without replacing your desktop](CONTRIBUTING.md#test-on-linux-hardware).
 
@@ -115,6 +115,12 @@ Choose a collection and click a thumbnail in **System Settings → Appearance**.
 [![All 35 Vetrune wallpapers](docs/screenshots/wallpapers.jpg)](share/vetrune/wallpapers/)
 
 The four generated backgrounds render at the display resolution. The 35 bundled photos are 1672 × 941. For higher resolution originals, place matching filenames under `~/.local/share/vetrune/wallpapers/<width>x<height>/` (or use `$XDG_DATA_HOME`). For example, use `5120x2880/space-1.jpg`. The loader checks 1920×1080, 2560×1440, 3200×1800, 3840×2160 and 5120×2880. It prefers the smallest image that fills the display, then the largest available fallback. [Remaining artwork](#todo).
+
+### Audio and connections
+
+Open **Settings → Sound** to adjust individual streams and select output and input devices. Pair accessories under **Bluetooth**. **Wi-Fi** handles nearby networks, while **Network profiles** edits Ethernet and saved wireless connections. **VPN** imports WireGuard and OpenVPN configurations. **Proxy** applies to newly launched applications that read proxy environment variables.
+
+The panel menus link to the corresponding pages. See [device controls and runtime packages](docs/platform.md#device-controls) for setup and limitations. The Docker preview uses the container's own services.
 
 ### Removable storage
 
@@ -223,8 +229,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.8.1 1 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.8.1 1 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.9.0 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.9.0 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -252,24 +258,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.8.1-1`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.9.0-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.8.1-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.9.0-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.8.1-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.9.0-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.8.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.9.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -278,7 +284,7 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.8.1-1-x86_64.run
+installer=./Vetrune-Debian-0.9.0-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
@@ -314,7 +320,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.8.1`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.8.1 -m "Vetrune 0.8.1"` followed by `git push origin v0.8.1`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.9.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.9.0 -m "Vetrune 0.9.0"` followed by `git push origin v0.9.0`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 

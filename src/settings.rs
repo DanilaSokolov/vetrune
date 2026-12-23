@@ -216,6 +216,9 @@ enum Page {
     Display,
     Appearance,
     Device(crate::controls::Kind),
+    Network,
+    Vpn,
+    Proxy,
     Dock,
     Wallpaper,
     General,
@@ -239,6 +242,9 @@ impl Page {
             Self::Overview => "Overview",
             Self::Appearance => "Appearance",
             Self::Device(k) => k.title(),
+            Self::Network => "device.network",
+            Self::Vpn => "VPN",
+            Self::Proxy => "proxy.title",
             Self::Dock => "Dock",
             Self::Wallpaper => "Wallpapers",
             Self::General => "General",
@@ -258,6 +264,9 @@ impl Page {
             Self::Overview => "eye",
             Self::Appearance => "gallery",
             Self::Device(k) => k.icon(),
+            Self::Network => "network",
+            Self::Vpn => "shield",
+            Self::Proxy => "cloud",
             Self::Dock => "grid",
             Self::Wallpaper => "pictures",
             Self::General => "clock",
@@ -279,6 +288,9 @@ struct SettingsApp {
     search: String,
     themes: Vec<crate::theme::Theme>,
     controls: crate::controls::Controls,
+    network: crate::network::Network,
+    vpn: crate::vpn::Vpn,
+    proxy: crate::proxy::ProxyPanel,
     power: crate::power::ProfilePanel,
     fingerprint: crate::fingerprint::FingerprintSettings,
     security: crate::security::SecurityPanel,
@@ -314,14 +326,22 @@ pub fn run() -> eframe::Result {
                 info: Default::default(),
                 wallpaper_category: wallpapers::tab_for_wallpaper(config.wallpaper),
                 config,
-                page: if std::env::args().nth(1).as_deref() == Some("--security") {
-                    Page::Security
-                } else {
-                    Page::Appearance
+                page: match std::env::args().nth(1).as_deref() {
+                    Some("--security") => Page::Security,
+                    Some("--network") => Page::Network,
+                    Some("--wifi") => Page::Device(crate::controls::Kind::Wifi),
+                    Some("--vpn") => Page::Vpn,
+                    Some("--proxy") => Page::Proxy,
+                    Some("--bluetooth") => Page::Device(crate::controls::Kind::Bluetooth),
+                    Some("--sound") => Page::Device(crate::controls::Kind::Volume),
+                    _ => Page::Appearance,
                 },
                 search: String::new(),
                 themes: crate::theme::catalog(),
                 controls: Default::default(),
+                network: Default::default(),
+                vpn: Default::default(),
+                proxy: Default::default(),
                 power: Default::default(),
                 fingerprint: Default::default(),
                 security: Default::default(),
@@ -402,16 +422,19 @@ impl eframe::App for SettingsApp {
                                 Page::Appearance,
                                 Page::Display,
                                 Page::Power,
+                                Page::Device(crate::controls::Kind::Volume),
+                                Page::Device(crate::controls::Kind::Bluetooth),
+                                Page::Device(crate::controls::Kind::Wifi),
+                                Page::Network,
+                                Page::Vpn,
+                                Page::Proxy,
                                 Page::Keyboard,
                                 Page::Touchpad,
                                 Page::Security,
                                 Page::Accessibility,
                                 Page::Dock,
                                 Page::Wallpaper,
-                                Page::Device(crate::controls::Kind::Wifi),
-                                Page::Device(crate::controls::Kind::Bluetooth),
                                 Page::Device(crate::controls::Kind::Brightness),
-                                Page::Device(crate::controls::Kind::Volume),
                                 Page::System,
                                 Page::Fingerprint,
                             ] {
@@ -425,7 +448,12 @@ impl eframe::App for SettingsApp {
                                     vec2(ui.available_width(), 30.),
                                     Sense::click(),
                                 );
-                                if h.clicked() {
+                                if h.clicked() && page != self.page {
+                                    match self.page {
+                                        Page::Network => self.network.hide(),
+                                        Page::Vpn => self.vpn.hide(),
+                                        _ => {}
+                                    }
                                     if let Page::Device(k) = self.page {
                                         self.controls.hide(k);
                                     }
@@ -483,6 +511,9 @@ impl eframe::App for SettingsApp {
                                         Page::Dock => 0x367fed,
                                         Page::Wallpaper => 0x16a0b9,
                                         Page::Device(crate::controls::Kind::Wifi) => 0x007aff,
+                                        Page::Network => 0x137ea0,
+                                        Page::Vpn => 0x208a67,
+                                        Page::Proxy => 0x6866c8,
                                         Page::Device(crate::controls::Kind::Bluetooth) => 0x367fed,
                                         Page::Device(crate::controls::Kind::Brightness) => 0xf39724,
                                         Page::Device(crate::controls::Kind::Volume) => 0xec4c67,
@@ -532,10 +563,18 @@ impl eframe::App for SettingsApp {
                             return;
                         }
                         let card = vetrune_ui::frames::card();
-                        if let Page::Device(k) = self.page {
-                            card.show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                self.controls.show(ui, k, false);
+                        if matches!(self.page, Page::Device(_) | Page::Network | Page::Vpn | Page::Proxy) {
+                            ScrollArea::vertical().id_salt(self.page.title()).auto_shrink([false, false]).show(ui, |ui| {
+                                card.show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    match self.page {
+                                        Page::Device(k) => self.controls.show(ui, k, false),
+                                        Page::Network => self.network.show(ui),
+                                        Page::Vpn => self.vpn.show(ui),
+                                        Page::Proxy => self.proxy.show(ui),
+                                        _ => unreachable!(),
+                                    }
+                                });
                             });
                             return;
                         }

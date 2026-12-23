@@ -7,7 +7,6 @@ use eframe::egui::*;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[derive(Clone)]
 enum LaunchTarget {
@@ -852,7 +851,7 @@ fn search_directory(
 
 fn launch_target(target: &LaunchTarget) -> Result<(), String> {
     match target {
-        LaunchTarget::Command(command) => Command::new(command)
+        LaunchTarget::Command(command) => crate::session_proxy::command(command)
             .spawn()
             .map(|_| ())
             .map_err(|error| format!("{} {command} — {error}", tr("Unable to open"))),
@@ -868,7 +867,7 @@ fn launch_target(target: &LaunchTarget) -> Result<(), String> {
 }
 
 fn gio(verb: &str, path: &Path) -> Result<(), String> {
-    let status = Command::new("gio")
+    let status = crate::session_proxy::command("gio")
         .arg(verb)
         .arg(path)
         .status()
@@ -886,14 +885,14 @@ fn launch_file(file: &FileHit) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .file_type();
     if kind.is_dir() && file.directory {
-        Command::new("vetrune-files")
+        crate::session_proxy::command("vetrune-files")
             .arg(path)
             .spawn()
             .map(|_| ())
             .map_err(|e| e.to_string())
     } else if kind.is_file() && !file.directory {
         if crate::files::is_text_file(path) {
-            Command::new("vetrune-editor")
+            crate::session_proxy::command("vetrune-editor")
                 .arg(path)
                 .spawn()
                 .map(|_| ())

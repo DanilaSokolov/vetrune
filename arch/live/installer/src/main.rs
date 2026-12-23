@@ -42,6 +42,7 @@ const BOOTSTRAP: &[&str] = &[
     "systemd",
     "grub",
     "networkmanager",
+    "networkmanager-openvpn",
     "sudo",
     "greetd",
     "udisks2",

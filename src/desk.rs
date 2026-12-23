@@ -375,7 +375,7 @@ impl Desktop {
     }
 
     fn open_terminal_here(&mut self) {
-        let mut command = Command::new("vetrune-terminal");
+        let mut command = crate::session_proxy::command("vetrune-terminal");
         command.current_dir(&self.path);
         if let Err(error) = spawn_and_wait(&mut command) {
             self.error = error.to_string();
@@ -393,7 +393,7 @@ impl Desktop {
     where
         I: IntoIterator<Item = OsString>,
     {
-        let mut command = Command::new(program);
+        let mut command = crate::session_proxy::command(program);
         for arg in args {
             command.arg(arg);
         }

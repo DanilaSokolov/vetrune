@@ -1,0 +1,38 @@
+Bluetooth is loading	Загрузка Bluetooth
+Bluetooth enabled	Bluetooth включён
+No Bluetooth devices found	Устройства Bluetooth не найдены
+connected	подключено
+Pair	Сопрячь
+Trust	Доверять
+Untrust	Отозвать доверие
+Forget	Забыть
+Pair Bluetooth device?	Сопрячь устройство Bluetooth?
+Confirm pairing with	Подтвердите сопряжение с
+Only pair a device you control. A PIN or confirmation may appear from BlueZ.	Сопрягайте только устройство, которым вы управляете. BlueZ может запросить PIN или подтверждение.
+Forget Bluetooth device?	Забыть устройство Bluetooth?
+Remove paired device	Удалить сопряжённое устройство
+Bluetooth service is unavailable	Служба Bluetooth недоступна
+Bluetooth operation failed	Операция Bluetooth завершилась ошибкой
+Bluetooth operation timed out	Операция Bluetooth превысила время ожидания
+Bluetooth is available only on Linux	Bluetooth доступен только в Linux
+Bluetooth pairing	Сопряжение Bluetooth
+Enter Bluetooth PIN	Введите PIN-код Bluetooth
+Enter Bluetooth passkey	Введите код Bluetooth
+Confirm Bluetooth passkey	Подтвердите код Bluetooth
+Authorize Bluetooth device	Разрешение для устройства Bluetooth
+Device	Устройство
+Enter the PIN shown by the device.	Введите PIN-код, показанный на устройстве.
+PIN	PIN-код
+Enter the six-digit passkey.	Введите шестизначный код.
+Passkey	Код
+Confirm this passkey on both devices	Сверьте код на обоих устройствах
+Confirm	Подтвердить
+Allow this Bluetooth device to complete pairing?	Разрешить устройству завершить сопряжение?
+Allow access to this Bluetooth service?	Разрешить доступ к этой службе Bluetooth?
+Allow	Разрешить
+Bluetooth PIN	PIN-код Bluetooth
+Bluetooth passkey	Код Bluetooth
+Bluetooth pairing cancelled	Сопряжение отменено.
+Waiting for the Bluetooth device…	Ожидание ответа устройства Bluetooth…
+bluetooth.from_settings	Для сопряжения откройте настройки Bluetooth.
+bluetooth.ambiguous	Несколько адаптеров видят это устройство. Оставьте один адаптер и повторите попытку.

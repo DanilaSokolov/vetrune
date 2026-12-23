@@ -1,0 +1,56 @@
+device.missing	Команда недоступна
+device.io	Некорректный ответ службы
+device.failed	Не удалось выполнить операцию
+device.timeout	Служба не ответила вовремя
+device.linux	Требуется сеанс Linux
+device.sound	Звук
+device.bluetooth_settings	Настройки Bluetooth
+device.mixer	Открыть микшер
+device.network	Профили сети
+proxy.title	Прокси
+proxy.mode	Режим подключения
+proxy.direct	Без прокси
+proxy.manual	Вручную
+proxy.same	Использовать HTTP-прокси для HTTPS
+proxy.bypass	Без прокси для
+proxy.rules	Укажите адрес и порт или URL без логина и пароля. Исключения разделяйте запятыми.
+proxy.scope	Действует для новых приложений, которые читают настройки прокси из окружения. Уже открытые приложения перезапустите.
+proxy.endpoint	Неверный адрес. Введите хост:порт или схема://хост:порт без пароля и пути.
+proxy.empty	Укажите хотя бы один прокси-сервер.
+proxy.invalid_bypass	Проверьте домены и подсети в списке исключений.
+proxy.save	Применить
+proxy.reset	Отменить изменения
+proxy.saved	Настройки прокси применены.
+proxy.save_error	Не удалось сохранить настройки прокси.
+proxy.partial	Сохранено. Не удалось обновить окружение D-Bus. Повторите вход в сеанс.
+vpn.add	Добавить VPN
+vpn.import	Импортировать профиль VPN
+vpn.file	Из файла
+vpn.choose	Выбрать файл…
+vpn.text	Вставить конфигурацию
+vpn.config	Конфигурация с ключами (текст скрыт)
+vpn.interface	Имя профиля (до 15 символов)
+vpn.invalid_interface	До 15 латинских букв, цифр и знаков - . _ . Начните с буквы или цифры.
+vpn.warning	Импортируйте только доверенные конфигурации. NetworkManager сохранит профиль и может подключить его автоматически. Для WireGuard имя файла задаёт имя интерфейса.
+vpn.invalid_file	Выберите доступный локальный файл конфигурации.
+vpn.import_failed	Ошибка импорта. Проверьте конфигурацию, имя интерфейса WireGuard или модуль OpenVPN для NetworkManager.
+vpn.changed	Профиль изменился. Обновите список и повторите попытку.
+vpn.empty	Нет профилей WireGuard и OpenVPN. Импортируйте файл .conf или .ovpn.
+vpn.saved	Сохранено. Переподключите VPN для применения изменений.
+vpn.edit	Изменить
+vpn.remove	Удалить профиль
+vpn.confirm	Удалить этот профиль NetworkManager и его настройки?
+vpn.name	Имя профиля
+vpn.username	Имя пользователя OpenVPN
+vpn.password	Пароль OpenVPN (необязательно)
+vpn.secret	Оставьте поле пустым для сохранённых данных. Vetrune не сохраняет введённый пароль.
+vpn.invalid_password	В пароле есть недопустимые символы.
+vpn.invalid_name	Проверьте имя профиля и пользователя.
+vpn.automatic	Подключать автоматически
+vpn.split4	Не использовать VPN как основной маршрут IPv4
+vpn.split6	Не использовать VPN как основной маршрут IPv6
+vpn.dns4	DNS для IPv4
+vpn.dns6	DNS для IPv6
+vpn.dns_hint	Укажите адреса DNS через запятую.
+vpn.invalid_dns	Проверьте адреса DNS-серверов.
+vpn.save	Сохранить профиль

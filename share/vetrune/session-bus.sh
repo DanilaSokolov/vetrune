@@ -16,6 +16,17 @@ stop_vetrune_session() {
     # Do not clear another login's environment on initialization failure.
     systemctl --user show-environment | grep -Fxq "VETRUNE_SOCKET=$1/control" || return 0
     systemctl --user stop vetrune-session.target || true
+    if [ -f "$1/proxy-applied" ]; then
+        # Restore the login environment without putting proxy values in argv.
+        for proxy_key in http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY; do
+            if printenv "$proxy_key" >/dev/null; then
+                dbus-update-activation-environment --systemd "$proxy_key" || true
+            else
+                dbus-update-activation-environment "$proxy_key=" || true
+                systemctl --user unset-environment "$proxy_key" || true
+            fi
+        done
+    fi
     # D-Bus cannot remove activation keys. Clear the stale addresses first.
     dbus-update-activation-environment WAYLAND_DISPLAY= DISPLAY= XAUTHORITY= \
         XDG_CURRENT_DESKTOP= XDG_SESSION_TYPE= VETRUNE_SOCKET= \

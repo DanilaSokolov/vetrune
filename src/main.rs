@@ -2,11 +2,14 @@ mod accessibility;
 mod app_data;
 mod appicons;
 mod arch_install;
+#[cfg(target_os = "linux")]
+mod bluetooth;
 mod brand;
 mod browser;
 mod calendar;
 mod controls;
 mod desk;
+mod device_cmd;
 mod display;
 mod distro;
 #[cfg(target_os = "linux")]
@@ -37,9 +40,11 @@ mod login;
 mod mail;
 mod material;
 mod menubar;
+mod mixer;
 mod monitor;
 #[path = "../shared/monitors.rs"]
 mod monitors;
+mod network;
 mod notes;
 mod notifications;
 mod packages;
@@ -52,10 +57,13 @@ mod power;
 #[path = "../shared/preferences.rs"]
 mod preferences;
 mod preview;
+mod proxy;
 mod radios;
 mod recovery;
 mod screens;
 mod security;
+#[path = "../shared/session_proxy.rs"]
+mod session_proxy;
 mod settings;
 mod storage;
 mod store;
@@ -68,6 +76,7 @@ mod tools;
 mod tour;
 mod tour_art;
 mod tray;
+mod vpn;
 mod wallpapers;
 mod watch;
 mod windows;

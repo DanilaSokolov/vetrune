@@ -60,8 +60,11 @@ anaconda-gui
 anaconda-webui
 NetworkManager
 NetworkManager-wifi
+NetworkManager-openvpn
 udisks2
 alsa-utils
+pulseaudio-utils
+bluez
 dbus-daemon
 fontconfig
 glibc-langpack-en

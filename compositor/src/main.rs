@@ -34,6 +34,8 @@ mod restore;
 mod scene;
 mod screencopy;
 mod session;
+#[path = "../../shared/session_proxy.rs"]
+mod session_proxy;
 #[cfg(all(target_os = "linux", feature = "drm"))]
 mod sleep;
 mod state;
@@ -385,6 +387,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if !update.status().is_ok_and(|status| status.success()) {
             return Err("Failed to configure the user activation environment".into());
+        }
+        if session_proxy::Proxy::load().is_some_and(|proxy| !proxy.publish()) {
+            eprintln!("Vetrune: proxy unavailable for D-Bus activated applications");
         }
     }
     #[cfg(all(target_os = "linux", feature = "drm"))]

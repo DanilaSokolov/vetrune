@@ -3,7 +3,6 @@ use crate::keyboard::{Action, Keyboard};
 use crate::{glyph, windows};
 use chrono::{Datelike, Local};
 use eframe::egui::*;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -228,7 +227,7 @@ fn draw(
                         menu.close();
                     }
                     if crate::packages::updates::available() && menu.button(tr("updates.title")).clicked() {
-                        if let Ok(mut child) = std::env::current_exe().and_then(|exe| Command::new(exe).arg("--updates").spawn()) {
+                        if let Ok(mut child) = std::env::current_exe().and_then(|exe| crate::session_proxy::command(exe).arg("--updates").spawn()) {
                             std::thread::spawn(move || child.wait());
                         }
                         menu.close();
@@ -455,6 +454,25 @@ fn draw(
                         menu.strong(tr(kind.title()));
                         menu.separator();
                         controls.show(menu,kind,true);
+                        if kind != crate::controls::Kind::Brightness {
+                            menu.separator();
+                            let links: &[(&str, &str)] = match kind {
+                                crate::controls::Kind::Wifi => &[("Wi-Fi", "--wifi"), ("device.network", "--network"), ("VPN", "--vpn"), ("proxy.title", "--proxy")],
+                                crate::controls::Kind::Bluetooth => &[("device.bluetooth_settings", "--bluetooth")],
+                                crate::controls::Kind::Volume => &[("device.mixer", "--sound")],
+                                _ => &[],
+                            };
+                            menu.horizontal_wrapped(|ui| {
+                                for &(label, flag) in links {
+                                    if ui.link(tr(label)).clicked() {
+                                        if let Ok(mut child) = crate::session_proxy::command("vetrune-settings").arg(flag).spawn() {
+                                            std::thread::spawn(move || child.wait());
+                                        }
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
                     }).is_some();
                     if !visible {controls.hide(kind);}
                 }
@@ -591,7 +609,7 @@ fn open_search(clients: &[windows::WindowInfo]) {
     {
         windows::activate(&w.id);
     } else {
-        if let Ok(mut child) = Command::new("vetrune-apps").arg("--search").spawn() {
+        if let Ok(mut child) = crate::session_proxy::command("vetrune-apps").arg("--search").spawn() {
             std::thread::spawn(move || child.wait());
         }
     }
@@ -770,7 +788,7 @@ fn clock_text(clock24: bool, seconds: bool) -> String {
 }
 
 fn launch(command: &str) {
-    if let Ok(mut child) = Command::new(command).spawn() {
+    if let Ok(mut child) = crate::session_proxy::command(command).spawn() {
         std::thread::spawn(move || child.wait());
     }
 }

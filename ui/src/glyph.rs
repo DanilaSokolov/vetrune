@@ -8,6 +8,7 @@ pub const KEYS: &[&str] = &[
     "shield",
     "fingerprint",
     "wifi",
+    "network",
     "bluetooth",
     "brightness",
     "volume",
@@ -52,6 +53,15 @@ pub fn draw(p: &Painter, c: Pos2, size: f32, key: &str, color: Color32) {
     let q = |x: f32, y: f32| point(c, s, x, y);
 
     match key {
+        "network" => {
+            for x in [5., 19.] {
+                p.line_segment([q(x, 17.), q(x, 12.)], stroke);
+                p.line_segment([q(x, 12.), q(12., 12.)], stroke);
+                p.circle_filled(q(x, 19.), 3. * s, color);
+            }
+            p.line_segment([q(12., 6.), q(12., 12.)], stroke);
+            p.circle_filled(q(12., 5.), 3. * s, color);
+        }
         "eject" => {
             p.add(Shape::convex_polygon(
                 vec![q(2., 14.), q(12., 3.), q(22., 14.)],

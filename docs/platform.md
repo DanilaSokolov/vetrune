@@ -66,6 +66,31 @@ The shell owns the panel, tray, launcher and permission windows. It uses Linux s
 - [Layer surfaces](../compositor/src/layers.rs) use wlr-layer-shell. Output selection, reserved space, pointer input and keyboard focus are separate from normal window management.
 - [Fonts](../src/theme.rs) use outline fallbacks after the primary family, including compatible TTC faces. Install Noto Sans CJK and an outline emoji or symbol face for broader coverage. Fractional zoom is applied when sizing the window and its contents. The egui atlas is monochrome. Color emoji, LCD subpixel rendering and platform-specific hinting are still open work.
 
+## Device controls
+
+Vetrune 0.9.0 includes the following Settings pages. Use the installed `vetrune-settings` command with one option to open a page directly.
+
+| Option | What to check | Linux service |
+| --- | --- | --- |
+| `--sound` | Play two streams, mute one, change its destination and select a microphone. | PulseAudio or PipeWire with the PulseAudio server and JSON-capable `pactl` |
+| `--bluetooth` | Enable discovery, pair a device, inspect its trust status, disconnect and forget it. | BlueZ over the system bus |
+| `--wifi` | Scan, connect to a visible or hidden network, or disconnect. | NetworkManager and `nmcli` |
+| `--network` | Add an Ethernet profile or edit an existing Wi-Fi or Ethernet profile. Reconnect to apply DNS, addresses and static routes. | NetworkManager and `nmcli` |
+| `--vpn` | Import a WireGuard or OpenVPN file, edit DNS and default routes, then connect or disconnect. | NetworkManager and its OpenVPN plugin for OpenVPN |
+| `--proxy` | Apply manual HTTP, HTTPS or SOCKS5 settings. Start a new terminal to inspect the resulting environment. | Vetrune session |
+
+On Arch Linux install `networkmanager networkmanager-openvpn bluez bluez-utils libpulse`. For a PipeWire session include `pipewire-pulse wireplumber`. Debian and Fedora provide `pactl` in `pulseaudio-utils`. The NetworkManager OpenVPN package is `network-manager-openvpn` on Debian and `NetworkManager-openvpn` on Fedora. Device access and editing system connections remain subject to local permissions.
+
+Import trusted VPN configurations only. NetworkManager stores the imported profile and may activate it immediately. Use a file when the configuration refers to other files by relative path. The optional OpenVPN connection password is passed to `nmcli` via standard input.
+
+Proxy settings live in `$XDG_CONFIG_HOME/vetrune/proxy.json` (default `~/.config/vetrune/proxy.json`). Without a saved preference, applications inherit the login environment. Direct mode clears proxy variables for newly launched clients. A managed Vetrune login also updates D-Bus and systemd user activation. Applications with independent proxy settings may ignore these variables. Restart running clients. PAC files and embedded credentials are unsupported.
+
+### Validation in isolation
+
+The Debian container check used two virtual outputs and an active playback client on both PulseAudio and PipeWire with WirePlumber. Changing the stream level and moving playback to the second output were confirmed with `pactl`. The PulseAudio run also checked muting a recording stream. NetworkManager managed test profiles only. Two Ethernet profiles shared a name containing a colon. Changing DNS on one left the other profile and the existing IPv6 route unchanged. The WireGuard file chooser, profile import and DNS and default-route edits were checked against NetworkManager. A new terminal inherited the saved proxy variables.
+
+Hardware pairing, real Wi-Fi association, Bluetooth audio profiles, authenticated VPN traffic, proxy server connectivity and a managed login still need end-to-end verification.
+
 ## Removable storage
 
 Starting with 0.8.1, the shell listens for UDisks2 events on the system bus. Automatic

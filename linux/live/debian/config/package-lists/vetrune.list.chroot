@@ -12,8 +12,15 @@ dbus
 dbus-x11
 dbus-user-session
 network-manager
+network-manager-openvpn
 udisks2
 wpasupplicant
+pipewire
+pipewire-pulse
+pulseaudio-utils
+wireplumber
+bluez
+libspa-0.2-bluetooth
 polkitd
 pkexec
 locales

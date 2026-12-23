@@ -131,7 +131,7 @@ impl Smallvil {
     }
 
     pub(crate) fn client(&self, program: &str) -> std::process::Command {
-        let mut command = std::process::Command::new(program);
+        let mut command = crate::session_proxy::command(program);
         command.env_remove("VETRUNE_DRM_SESSION");
         if self.native_login {
             command.env("VETRUNE_DRM_SESSION", "1");

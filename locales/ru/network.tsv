@@ -1,0 +1,28 @@
+network.devices	Устройства
+network.profiles	Сохранённые профили
+network.edit	Изменить профиль
+network.forget	Забыть
+network.forget_question	Удалить этот профиль?
+network.save	Сохранить изменения
+network.add_ethernet	Добавить проводное подключение
+network.create	Создать
+network.name	Название подключения
+network.interface	Сетевой интерфейс
+network.address	Адрес
+network.gateway	Шлюз
+network.dns	DNS-серверы
+network.auto	Автоматически
+network.manual	Вручную
+network.disabled	Отключено
+network.autoconnect	Подключаться автоматически
+network.routes	Маршруты
+network.saved	Профиль сохранён. Для применения изменений переподключитесь.
+network.changed	Профиль изменён. Обновите список и повторите попытку.
+network.none	Нет профилей Ethernet или Wi-Fi.
+network.hint	Адреса и маршруты разделяйте запятыми. При отключении IPv4 или IPv6 его адреса, шлюз, DNS и маршруты будут удалены.
+network.state.connected	Подключено
+network.state.disconnected	Отключено
+network.state.unmanaged	Вне управления NetworkManager
+network.state.unavailable	Недоступно
+network.hidden	Скрытая сеть
+network.hidden_hint	Введите точное имя сети до 32 байт. Для открытой сети оставьте пароль пустым.

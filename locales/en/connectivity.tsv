@@ -1,0 +1,56 @@
+device.missing	Command unavailable
+device.io	Unexpected device response
+device.failed	Operation failed
+device.timeout	Timed out waiting for the service
+device.linux	Requires a Linux session
+device.sound	Sound
+device.bluetooth_settings	Bluetooth settings
+device.mixer	Open mixer
+device.network	Network profiles
+proxy.title	Proxy
+proxy.mode	Connection mode
+proxy.direct	Direct
+proxy.manual	Manual
+proxy.same	Use HTTP proxy for HTTPS
+proxy.bypass	Bypass proxy for
+proxy.rules	Enter host and port or a URL without credentials. Separate exceptions with commas.
+proxy.scope	Applies to newly launched apps that read proxy environment variables. Reopen running apps to use the new settings.
+proxy.endpoint	Invalid address. Use host:port or scheme://host:port, without credentials or a path.
+proxy.empty	Enter at least one proxy server.
+proxy.invalid_bypass	Check the domains and IP ranges in the bypass list.
+proxy.save	Apply
+proxy.reset	Undo changes
+proxy.saved	Proxy settings applied.
+proxy.save_error	Could not save proxy settings.
+proxy.partial	Saved. Could not update D-Bus activation. Sign in again to retry.
+vpn.add	Add VPN
+vpn.import	Import VPN profile
+vpn.file	From file
+vpn.choose	Choose file…
+vpn.text	Paste configuration
+vpn.config	Configuration including keys (hidden)
+vpn.interface	Profile name (up to 15 characters)
+vpn.invalid_interface	Use up to 15 letters, digits, dashes, dots or underscores. Start with a letter or digit.
+vpn.warning	Only import trusted configurations. NetworkManager saves the profile and may activate it automatically. WireGuard uses the file name as the interface name.
+vpn.invalid_file	Select a readable local configuration file.
+vpn.import_failed	Import failed. Check the configuration, WireGuard interface name or NetworkManager OpenVPN plugin.
+vpn.changed	Profile changed. Refresh the list and try again.
+vpn.empty	No WireGuard or OpenVPN profiles yet. Import a .conf or .ovpn file to get started.
+vpn.saved	Saved. Reconnect the VPN for changes to take effect.
+vpn.edit	Edit
+vpn.remove	Delete profile
+vpn.confirm	Delete this NetworkManager profile and its saved settings?
+vpn.name	Profile name
+vpn.username	OpenVPN username
+vpn.password	OpenVPN password (optional)
+vpn.secret	Leave blank to use existing credentials. Vetrune does not save this password.
+vpn.invalid_password	The password contains invalid characters.
+vpn.invalid_name	Check the profile name and username.
+vpn.automatic	Connect automatically
+vpn.split4	Do not use this tunnel as the default IPv4 route
+vpn.split6	Do not use this tunnel as the default IPv6 route
+vpn.dns4	IPv4 DNS
+vpn.dns6	IPv6 DNS
+vpn.dns_hint	Separate DNS addresses with commas.
+vpn.invalid_dns	Check the DNS server addresses.
+vpn.save	Save profile

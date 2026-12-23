@@ -350,7 +350,9 @@ async fn serve(
 async fn invoke(
     options: Options,
 ) -> Result<Option<Dict>, Box<dyn std::error::Error + Send + Sync>> {
-    let mut command = Command::new(std::env::current_exe()?);
+    // Keep the dialog protocol in sync with this process across a package
+    // upgrade. The path returned by current_exe may already be unlinked.
+    let mut command = Command::new("/proc/self/exe");
     command
         .arg("--portal-dialog")
         .stdin(Stdio::piped())
@@ -383,6 +385,35 @@ async fn invoke(
         result.insert("choices".into(), Value::from(selected.choices).try_into()?);
     }
     Ok(Some(result))
+}
+
+/// Reuse the Vetrune chooser in a worker without a second GUI event loop.
+pub(crate) fn vpn_file(wireguard: bool) -> Result<Option<std::path::PathBuf>, String> {
+    let mut options = Options::new(
+        Mode::Open,
+        "vetrune-settings".into(),
+        String::new(),
+        crate::i18n::tr("vpn.import").into(),
+        Dict::new(),
+    );
+    options.filters.push(if wireguard {
+        ("WireGuard".into(), vec![(0, "*.conf".into())])
+    } else {
+        (
+            "OpenVPN".into(),
+            vec![(0, "*.ovpn".into()), (0, "*.conf".into())],
+        )
+    });
+    let Some(mut result) = async_io::block_on(invoke(options)).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let uris: Vec<String> = take(&mut result, "uris");
+    let file = uris
+        .first()
+        .and_then(|s| url::Url::parse(s).ok())
+        .and_then(|url| url.to_file_path().ok())
+        .ok_or_else(|| crate::i18n::tr("vpn.invalid_file").to_owned())?;
+    Ok(Some(file))
 }
 
 pub fn dialog() -> eframe::Result {

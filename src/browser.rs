@@ -1,7 +1,7 @@
 use crate::files::{self, Entry};
 use crate::i18n::tr;
 use eframe::egui::*;
-use std::{fs, path::PathBuf, process::Command, rc::Rc};
+use std::{fs, path::PathBuf, rc::Rc};
 use vetrune_ui::frames::{dialog, menu as menu_frame, pill};
 
 fn saved_view(home: &PathBuf) -> usize {
@@ -193,7 +193,7 @@ impl Browser {
             return;
         }
         if !files::is_text_file(&p) {
-            match Command::new("gio").arg("open").arg(&p).spawn() {
+            match crate::session_proxy::command("gio").arg("open").arg(&p).spawn() {
                 Ok(mut child) => {
                     std::thread::spawn(move || child.wait());
                 }
@@ -201,7 +201,7 @@ impl Browser {
             }
             return;
         }
-        match Command::new("vetrune-editor").arg(&p).spawn() {
+        match crate::session_proxy::command("vetrune-editor").arg(&p).spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
             }
@@ -603,7 +603,7 @@ impl Browser {
                     _ => Edit::NewFile(p),
                 });
             }
-            "Terminal Here" => match Command::new("vetrune-terminal").current_dir(p).spawn() {
+            "Terminal Here" => match crate::session_proxy::command("vetrune-terminal").current_dir(p).spawn() {
                 Ok(mut child) => {
                     std::thread::spawn(move || child.wait());
                 }

@@ -1,0 +1,38 @@
+Bluetooth is loading	Bluetooth is loading
+Bluetooth enabled	Bluetooth enabled
+No Bluetooth devices found	No Bluetooth devices found
+connected	connected
+Pair	Pair
+Trust	Trust
+Untrust	Untrust
+Forget	Forget
+Pair Bluetooth device?	Pair Bluetooth device?
+Confirm pairing with	Confirm pairing with
+Only pair a device you control. A PIN or confirmation may appear from BlueZ.	Only pair a device you control. A PIN or confirmation may appear from BlueZ.
+Forget Bluetooth device?	Forget Bluetooth device?
+Remove paired device	Remove paired device
+Bluetooth service is unavailable	Bluetooth service is unavailable
+Bluetooth operation failed	Bluetooth operation failed
+Bluetooth operation timed out	Bluetooth operation timed out
+Bluetooth is available only on Linux	Bluetooth is available only on Linux
+Bluetooth pairing	Bluetooth pairing
+Enter Bluetooth PIN	Enter Bluetooth PIN
+Enter Bluetooth passkey	Enter Bluetooth passkey
+Confirm Bluetooth passkey	Confirm Bluetooth passkey
+Authorize Bluetooth device	Authorize Bluetooth device
+Device	Device
+Enter the PIN shown by the device.	Enter the PIN shown by the device.
+PIN	PIN
+Enter the six-digit passkey.	Enter the six-digit passkey.
+Passkey	Passkey
+Confirm this passkey on both devices	Confirm this passkey on both devices
+Confirm	Confirm
+Allow this Bluetooth device to complete pairing?	Allow this Bluetooth device to complete pairing?
+Allow access to this Bluetooth service?	Allow access to this Bluetooth service?
+Allow	Allow
+Bluetooth PIN	Bluetooth PIN
+Bluetooth passkey	Bluetooth passkey
+Bluetooth pairing cancelled	Bluetooth pairing cancelled
+Waiting for the Bluetooth device…	Waiting for the Bluetooth device…
+bluetooth.from_settings	Open Bluetooth settings to pair a new device.
+bluetooth.ambiguous	Multiple adapters see this device. Leave one adapter connected and try again.

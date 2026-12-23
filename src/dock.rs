@@ -9,7 +9,7 @@ use crate::{
     windows::{self, WindowInfo},
 };
 use eframe::egui::*;
-use std::{borrow::Cow, path::PathBuf, process::Command, time::Instant};
+use std::{borrow::Cow, path::PathBuf, time::Instant};
 
 const PINS: [(&str, &str, &str); 9] = [
     ("files", "Files", "vetrune-files"),
@@ -131,7 +131,7 @@ impl Item<'_> {
             return crate::launcher::open_shortcut(&pin.id).map_err(std::io::Error::other);
         }
         let Some(app) = self.app else { return Ok(()) };
-        let mut cmd = Command::new(app);
+        let mut cmd = crate::session_proxy::command(app);
         match self.key.as_ref() {
             "trash" => {
                 cmd.arg("--trash");
@@ -148,7 +148,7 @@ impl Item<'_> {
         Ok(())
     }
     fn empty_trash(&self) -> std::io::Result<()> {
-        let mut child = Command::new("vetrune-files").arg("--empty-trash").spawn()?;
+        let mut child = crate::session_proxy::command("vetrune-files").arg("--empty-trash").spawn()?;
         std::thread::spawn(move || {
             let _ = child.wait();
         });

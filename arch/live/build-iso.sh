@@ -134,7 +134,7 @@ packages_file="$profile/packages.x86_64"
 touch "$packages_file"
 required_packages=(
     vetrune-desktop arch-install-scripts efibootmgr dosfstools parted
-    util-linux e2fsprogs btrfs-progs networkmanager polkit sudo udisks2 xorg-server-xvfb
+    util-linux e2fsprogs btrfs-progs networkmanager networkmanager-openvpn polkit sudo udisks2 xorg-server-xvfb
     hwdata xorg-xauth xorg-xwayland xwayland-satellite xdotool cage dbus wayland libdrm libinput seatd mesa vulkan-icd-loader
     libxkbcommon-x11 vulkan-swrast vulkan-intel vulkan-radeon vulkan-nouveau vulkan-tools mesa-utils fontconfig
     pipewire pipewire-pulse wireplumber libpulse

@@ -1,0 +1,20 @@
+mixer.title	Аудиомикшер
+mixer.output	Вывод
+mixer.outputs	Устройства вывода
+mixer.inputs	Устройства ввода
+mixer.applications	Приложения
+mixer.profiles	Профили устройств
+mixer.default	Устройство по умолчанию
+mixer.refresh	Обновить
+mixer.no_outputs	Нет устройств вывода
+mixer.no_devices	Нет аудиоустройств
+mixer.no_streams	Нет активных потоков приложений
+mixer.recording	Запись
+mixer.no_recordings	Нет активных потоков записи
+mixer.checking	Проверка аудиоустройств…
+mixer.unavailable	Аудиослужба недоступна
+mixer.failed	Не удалось прочитать аудиомикшер
+mixer.timeout	Аудиослужба не отвечает
+mixer.mute	Выключить звук
+mixer.unmute	Включить звук
+mixer.pactl	Для управления отдельными приложениями установите pactl и включите PulseAudio или pipewire-pulse.

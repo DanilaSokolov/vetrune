@@ -1,0 +1,28 @@
+network.devices	Devices
+network.profiles	Saved profiles
+network.edit	Edit profile
+network.forget	Forget
+network.forget_question	Forget this profile?
+network.save	Save changes
+network.add_ethernet	Add wired connection
+network.create	Create
+network.name	Connection name
+network.interface	Network interface
+network.address	Address
+network.gateway	Gateway
+network.dns	DNS servers
+network.auto	Automatic
+network.manual	Manual
+network.disabled	Disabled
+network.autoconnect	Autoconnect
+network.routes	Routes
+network.saved	Profile saved. Reconnect to apply changes.
+network.changed	The profile changed. Refresh the list and try again.
+network.none	No saved Ethernet or Wi-Fi profiles.
+network.hint	Separate addresses and routes with commas. Disabling IPv4 or IPv6 clears its addresses, gateway, DNS and routes.
+network.state.connected	Connected
+network.state.disconnected	Disconnected
+network.state.unmanaged	Unmanaged by NetworkManager
+network.state.unavailable	Unavailable
+network.hidden	Hidden network
+network.hidden_hint	Enter the exact network name (up to 32 bytes). Leave the password blank for an open network.

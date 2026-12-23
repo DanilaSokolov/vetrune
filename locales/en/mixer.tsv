@@ -1,0 +1,20 @@
+mixer.title	Audio Mixer
+mixer.output	Output
+mixer.outputs	Output devices
+mixer.inputs	Input devices
+mixer.applications	Applications
+mixer.profiles	Device profiles
+mixer.default	Default device
+mixer.refresh	Refresh
+mixer.no_outputs	No output devices
+mixer.no_devices	No audio devices
+mixer.no_streams	No active application streams
+mixer.recording	Recording
+mixer.no_recordings	No active recording streams
+mixer.checking	Checking audio devices…
+mixer.unavailable	Audio service unavailable
+mixer.failed	Could not read the audio mixer
+mixer.timeout	Audio service timed out
+mixer.mute	Mute
+mixer.unmute	Unmute
+mixer.pactl	Install pactl and enable the PulseAudio service or pipewire-pulse to mix individual applications.
