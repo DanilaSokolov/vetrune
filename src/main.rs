@@ -57,6 +57,7 @@ mod recovery;
 mod screens;
 mod security;
 mod settings;
+mod storage;
 mod store;
 mod syntax;
 mod sysinfo;
@@ -621,6 +622,8 @@ fn main() -> eframe::Result {
     accessibility::autostart();
     #[cfg(target_os = "linux")]
     portal::start();
+    #[cfg(target_os = "linux")]
+    storage::start_automount();
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_decorations(false)

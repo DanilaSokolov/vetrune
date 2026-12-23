@@ -190,3 +190,14 @@ Natural scrolling	Natural scrolling
 Disable touchpad while typing	Disable touchpad while typing
 Pointer speed	Pointer speed
 Changes apply immediately to the active touchpad.	Changes apply immediately to the active touchpad.
+storage.heading	Removable drives
+storage.auto	Mount USB drives automatically
+storage.hint	New data volumes mount in an unlocked desktop session. Open them in Files. No applications are launched.
+storage.ready	Drive mounted
+storage.failed	Could not mount drive
+storage.retry	Open Files to try mounting it manually.
+storage.removed	Safe to disconnect the drive.
+storage.busy	The drive is in use. Close files and finish copying before trying again.
+storage.eject_failed	Could not safely remove the drive. Leave it connected.
+storage.changed	The device changed. Select it again.
+storage.offline	The disk service is unavailable.

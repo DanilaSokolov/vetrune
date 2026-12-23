@@ -11,7 +11,7 @@ Run it on Arch Linux with `pacman`, `repo-add` and `gnupg` installed:
 chmod +x arch/repo/publish-signed.sh
 arch/repo/publish-signed.sh \
   --key '<full-existing-maintainer-fingerprint>' \
-  --package ./vetrune-desktop-0.8.0-1-x86_64.pkg.tar.zst \
+  --package ./vetrune-desktop-0.8.1-1-x86_64.pkg.tar.zst \
   --output "$HOME/.local/share/vetrune-repository"
 ```
 

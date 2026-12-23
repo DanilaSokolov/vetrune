@@ -60,6 +60,7 @@ anaconda-gui
 anaconda-webui
 NetworkManager
 NetworkManager-wifi
+udisks2
 alsa-utils
 dbus-daemon
 fontconfig

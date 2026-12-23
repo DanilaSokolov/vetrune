@@ -1,6 +1,6 @@
 pkgbase = vetrune-desktop-git
 	pkgdesc = Vetrune Desktop native Linux session
-	pkgver = 0.8.0
+	pkgver = 0.8.1
 	pkgrel = 1
 	url = https://github.com/DanilaSokolov/vetrune
 	arch = x86_64
@@ -21,6 +21,7 @@ pkgbase = vetrune-desktop-git
 	depends = cage
 	depends = dbus
 	depends = systemd
+	depends = udisks2
 	depends = at-spi2-core
 	depends = xdg-desktop-portal
 	depends = libdrm

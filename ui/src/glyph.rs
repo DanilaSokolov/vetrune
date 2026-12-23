@@ -30,6 +30,7 @@ pub const KEYS: &[&str] = &[
     "pictures",
     "trash",
     "drive",
+    "eject",
     "star",
     "clock",
     "tag",
@@ -51,6 +52,14 @@ pub fn draw(p: &Painter, c: Pos2, size: f32, key: &str, color: Color32) {
     let q = |x: f32, y: f32| point(c, s, x, y);
 
     match key {
+        "eject" => {
+            p.add(Shape::convex_polygon(
+                vec![q(2., 14.), q(12., 3.), q(22., 14.)],
+                color,
+                Stroke::NONE,
+            ));
+            p.rect_filled(Rect::from_min_max(q(2., 17.), q(22., 21.)), 1., color);
+        }
         "battery" => {
             p.rect_stroke(
                 Rect::from_min_max(q(1., 6.), q(21., 18.)),

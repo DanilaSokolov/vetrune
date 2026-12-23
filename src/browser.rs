@@ -97,6 +97,13 @@ struct Thumbnail {
     last_frame: u64,
 }
 
+#[derive(Clone)]
+struct StorageConfirm {
+    id: String,
+    label: String,
+    partitions: Vec<crate::storage::Volume>,
+}
+
 #[derive(Default)]
 struct Browser {
     home: PathBuf,
@@ -123,6 +130,9 @@ struct Browser {
     preview: Option<crate::preview::Preview>,
     prefs: bool,
     thumbs: std::collections::HashMap<PathBuf, Thumbnail>,
+    storage: Option<crate::storage::Devices>,
+    storage_mounts: Vec<PathBuf>,
+    storage_confirm: Option<StorageConfirm>,
 }
 impl Browser {
     fn load(&mut self, p: PathBuf) -> bool {
@@ -198,6 +208,88 @@ impl Browser {
             Err(e) => self.error = e.to_string(),
         }
     }
+
+    fn storage_open_or_mount(&mut self, id: &str) {
+        let Some(storage) = self.storage.as_mut() else {
+            return;
+        };
+        if storage.busy {
+            return;
+        }
+        let Some(volume) = storage.volumes.iter().find(|volume| volume.id == id) else {
+            return;
+        };
+        if let Some(path) = volume.mount.clone() {
+            self.open(path);
+        } else {
+            self.error.clear();
+            storage.mount(id);
+        }
+    }
+
+    fn confirm_storage_eject(&mut self, id: &str) {
+        let Some(storage) = self.storage.as_ref() else {
+            return;
+        };
+        if storage.busy {
+            return;
+        }
+        let Some(volume) = storage.volumes.iter().find(|volume| volume.id == id) else {
+            return;
+        };
+        if volume.mount.is_none() && !volume.can_eject && !volume.can_power_off {
+            return;
+        }
+        let partitions = storage
+            .volumes
+            .iter()
+            .filter(|candidate| {
+                candidate.id == volume.id
+                    || (!volume.drive.is_empty() && candidate.drive == volume.drive)
+            })
+            .cloned()
+            .collect();
+        self.storage_confirm = Some(StorageConfirm {
+            id: volume.id.clone(),
+            label: Self::storage_label(volume),
+            partitions,
+        });
+    }
+
+    fn storage_refresh(&mut self) {
+        if let Some(storage) = self.storage.as_ref()
+            && !storage.busy
+        {
+            storage.refresh();
+        }
+    }
+
+    fn storage_label(volume: &crate::storage::Volume) -> String {
+        if !volume.label.trim().is_empty() {
+            return volume.label.clone();
+        }
+        volume
+            .device
+            .rsplit('/')
+            .next()
+            .filter(|name| !name.is_empty())
+            .or_else(|| volume.drive.rsplit('/').next())
+            .unwrap_or("Removable drive")
+            .to_owned()
+    }
+
+    fn storage_subtitle(volume: &crate::storage::Volume) -> String {
+        let mut parts = Vec::with_capacity(2);
+        if let Some(path) = &volume.mount {
+            parts.push(path.display().to_string());
+        } else if !volume.filesystem.trim().is_empty() {
+            parts.push(volume.filesystem.clone());
+        }
+        if volume.size > 0 {
+            parts.push(size(volume.size));
+        }
+        parts.join(" · ")
+    }
 }
 use crate::{fileops, foldericons, glyph::draw, preview::Preview};
 use std::path::Path;
@@ -243,6 +335,188 @@ fn icon_at(ui: &mut Ui, center: Pos2, key: &str, tip: &str, on: bool) -> Respons
         tr(tip),
         on,
     )
+}
+
+impl Browser {
+    fn storage_menu(&mut self, response: &Response, volume: &crate::storage::Volume) {
+        Popup::context_menu(response)
+            .frame(menu_frame())
+            .show(|ui| {
+                Self::menu_style(ui);
+                let busy = self.storage.as_ref().is_none_or(|storage| storage.busy);
+                let mounted = volume.mount.is_some();
+                let primary = if mounted { "Open" } else { "Mount" };
+                if ui.add_enabled(!busy, Button::new(tr(primary))).clicked() {
+                    self.storage_open_or_mount(&volume.id);
+                    ui.close();
+                }
+                if volume.mount.is_some() || volume.can_eject || volume.can_power_off {
+                    if ui
+                        .add_enabled(!busy, Button::new(RichText::new(tr("Safely Remove…"))))
+                        .clicked()
+                    {
+                        self.confirm_storage_eject(&volume.id);
+                        ui.close();
+                    }
+                }
+            });
+    }
+
+    fn storage_sidebar(&mut self, ui: &mut Ui, painter: &Painter, sr: Rect, sw: f32, y: &mut f32) {
+        let Some(storage) = &self.storage else { return };
+        let available = storage.available;
+        let busy = storage.busy;
+        let volumes = storage.volumes.clone();
+        let heading = Rect::from_min_size(pos2(sr.left() + 9., *y), vec2(sw - 18., 30.));
+        text(
+            painter,
+            heading.left_center() + vec2(9., 0.),
+            Align2::LEFT_CENTER,
+            tr("Removable drives"),
+            12.,
+            DIM,
+        );
+        let refresh = ui.put(
+            Rect::from_center_size(
+                pos2(heading.right() - 15., heading.center().y),
+                Vec2::splat(28.),
+            ),
+            Button::new(RichText::new("↻").size(16.)).frame(false),
+        );
+        if refresh
+            .on_hover_text(tr("Refresh removable drives"))
+            .clicked()
+            && !busy
+        {
+            self.storage_refresh();
+        }
+        *y += 30.;
+
+        if !available {
+            text(
+                painter,
+                pos2(sr.left() + 18., *y + 14.),
+                Align2::LEFT_CENTER,
+                tr("Removable storage unavailable"),
+                11.,
+                DIM,
+            );
+            return;
+        } else if volumes.is_empty() {
+            text(
+                painter,
+                pos2(sr.left() + 18., *y + 14.),
+                Align2::LEFT_CENTER,
+                tr("No removable drives"),
+                11.,
+                DIM,
+            );
+            *y += 30.;
+        }
+
+        let list_height = (sr.bottom() - *y - 4.).max(1.);
+        let list_rect = Rect::from_min_size(pos2(sr.left() + 9., *y), vec2(sw - 18., list_height));
+        ui.scope_builder(UiBuilder::new().max_rect(list_rect), |ui| {
+            ScrollArea::vertical()
+                .id_salt("removable-volumes")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let painter = ui.painter().clone();
+                    for volume in volumes.iter() {
+                        let (row, _) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
+                        let hit_row = row.with_max_x(
+                            if volume.mount.is_some() || volume.can_eject || volume.can_power_off {
+                                row.right() - 31.
+                            } else {
+                                row.right()
+                            },
+                        );
+                        let h = ui.interact(
+                            hit_row,
+                            Id::new(("removable-volume", &volume.id)),
+                            Sense::click(),
+                        );
+                        if h.hovered()
+                            || volume
+                                .mount
+                                .as_ref()
+                                .is_some_and(|p| self.path.starts_with(p))
+                        {
+                            painter.rect_filled(
+                                row,
+                                10,
+                                Color32::from_black_alpha(if h.hovered() { 9 } else { 21 }),
+                            );
+                        }
+                        crate::glyph::draw(
+                            &painter,
+                            row.left_center() + vec2(13., 0.),
+                            17.,
+                            "drive",
+                            crate::theme::accent(),
+                        );
+                        let label = Self::storage_label(volume);
+                        let subtitle = Self::storage_subtitle(volume);
+                        let label_rect = Rect::from_min_max(
+                            row.left_top() + vec2(29., 2.),
+                            pos2(
+                                row.right()
+                                    - if volume.mount.is_some()
+                                        || volume.can_eject
+                                        || volume.can_power_off
+                                    {
+                                        34.
+                                    } else {
+                                        7.
+                                    },
+                                row.top() + 18.,
+                            ),
+                        );
+                        painter.with_clip_rect(label_rect).text(
+                            label_rect.left_top(),
+                            Align2::LEFT_TOP,
+                            label,
+                            FontId::proportional(13.),
+                            INK,
+                        );
+                        if !subtitle.is_empty() {
+                            let subtitle_rect = Rect::from_min_max(
+                                pos2(label_rect.left(), row.top() + 17.),
+                                pos2(label_rect.right(), row.bottom() - 1.),
+                            );
+                            painter.with_clip_rect(subtitle_rect).text(
+                                subtitle_rect.left_bottom() + vec2(0., -1.),
+                                Align2::LEFT_BOTTOM,
+                                subtitle,
+                                FontId::proportional(10.),
+                                DIM,
+                            );
+                        }
+                        if (volume.mount.is_some() || volume.can_eject || volume.can_power_off)
+                            && !busy
+                        {
+                            let eject = crate::theme::palette().icon_button_at(
+                                ui,
+                                Id::new(("eject-volume", &volume.id)),
+                                row.right_center() - vec2(16., 0.),
+                                "eject",
+                                tr("Safely Remove…"),
+                                false,
+                            );
+                            if eject.clicked() {
+                                self.confirm_storage_eject(&volume.id);
+                            }
+                        }
+                        if h.clicked() {
+                            self.storage_open_or_mount(&volume.id);
+                        }
+                        self.storage_menu(&h, volume);
+                        ui.add_space(2.);
+                    }
+                });
+        });
+    }
 }
 
 impl Browser {
@@ -680,6 +954,56 @@ impl eframe::App for Browser {
         [0.; 4]
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        if self.storage.is_none() {
+            self.storage = Some(crate::storage::Devices::new(ctx));
+        }
+        if let Some(storage) = &mut self.storage
+            && storage.poll()
+        {
+            let current: Vec<_> = storage
+                .volumes
+                .iter()
+                .filter_map(|v| v.mount.clone())
+                .collect();
+            let mut removed = std::mem::replace(&mut self.storage_mounts, current);
+            removed.retain(|path| !self.storage_mounts.contains(path));
+            let gone = |path: &PathBuf| removed.iter().any(|root| path.starts_with(root));
+            let open = storage.take_open();
+            if gone(&self.path) {
+                self.open(self.home.clone());
+                self.preview = None;
+            }
+            if let Some(Edit::NewFile(path) | Edit::NewFolder(path) | Edit::Rename(path)) =
+                &self.edit
+                && gone(path)
+            {
+                self.edit = None;
+                self.name.clear();
+            }
+            if self
+                .confirm
+                .as_ref()
+                .is_some_and(|paths| paths.iter().any(gone))
+            {
+                self.confirm = None;
+            }
+            self.past.retain(|path| !gone(path));
+            self.future.retain(|path| !gone(path));
+            for tab in &mut self.tabs {
+                if gone(tab) {
+                    *tab = self.home.clone();
+                }
+            }
+            self.selected = self.selected.take().filter(|path| !gone(path));
+            self.clip = self.clip.take().filter(|(path, _)| !gone(path));
+            if let Some(path) = open {
+                if path.is_dir() {
+                    self.open(path);
+                } else {
+                    self.error = tr("Mounted drive is no longer available").into();
+                }
+            }
+        }
         // Keep the previous frame for scrolling and discard off-screen textures
         // without flushing the visible set in large or maximized windows.
         let frame = ctx.cumulative_frame_nr();
@@ -709,6 +1033,7 @@ impl eframe::App for Browser {
         let titles = ["Icons", "List", "Columns", "Gallery"];
         let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
         if self.confirm.is_none()
+            && self.storage_confirm.is_none()
             && self.preview.is_none()
             && self.edit.is_none()
             && !Popup::is_any_open(ctx)
@@ -819,6 +1144,7 @@ impl eframe::App for Browser {
                     self.side = false;
                 }
                 let mut y = sr.top() + 54.;
+                let row_height = ((sr.height() - 128.) / 12.).clamp(22., 33.);
                 for (title, key, dir) in [
                     ("Favorites", "", ""),
                     ("Home", "home", ""),
@@ -833,7 +1159,10 @@ impl eframe::App for Browser {
                     ("Linux", "drive", "/"),
                     ("Trash", "trash", ".local/share/Trash/files"),
                 ] {
-                    let r = Rect::from_min_size(pos2(sr.left() + 9., y), vec2(sw - 18., 31.));
+                    let r = Rect::from_min_size(
+                        pos2(sr.left() + 9., y),
+                        vec2(sw - 18., row_height - 2.),
+                    );
                     if key.is_empty() {
                         text(
                             &p,
@@ -843,7 +1172,7 @@ impl eframe::App for Browser {
                             12.,
                             DIM,
                         );
-                        y += 29.;
+                        y += row_height - 4.;
                         continue;
                     }
                     let dest = if dir.is_empty() {
@@ -901,8 +1230,9 @@ impl eframe::App for Browser {
                             Err(e) => self.error = e.to_string(),
                         }
                     }
-                    y += 33.;
+                    y += row_height;
                 }
+                self.storage_sidebar(ui, &p, sr, sw, &mut y);
             }
             crate::accessibility::window_controls(ui, bounds.min + vec2(20., 24.));
             let bar = Rect::from_min_size(
@@ -1047,15 +1377,23 @@ impl eframe::App for Browser {
                 body.min.y += 34.;
             }
             let status = body.left_bottom() - vec2(0., 14.);
-            let status_error = self.edit.is_none() && !self.error.is_empty();
-            let msg = if !status_error {
-                format!(
-                    "{}    ·    {}",
-                    crate::i18n::item_count(items.len()),
-                    self.path.display()
-                )
+            let message = self
+                .storage
+                .as_ref()
+                .and_then(|storage| storage.message(ctx));
+            let (msg, color) = if self.edit.is_none() && !self.error.is_empty() {
+                (self.error.clone(), Color32::DARK_RED)
+            } else if let Some((message, color)) = message {
+                (message.to_owned(), color)
             } else {
-                self.error.clone()
+                (
+                    format!(
+                        "{}    ·    {}",
+                        crate::i18n::item_count(items.len()),
+                        self.path.display()
+                    ),
+                    DIM,
+                )
             };
             text(
                 &ui.painter_at(body),
@@ -1063,11 +1401,7 @@ impl eframe::App for Browser {
                 Align2::LEFT_CENTER,
                 &msg,
                 12.,
-                if !status_error {
-                    DIM
-                } else {
-                    Color32::DARK_RED
-                },
+                color,
             );
             body.max.y -= 34.;
             ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
@@ -1315,6 +1649,54 @@ impl eframe::App for Browser {
                             if let Err(e) = result {
                                 self.error = e.to_string();
                             }
+                        }
+                    });
+                });
+        }
+        if let Some(confirm) = self.storage_confirm.clone() {
+            Modal::new(Id::new("remove-storage"))
+                .frame(dialog())
+                .show(ctx, |ui| {
+                    ui.set_max_width(360.);
+                    ui.heading(tr("Safely remove drive?"));
+                    ui.label(format!("{}: {}", tr("Drive"), confirm.label));
+                    ui.label(tr("storage.confirm"));
+                    ScrollArea::vertical().max_height(145.).show(ui, |ui| {
+                        for partition in &confirm.partitions {
+                            let label = Self::storage_label(partition);
+                            let device = if partition.device.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" ({})", partition.device)
+                            };
+                            ui.label(format!("• {label}{device}"));
+                        }
+                    });
+                    ui.add_space(5.);
+                    let busy = self.storage.as_ref().is_none_or(|storage| storage.busy);
+                    if busy {
+                        ui.colored_label(Color32::DARK_RED, tr("Storage operation in progress"));
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button(tr("Cancel")).clicked()
+                            || ctx.input(|i| i.key_pressed(Key::Escape))
+                        {
+                            self.storage_confirm = None;
+                        }
+                        if ui
+                            .add_enabled(
+                                !busy,
+                                Button::new(
+                                    RichText::new(tr("Safely Remove")).color(Color32::DARK_RED),
+                                ),
+                            )
+                            .clicked()
+                        {
+                            if let Some(storage) = &mut self.storage {
+                                self.error.clear();
+                                storage.eject(&confirm.id, &confirm.partitions);
+                            }
+                            self.storage_confirm = None;
                         }
                     });
                 });

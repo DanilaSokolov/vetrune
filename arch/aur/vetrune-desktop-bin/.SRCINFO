@@ -1,6 +1,6 @@
 pkgbase = vetrune-desktop-bin
 	pkgdesc = Vetrune Desktop native Linux session
-	pkgver = 0.7.1
+	pkgver = 0.8.0
 	pkgrel = 1
 	url = https://github.com/DanilaSokolov/vetrune
 	arch = x86_64
@@ -73,15 +73,15 @@ pkgbase = vetrune-desktop-bin
 	optdepends = vulkan-intel: Intel Vulkan driver
 	optdepends = nvidia-utils: proprietary NVIDIA Vulkan driver
 	optdepends = vulkan-nouveau: NVIDIA NVK Vulkan driver
-	provides = vetrune-desktop=0.7.1
+	provides = vetrune-desktop=0.8.0
 	conflicts = vetrune-desktop
-	noextract = vetrune-desktop-0.7.1-1-x86_64.pkg.tar.zst
+	noextract = vetrune-desktop-0.8.0-1-x86_64.pkg.tar.zst
 	options = !strip
 	options = !debug
 	backup = etc/xdg/xdg-desktop-portal-wlr/Vetrune
 	backup = etc/pam.d/vetrune-lock
 	backup = etc/pam.d/vetrune-fingerprint
-	source = https://github.com/DanilaSokolov/vetrune/releases/download/v0.7.1/vetrune-desktop-0.7.1-1-x86_64.pkg.tar.zst
-	sha256sums = a69599372f87b045e9eef708f92778267ba8b6f5068de567a6ceb2c678353f96
+	source = https://github.com/DanilaSokolov/vetrune/releases/download/v0.8.0/vetrune-desktop-0.8.0-1-x86_64.pkg.tar.zst
+	sha256sums = 37da028aa99e83d3fd8073eebec179abd0f558a7cacdd68946dd9fd6adcb0db2
 
 pkgname = vetrune-desktop-bin

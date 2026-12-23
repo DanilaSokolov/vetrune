@@ -44,6 +44,7 @@ const BOOTSTRAP: &[&str] = &[
     "networkmanager",
     "sudo",
     "greetd",
+    "udisks2",
     "libdrm",
     "libinput",
     "seatd",

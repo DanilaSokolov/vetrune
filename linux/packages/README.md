@@ -4,7 +4,7 @@
 the target machine. From the repository root run the following command.
 
 ```sh
-linux/packages/build.sh /tmp/bin /tmp/dist 0.8.0 1
+linux/packages/build.sh /tmp/bin /tmp/dist 0.8.1 1
 ```
 
 Use the optional fifth argument to select the build format. `deb` creates the
@@ -22,8 +22,8 @@ lock-auth
 ```
 
 With `both`, the output directory receives
-`vetrune-desktop_0.8.0-1_amd64.deb` and
-`vetrune-desktop-0.8.0-1.x86_64.rpm`. With `deb` or `rpm`, only the selected
+`vetrune-desktop_0.8.1-1_amd64.deb` and
+`vetrune-desktop-0.8.1-1.x86_64.rpm`. With `deb` or `rpm`, only the selected
 archive and its standalone `.run` installer are created.
 
 The Debian build needs `dpkg-deb`. The Fedora build needs `rpmbuild`. The RPM command
@@ -60,8 +60,8 @@ For each selected format the build also creates a standalone x86_64 Linux
 installer containing the Rust wizard and the corresponding package from the
 same build.
 
-- `Vetrune-Debian-0.8.0-1-x86_64.run` for Debian 13
-- `Vetrune-Fedora-0.8.0-1-x86_64.run` for Fedora 44
+- `Vetrune-Debian-0.8.1-1-x86_64.run` for Debian 13
+- `Vetrune-Fedora-0.8.1-1-x86_64.run` for Fedora 44
 
 Check the release digest separately before launching the installer. The
 embedded SHA-256 detects damage to the package and does not authenticate the

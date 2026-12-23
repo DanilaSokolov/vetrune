@@ -162,6 +162,23 @@ pub fn wayland() -> bool {
     vetrune_socket().is_some()
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn session_unlocked() -> bool {
+    let Some(socket) = vetrune_socket() else {
+        return false;
+    };
+    let Ok(mut stream) = UnixStream::connect(socket) else {
+        return false;
+    };
+    let mut response = String::new();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .is_ok()
+        && writeln!(stream, "session-unlocked").is_ok()
+        && stream.take(16).read_to_string(&mut response).is_ok()
+        && response == "yes"
+}
+
 type Snapshot = (String, Vec<WindowInfo>, u8);
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

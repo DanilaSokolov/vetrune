@@ -74,7 +74,7 @@ printf 'STAGE packages\n'
 mkdir -p "$target/var/cache/pacman/pkg"
 pacstrap_packages=(
     base "$kernel_name" linux-firmware systemd grub
-    networkmanager sudo greetd cage dbus libdrm libinput seatd
+    networkmanager sudo greetd cage dbus udisks2 libdrm libinput seatd
     coreutils util-linux xorg-server-xvfb xorg-xauth xdotool
     wayland libxkbcommon libxkbcommon-x11 libx11 libxcursor libxi libxrandr libxtst
     mesa libglvnd vulkan-icd-loader vulkan-swrast vulkan-tools mesa-utils

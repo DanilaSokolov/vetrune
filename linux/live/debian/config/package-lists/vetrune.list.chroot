@@ -12,6 +12,7 @@ dbus
 dbus-x11
 dbus-user-session
 network-manager
+udisks2
 wpasupplicant
 polkitd
 pkexec

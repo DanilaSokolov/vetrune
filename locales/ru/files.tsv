@@ -75,6 +75,19 @@ more	ещё
 Favorites	Избранное
 Nothing selected	Ничего не выбрано
 More	Ещё
+Removable drives	Съёмные накопители
+Removable drive	Съёмный накопитель
+Removable storage unavailable	Служба дисков недоступна
+No removable drives	Съёмных накопителей нет
+Refresh removable drives	Обновить список накопителей
+Storage operation in progress	Выполняется операция с накопителем
+Mounted drive is no longer available	Подключённый накопитель больше недоступен
+Mount	Подключить
+Safely Remove…	Безопасно извлечь…
+Safely Remove	Безопасно извлечь
+Safely remove drive?	Безопасно извлечь накопитель?
+Drive	Накопитель
+storage.confirm	Все подключённые разделы этого диска будут отключены.
 items.one	элемент
 items.few	элемента
 items.many	элементов

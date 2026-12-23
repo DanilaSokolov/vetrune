@@ -78,6 +78,14 @@ else
     }
     sed -i -E "s/^pkgver=.*/pkgver=$version/" "$git_recipe"
     if [[ -n $binary_sha256 ]]; then
+        # A repackaged release needs the same runtime dependencies as its
+        # tagged Arch package. Keep the pinned recipe intact on git-only updates.
+        dependencies=$(sed -n '/^depends=(/ ,/^)/p' "$repo_root/arch/PKGBUILD")
+        [[ $dependencies == 'depends=('*')' ]] || {
+            echo "Missing runtime dependency list in arch/PKGBUILD" >&2
+            exit 1
+        }
+        sed -i -e '/^depends=(/r /dev/stdin' -e '/^depends=(/,/^)/d' "$bin_recipe" <<<"$dependencies"
         sed -i -E "s/^pkgver=.*/pkgver=$version/" "$bin_recipe"
         sed -i -E "s/^sha256sums=\('[^']*'\)/sha256sums=('${binary_sha256}')/" "$bin_recipe"
     fi

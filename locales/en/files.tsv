@@ -75,6 +75,19 @@ more	more
 Favorites	Favorites
 Nothing selected	Nothing selected
 More	More
+Removable drives	Removable drives
+Removable drive	Removable drive
+Removable storage unavailable	Removable storage unavailable
+No removable drives	No removable drives
+Refresh removable drives	Refresh removable drives
+Storage operation in progress	Storage operation in progress
+Mounted drive is no longer available	Mounted drive is no longer available
+Mount	Mount
+Safely Remove…	Safely Remove…
+Safely Remove	Safely Remove
+Safely remove drive?	Safely remove drive?
+Drive	Drive
+storage.confirm	All mounted volumes on this drive will be unmounted.
 items.one	item
 items.few	items
 items.many	items

@@ -1,7 +1,17 @@
-# Vetrune 0.8.0 release guide
+# Vetrune 0.8 release guide
 
-The work planned for 0.8.0 through 0.8.2 is grouped into one 0.8.0 release.
 Keep another login session available while evaluating direct DRM output.
+
+## USB storage in 0.8.1
+
+Connect a flash drive or external USB SSD while the desktop is unlocked.
+Open **Files → Removable drives** to browse the mounted volumes. To mount
+drives manually, turn off automatic mounting in **Settings → General**.
+
+Choose **Safely Remove** to review the partitions on the drive. Wait for
+confirmation before disconnecting it. If the drive is busy, finish any
+transfers and close files or terminals using the drive, then retry.
+See [UDisks2 requirements and limitations](platform.md#removable-storage).
 
 ## Session and window management
 

@@ -38,6 +38,7 @@ pub struct Config {
     pub wallpaper: usize,
     pub clock24: bool,
     pub seconds: bool,
+    pub automount: bool,
     pub gestures: bool,
     pub tap_to_click: bool,
     pub natural_scroll: bool,
@@ -61,6 +62,7 @@ impl Default for Config {
             wallpaper: 0,
             clock24: true,
             seconds: false,
+            automount: true,
             gestures: true,
             tap_to_click: true,
             natural_scroll: true,
@@ -101,7 +103,8 @@ impl Config {
         let panels = serde_json::to_string(&self.panels)
             .expect("panel settings contain only integers and flags");
         let text = format!(
-            "{text}panels={panels}\napp_scheme={}\n",
+            "{text}panels={panels}\nautomount={}\napp_scheme={}\n",
+            self.automount as u8,
             self.app_scheme.name()
         );
         let flags = |v: Option<bool>| v.map(|b| if b { "1" } else { "0" }).unwrap_or("auto");
@@ -177,6 +180,7 @@ fn parse_config(text: &str) -> Config {
             }
             "clock24" => config.clock24 = parse_bool(value, config.clock24),
             "seconds" => config.seconds = parse_bool(value, config.seconds),
+            "automount" => config.automount = parse_bool(value, config.automount),
             "gestures" => config.gestures = parse_bool(value, config.gestures),
             "tap_to_click" => config.tap_to_click = parse_bool(value, config.tap_to_click),
             "natural_scroll" => config.natural_scroll = parse_bool(value, config.natural_scroll),
@@ -800,6 +804,18 @@ fn preferences(
             if page == Page::General {
                 ui.add_space(12.);
                 crate::i18n::picker(ui);
+                ui.add_space(12.);
+                card.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.strong(crate::i18n::tr("storage.heading"));
+                    crate::theme::palette().toggle(
+                        ui,
+                        scale,
+                        crate::i18n::tr("storage.auto"),
+                        &mut cfg.automount,
+                    );
+                    ui.small(crate::i18n::tr("storage.hint"));
+                });
             }
         });
 }

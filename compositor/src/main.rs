@@ -233,6 +233,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let _ = reply.send(String::new());
                         return;
                     }
+                    if line.trim() == "session-unlocked" {
+                        #[cfg(all(target_os = "linux", feature = "drm"))]
+                        if direct && data.state.screens.suspended {
+                            let _ = reply.send(String::new());
+                            return;
+                        }
+                        let _ = reply.send("yes".into());
+                        return;
+                    }
                     if line.trim() == "end-session" {
                         if let Err(e) = data.state.save_session() {
                             eprintln!("Could not save session: {e}");

@@ -66,6 +66,28 @@ The shell owns the panel, tray, launcher and permission windows. It uses Linux s
 - [Layer surfaces](../compositor/src/layers.rs) use wlr-layer-shell. Output selection, reserved space, pointer input and keyboard focus are separate from normal window management.
 - [Fonts](../src/theme.rs) use outline fallbacks after the primary family, including compatible TTC faces. Install Noto Sans CJK and an outline emoji or symbol face for broader coverage. Fractional zoom is applied when sizing the window and its contents. The egui atlas is monochrome. Color emoji, LCD subpixel rendering and platform-specific hinting are still open work.
 
+## Removable storage
+
+Starting with 0.8.1, the shell listens for UDisks2 events on the system bus. Automatic
+mounting defaults to on for newly attached data volumes during an active,
+unlocked Vetrune login. Existing drives are listed when Files starts.
+Restarting the shell leaves manually unmounted drives alone. Live installation
+sessions and nested previews skip automatic mounting.
+
+The shell respects the [block device hints](https://storaged.org/doc/udisks2-api/latest/gdbus-org.freedesktop.UDisks2.Block.html)
+and requests `nodev,nosuid,noexec` for automatic mounts without an interactive
+authorization prompt. Use **Files** to mount a listed volume manually if
+authorization is needed. Filesystem support depends on the host. Unlocking
+encrypted media is outside this implementation.
+
+Removal applies to the physical drive. Vetrune asks UDisks2 to
+[unmount](https://storaged.org/doc/udisks2-api/latest/gdbus-org.freedesktop.UDisks2.Filesystem.html)
+the mounted data volumes normally and checks the drive again before requesting
+[power off or eject](https://storaged.org/doc/udisks2-api/latest/gdbus-org.freedesktop.UDisks2.Drive.html)
+where supported. If any partition is busy, keep the drive connected, close
+open files and terminal sessions using that drive, then retry. A failed
+operation can leave some partitions unmounted.
+
 ## Login and activation
 
 A packaged login uses the existing user bus when available. The compositor exports the real Wayland socket and the optional XWayland display and authority through [dbus-update-activation-environment](https://dbus.freedesktop.org/doc/dbus-update-activation-environment.1.html). The shell registers its portal backend before starting [vetrune-session.target](../share/systemd/user/vetrune-session.target). The target joins the graphical session and requests [XDG autostart](https://man.archlinux.org/man/systemd-xdg-autostart-generator.8.en). The tray and Polkit agent run in the shell. The compositor owns the clipboard.

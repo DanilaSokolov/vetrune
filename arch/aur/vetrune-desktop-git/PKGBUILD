@@ -2,7 +2,7 @@ pkgname=vetrune-desktop-git
 url='https://github.com/DanilaSokolov/vetrune'
 provides=('vetrune-desktop')
 conflicts=('vetrune-desktop')
-pkgver=0.8.0
+pkgver=0.8.1
 pkgrel=1
 backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
@@ -24,6 +24,7 @@ depends=(
     'cage'
     'dbus'
     'systemd'
+    'udisks2'
     'at-spi2-core'
     'xdg-desktop-portal'
     'libdrm'
