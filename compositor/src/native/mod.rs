@@ -419,6 +419,9 @@ pub(super) fn init(
                         // this freshly committed frame is the final visible
                         // one before the connector power-down.
                         state.screens.arm_dpms();
+                        if let Some(ack) = state.screens.sleep_ack.take() {
+                            let _ = ack.send(());
+                        }
                         state.screens.suspend_dpms();
                     }
                     state.presented += count;

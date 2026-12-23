@@ -1,6 +1,6 @@
 pkgname=vetrune-desktop-bin
 url='https://github.com/DanilaSokolov/vetrune'
-pkgver=0.7.0
+pkgver=0.7.1
 pkgrel=1
 backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
@@ -85,7 +85,7 @@ optdepends=(
 _asset="vetrune-desktop-${pkgver}-1-x86_64.pkg.tar.zst"
 source=("$url/releases/download/v$pkgver/$_asset")
 noextract=("$_asset")
-sha256sums=('9f1e3e79b757129c90c0be312903ff2920e0d62ebfed88d145ca59f4bdcddff2')
+sha256sums=('a69599372f87b045e9eef708f92778267ba8b6f5068de567a6ceb2c678353f96')
 
 package() {
     bsdtar -xpf "$srcdir/$_asset" -C "$pkgdir" etc usr

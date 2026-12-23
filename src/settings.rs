@@ -23,7 +23,7 @@ impl AppScheme {
 }
 
 /// Settings persisted by the Vetrune shell and its standalone Settings app.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub theme: String,
     pub app_scheme: AppScheme,
@@ -38,6 +38,11 @@ pub struct Config {
     pub wallpaper: usize,
     pub clock24: bool,
     pub seconds: bool,
+    pub gestures: bool,
+    pub tap_to_click: bool,
+    pub natural_scroll: bool,
+    pub disable_while_typing: bool,
+    pub pointer_speed: f32,
 }
 
 impl Default for Config {
@@ -56,6 +61,11 @@ impl Default for Config {
             wallpaper: 0,
             clock24: true,
             seconds: false,
+            gestures: true,
+            tap_to_click: true,
+            natural_scroll: true,
+            disable_while_typing: true,
+            pointer_speed: 0.0,
         }
     }
 }
@@ -76,15 +86,24 @@ impl Config {
 
     pub fn save(&self) {
         let text = format!(
-            "classic={}\nmagnify={}\nwallpaper={}\nclock24={}\nseconds={}\n",
+            "classic={}\nmagnify={}\nwallpaper={}\nclock24={}\nseconds={}\ngestures={}\ntap_to_click={}\nnatural_scroll={}\ndisable_while_typing={}\npointer_speed={}\n",
             self.classic as u8,
             self.magnify as u8,
             self.wallpaper.min(crate::wallpapers::LAST),
             self.clock24 as u8,
             self.seconds as u8,
+            self.gestures as u8,
+            self.tap_to_click as u8,
+            self.natural_scroll as u8,
+            self.disable_while_typing as u8,
+            self.pointer_speed,
         );
-        let panels = serde_json::to_string(&self.panels).expect("panel settings contain only integers and flags");
-        let text = format!("{text}panels={panels}\napp_scheme={}\n", self.app_scheme.name());
+        let panels = serde_json::to_string(&self.panels)
+            .expect("panel settings contain only integers and flags");
+        let text = format!(
+            "{text}panels={panels}\napp_scheme={}\n",
+            self.app_scheme.name()
+        );
         let flags = |v: Option<bool>| v.map(|b| if b { "1" } else { "0" }).unwrap_or("auto");
         let accent = self
             .accent
@@ -108,6 +127,7 @@ impl Config {
         if let Err(err) = crate::preferences::write("settings", text.as_bytes()) {
             eprintln!("Saving settings failed: {err}");
         }
+        crate::windows::session_command("touchpad-reload");
     }
 }
 
@@ -129,11 +149,13 @@ fn parse_config(text: &str) -> Config {
         match key.trim() {
             "theme" if crate::theme::valid_name(value.trim()) => config.theme = value.trim().into(),
             "panels" => config.panels = panels::Panels::parse(value.trim()),
-            "app_scheme" => config.app_scheme = match value.trim() {
-                "light" => AppScheme::Light,
-                "dark" => AppScheme::Dark,
-                _ => AppScheme::Theme,
-            },
+            "app_scheme" => {
+                config.app_scheme = match value.trim() {
+                    "light" => AppScheme::Light,
+                    "dark" => AppScheme::Dark,
+                    _ => AppScheme::Theme,
+                }
+            }
             "accent" => config.accent = crate::theme::parse_color(value.trim()),
             "window_buttons" => {
                 let mut values = value.trim().split(',');
@@ -155,6 +177,21 @@ fn parse_config(text: &str) -> Config {
             }
             "clock24" => config.clock24 = parse_bool(value, config.clock24),
             "seconds" => config.seconds = parse_bool(value, config.seconds),
+            "gestures" => config.gestures = parse_bool(value, config.gestures),
+            "tap_to_click" => config.tap_to_click = parse_bool(value, config.tap_to_click),
+            "natural_scroll" => config.natural_scroll = parse_bool(value, config.natural_scroll),
+            "disable_while_typing" => {
+                config.disable_while_typing = parse_bool(value, config.disable_while_typing)
+            }
+            "pointer_speed" => {
+                config.pointer_speed = value
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(0.)
+                    .clamp(-1., 1.)
+            }
             _ => {}
         }
     }
@@ -182,6 +219,8 @@ enum Page {
     Fingerprint,
     Accessibility,
     Keyboard,
+    Touchpad,
+    Security,
     Power,
 }
 
@@ -190,6 +229,8 @@ impl Page {
         match self {
             Self::Accessibility => "a11y.title",
             Self::Keyboard => "keyboard.title",
+            Self::Touchpad => "Touchpad",
+            Self::Security => "security.title",
             Self::Display => "Displays",
             Self::Overview => "Overview",
             Self::Appearance => "Appearance",
@@ -207,6 +248,8 @@ impl Page {
         match self {
             Self::Accessibility => "eye",
             Self::Keyboard => "keyboard",
+            Self::Touchpad => "touchpad",
+            Self::Security => "shield",
             Self::Display => "gallery",
             Self::Overview => "eye",
             Self::Appearance => "gallery",
@@ -234,6 +277,7 @@ struct SettingsApp {
     controls: crate::controls::Controls,
     power: crate::power::ProfilePanel,
     fingerprint: crate::fingerprint::FingerprintSettings,
+    security: crate::security::SecurityPanel,
     wallpaper_category: usize,
     wallpaper_thumbnails: HashMap<usize, Option<TextureHandle>>,
 }
@@ -266,12 +310,17 @@ pub fn run() -> eframe::Result {
                 info: Default::default(),
                 wallpaper_category: wallpapers::tab_for_wallpaper(config.wallpaper),
                 config,
-                page: Page::Appearance,
+                page: if std::env::args().nth(1).as_deref() == Some("--security") {
+                    Page::Security
+                } else {
+                    Page::Appearance
+                },
                 search: String::new(),
                 themes: crate::theme::catalog(),
                 controls: Default::default(),
                 power: Default::default(),
                 fingerprint: Default::default(),
+                security: Default::default(),
                 wallpaper_thumbnails: HashMap::new(),
             }))
         }),
@@ -350,6 +399,8 @@ impl eframe::App for SettingsApp {
                                 Page::Display,
                                 Page::Power,
                                 Page::Keyboard,
+                                Page::Touchpad,
+                                Page::Security,
                                 Page::Accessibility,
                                 Page::Dock,
                                 Page::Wallpaper,
@@ -423,6 +474,8 @@ impl eframe::App for SettingsApp {
                                         Page::Accessibility => 0x2255d8,
                                         Page::Keyboard => 0x59657a,
                                         Page::Power => 0x17975b,
+                                        Page::Touchpad => 0x7568d9,
+                                        Page::Security => 0x198754,
                                         Page::Dock => 0x367fed,
                                         Page::Wallpaper => 0x16a0b9,
                                         Page::Device(crate::controls::Kind::Wifi) => 0x007aff,
@@ -490,6 +543,14 @@ impl eframe::App for SettingsApp {
                             self.keyboard.show(ui, card, scale);
                             return;
                         }
+                        if self.page == Page::Touchpad {
+                            touchpad_preferences(ui, &mut self.config, card, scale);
+                            return;
+                        }
+                        if self.page == Page::Security {
+                            self.security.show(ui, card, scale);
+                            return;
+                        }
                         if self.page == Page::Power {
                             self.power.settings(ui, card, scale);
                             return;
@@ -540,6 +601,40 @@ impl eframe::App for SettingsApp {
             self.config.save();
         }
     }
+}
+
+fn touchpad_preferences(ui: &mut Ui, cfg: &mut Config, card: Frame, scale: f32) {
+    use crate::i18n::tr;
+    ScrollArea::vertical()
+        .id_salt("touchpad-settings")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            card.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.strong(tr("Touchpad"));
+                ui.add_space(8. * scale);
+                let palette = crate::theme::palette();
+                palette.toggle(ui, scale, tr("Tap to click"), &mut cfg.tap_to_click);
+                palette.toggle(ui, scale, tr("Natural scrolling"), &mut cfg.natural_scroll);
+                palette.toggle(
+                    ui,
+                    scale,
+                    tr("Disable touchpad while typing"),
+                    &mut cfg.disable_while_typing,
+                );
+                ui.add_space(8. * scale);
+                ui.horizontal(|ui| {
+                    ui.label(tr("Pointer speed"));
+                    ui.add(Slider::new(&mut cfg.pointer_speed, -1.0..=1.0).show_value(false));
+                    ui.label(format!("{:.2}", cfg.pointer_speed));
+                });
+                palette.toggle(ui, scale, tr("Three-finger gestures"), &mut cfg.gestures);
+                ui.small(tr(
+                    "Swipe sideways to change workspace, up for Overview, down to return.",
+                ));
+                ui.small(tr("Changes apply immediately to the active touchpad."));
+            });
+        });
 }
 
 fn preferences(

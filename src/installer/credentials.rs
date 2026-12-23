@@ -22,12 +22,26 @@ struct Temporary {
     secret: Secret,
     deadline: Instant,
     created: SystemTime,
+    lock_epoch: Option<Vec<u8>>,
+}
+
+fn lock_epoch() -> std::io::Result<Option<Vec<u8>>> {
+    let Some(path) = preferences::lock_marker() else {
+        return Ok(None);
+    };
+    match std::fs::read(path) {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 impl Temporary {
     fn valid(&self) -> bool {
         // Linux's monotonic clock can pause during suspend.
-        Instant::now() < self.deadline && self.created.elapsed().is_ok_and(|age| age < TTL)
+        Instant::now() < self.deadline
+            && self.created.elapsed().is_ok_and(|age| age < TTL)
+            && lock_epoch().is_ok_and(|epoch| epoch == self.lock_epoch)
     }
 }
 
@@ -91,6 +105,7 @@ impl Credentials {
                     secret,
                     deadline: until,
                     created: SystemTime::now(),
+                    lock_epoch: lock_epoch().map_err(|_| ())?,
                 });
                 let cache = Arc::downgrade(&self.0);
                 // Expire even when the window is hidden and no frames are painted.
@@ -152,30 +167,14 @@ fn keyring(_: Operation<'_>) -> Result<Option<Secret>, ()> {
 // Called only from a worker. Never unlock a collection on the user's behalf.
 #[cfg(target_os = "linux")]
 fn keyring(op: Operation<'_>) -> Result<Option<Secret>, ()> {
-    use secret_service::{EncryptionType, blocking::SecretService};
-    use std::collections::HashMap;
     if !persistent_allowed() || std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
         return Err(());
     }
-    let bus = zbus::blocking::connection::Builder::session()
-        .map_err(|_| ())?
-        .method_timeout(Duration::from_secs(4))
-        .build()
-        .map_err(|_| ())?;
-    let service = SecretService::connect_with_existing(EncryptionType::Dh, bus).map_err(|_| ())?;
+    let service = crate::keyring::connect().map_err(|_| ())?;
     let collection = service.get_default_collection().map_err(|_| ())?;
     collection.ensure_unlocked().map_err(|_| ())?;
-    let machine = std::fs::read_to_string("/etc/machine-id").map_err(|_| ())?;
-    if machine.trim().is_empty() {
-        return Err(());
-    }
-    let uid = unsafe { libc::getuid() }.to_string();
-    let attrs = HashMap::from([
-        ("application", "org.vetrune.Store"),
-        ("purpose", "sudo-install"),
-        ("machine", machine.trim()),
-        ("uid", uid.as_str()),
-    ]);
+    let identity = crate::keyring::StoreIdentity::local().map_err(|_| ())?;
+    let attrs = identity.attributes();
     match op {
         Operation::Probe => {}
         Operation::Write(secret) => {

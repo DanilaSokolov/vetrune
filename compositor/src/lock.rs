@@ -1,6 +1,6 @@
 //! The compositor owns both the lock scene and its keyboard. No client
 //! surface or control socket command can submit credentials or unlock.
-use crate::{preferences, wire, Smallvil};
+use crate::{Smallvil, preferences, wire};
 use smithay::{
     input::keyboard::{keysyms::*, xkb},
     utils::SERIAL_COUNTER,
@@ -11,8 +11,8 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicU64, Ordering},
         Arc,
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -72,6 +72,12 @@ impl Smallvil {
             return false;
         };
         let keys = xkb::State::new(&map);
+        if let Some(path) = preferences::lock_marker() {
+            let epoch = self.start_time.elapsed().as_nanos().to_le_bytes();
+            if let Err(error) = preferences::replace_file(&path, &epoch) {
+                eprintln!("Could not invalidate temporary Store credentials: {error}");
+            }
+        }
         self.clear_clipboard();
         let user = Command::new("/usr/bin/id")
             .arg("-un")
@@ -87,6 +93,15 @@ impl Smallvil {
         let finger = Path::new("/etc/pam.d/vetrune-fingerprint").is_file()
             && fs::read(preferences::path("lock-fingerprint")).is_ok_and(|v| v == b"1");
         let keyboard = self.seat.get_keyboard().unwrap();
+        // Popups may have an active input grab. End it before clearing focus.
+        keyboard.unset_grab(self);
+        if let Some(pointer) = self.seat.get_pointer() {
+            pointer.unset_grab(
+                self,
+                SERIAL_COUNTER.next_serial(),
+                self.start_time.elapsed().as_millis() as u32,
+            );
+        }
         // Release keys that were forwarded before locking. Locked input never
         // enters the application's XKB state (including its tracing hooks).
         for key in keyboard.pressed_keys() {

@@ -1,27 +1,40 @@
 # Local Arch package and repository
 
-This recipe repackages the x86_64 release of Vetrune 0.7.0-1. You can build
-it locally without AUR access. Changes made after the release require a
-build from the main Arch PKGBUILD.
+The binary recipe currently repackages the last published x86_64 release of
+Vetrune 0.7.1-1. The `vetrune-desktop-git` recipe tracks the 0.8.0 development
+line. The binary recipe must not be advanced to 0.8.0 until the release asset
+exists and its SHA-256 has been independently verified.
 
 The package recipe is in
 [`arch/aur/vetrune-desktop-bin`](aur/vetrune-desktop-bin). The release asset
 is pinned to this SHA-256 digest:
 
 ```text
-9f1e3e79b757129c90c0be312903ff2920e0d62ebfed88d145ca59f4bdcddff2
+a69599372f87b045e9eef708f92778267ba8b6f5068de567a6ceb2c678353f96
 ```
 
 ## AUR preparation
 
+After a stable tag is published, the Linux release workflow generates an
+`aur-recipes-<version>-<revision>` artifact. It checks the package digest
+against the verified build, runs `makepkg --verifysource` offline, and
+includes both PKGBUILDs and their hidden `.SRCINFO` files. It does not
+push to AUR. For a manual refresh, run
+`arch/aur/refresh-recipes.sh --version 0.8.0 --binary-sha256 "$digest"`
+from the repository root after verifying the released package.
+
 Both recipes are staged here for review. Neither is published to the AUR by this change. [The Git package](aur/vetrune-desktop-git) builds the current GitHub `main` branch and calculates its version from Git tags. It does not include local changes until they reach that branch. [The binary package](aur/vetrune-desktop-bin) repackages the pinned release above. Install only one variant at a time.
 
-To check the Git recipe on Arch, run as a regular user in a clean build environment.
+To refresh and check both recipes on Arch, run as a regular user in a clean
+build environment. This does not contact or publish to AUR.
 
 ```sh
 cd arch/aur/vetrune-desktop-git
 makepkg --printsrcinfo | diff -u .SRCINFO -
 makepkg -s
+
+cd ../..
+aur/refresh-recipes.sh --check
 ```
 
 Before publishing, check both packages in a clean chroot, compare their file lists and verify upgrades from the previous release. Submit each recipe and its generated `.SRCINFO` to its own AUR repository.
@@ -52,12 +65,12 @@ makepkg --syncdeps --cleanbuild --sign --key "$REPO_KEY_ID"
 ```
 
 The resulting package and detached signature are
-`vetrune-desktop-bin-0.7.0-1-x86_64.pkg.tar.zst` and its `.sig` file. Inspect
+`vetrune-desktop-bin-0.7.1-1-x86_64.pkg.tar.zst` and its `.sig` file. Inspect
 the result before installing it:
 
 ```sh
-pacman -Qip ./vetrune-desktop-bin-0.7.0-1-x86_64.pkg.tar.zst
-pacman -Qlp ./vetrune-desktop-bin-0.7.0-1-x86_64.pkg.tar.zst
+pacman -Qip ./vetrune-desktop-bin-0.7.1-1-x86_64.pkg.tar.zst
+pacman -Qlp ./vetrune-desktop-bin-0.7.1-1-x86_64.pkg.tar.zst
 ```
 
 The source is already an Arch package archive, so the PKGBUILD deliberately
@@ -66,6 +79,25 @@ prefix list. This keeps the payload paths intact while excluding the source
 archive's `.PKGINFO`, `.BUILDINFO`, and `.MTREE` files from the repack.
 
 ## Create a local signed repository
+
+The recommended command is the checked-in
+[`arch/repo/publish-signed.sh`](repo/publish-signed.sh) helper. It requires an
+existing secret maintainer key and refuses to generate one. It signs the
+package, verifies that detached signature, and calls `repo-add` with the same
+explicit key. It does not upload anything or alter the system keyring.
+
+```sh
+arch/repo/publish-signed.sh \
+  --name vetrune-local \
+  --key '<full-existing-maintainer-fingerprint>' \
+  --package ./vetrune-desktop-0.8.0-1-x86_64.pkg.tar.zst \
+  --output "$HOME/.local/share/vetrune-repository"
+```
+
+The helper accepts only a full 40- or 64-character fingerprint. It always
+creates a fresh detached signature with that key and does not reuse a `.sig`
+next to the input archive. The manual commands below remain useful for
+auditing the generated files.
 
 `repo-add` is shipped by `pacman`. For package and database signature
 verification, keep `pacman`, `archlinux-keyring`, and `gnupg` installed. The
@@ -98,7 +130,7 @@ the signed package and its `.sig` beside it:
 ```sh
 repo_dir="$HOME/.local/share/vetrune-repository"
 install -d -m 0755 "$repo_dir"
-install -m 0644 ./vetrune-desktop-bin-0.7.0-1-x86_64.pkg.tar.zst* "$repo_dir/"
+install -m 0644 ./vetrune-desktop-bin-0.7.1-1-x86_64.pkg.tar.zst* "$repo_dir/"
 ```
 
 Create the initial signed database. `--include-sigs` embeds available package
@@ -108,7 +140,7 @@ directory as well.
 ```sh
 repo_db="$repo_dir/vetrune-local.db.tar.zst"
 repo-add --sign --key "$REPO_KEY_ID" --include-sigs \
-  "$repo_db" "$repo_dir/vetrune-desktop-bin-0.7.0-1-x86_64.pkg.tar.zst"
+  "$repo_db" "$repo_dir/vetrune-desktop-bin-0.7.1-1-x86_64.pkg.tar.zst"
 ```
 
 On later updates, verify the old database before replacing it and sign the new

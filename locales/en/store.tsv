@@ -74,7 +74,7 @@ Checking packages…	Checking packages…
 Verifying installation…	Verifying installation…
 Download	Download
 Installation	Installation
-updates.title	Updates
+updates.title	Update Center
 updates.check	Check now
 updates.upgrade	Update system
 updates.checking	Checking…
@@ -84,7 +84,7 @@ updates.running_kernel	Running kernel
 updates.restart	Modules for the running kernel are missing. Check the installed kernel and boot files before restarting.
 updates.auto	Check every 6 hours and notify me about kernel, driver and firmware updates
 updates.scope	Configured pacman repositories only. AUR packages are excluded.
-updates.none	System is up to date
+updates.none	No upgrades in the current package plan
 updates.filter	Filter packages
 updates.no_match	No matching packages
 updates.kernel	Kernel
@@ -93,7 +93,7 @@ updates.firmware	Firmware
 updates.package	Package
 updates.news	Read Arch Linux news before upgrading
 updates.confirm	The upgrade includes all packages. Enter your password in Terminal and review the pacman transaction before confirming. Keep the computer powered on until it finishes.
-updates.password	Arch Linux upgrade · Enter the password for %p (input hidden) →
+updates.password	System update · Password for %p (input hidden) →
 updates.continue	Open Terminal
 updates.failed	Could not check for updates. Check your network and mirrors, then try again.
 updates.busy	A package check or transaction is in progress. Try again when it finishes.
@@ -103,7 +103,7 @@ updates.launch	Could not open the update terminal.
 updates.alert.kernel	Kernel update available
 updates.alert.driver	Driver update available
 updates.alert.firmware	Firmware update available
-updates.incomplete	The upgrade did not finish. Check pacman output before retrying.
+updates.incomplete	The operation did not finish. Check the terminal output before retrying.
 updates.alert.relogin	Vetrune Desktop was updated
 updates.alert.relogin.detail	Log out and back in to finish applying the desktop update.
 updates.alert.security	Security advisories found
@@ -118,10 +118,10 @@ updates.paccache_missing	paccache or pkexec is unavailable.
 updates.paccache_timeout	paccache took too long and was stopped.
 updates.paccache_failed	Could not clean the pacman cache.
 updates.reflector	Test mirror speed
-updates.unavailable	Updates are disabled in this Arch Linux session. Reopen the Store after configuring the session.
+updates.unavailable	Updates are unavailable in this session.
 updates.cache_error	Could not write the update cache. Check free space and cache directory permissions.
 updates.timeout	The update check timed out after 3 minutes. Check your network and mirrors.
-updates.invalid_response	Could not read the package list returned by checkupdates.
+updates.invalid_response	Unexpected package manager response.
 updates.mirrors_ranked	Mirrors ranked by Reflector
 updates.mirrors_configured	Configured mirror speeds for core.db
 updates.reflector.done	Mirror check complete. The mirror list is unchanged.
@@ -130,3 +130,14 @@ updates.maintenance_failed	The maintenance operation did not finish.
 security.missing	arch-audit is not installed.
 security.timeout	arch-audit took too long and was stopped.
 security.failed	Could not check Arch security advisories.
+updates.refresh	Refresh APT indexes
+updates.devices	Check device firmware
+updates.install_devices	Update device firmware…
+updates.devices.warn	Connect AC power first. Review firmware changes and reboot requirements in Terminal before confirming.
+updates.scope.apt	The list uses local APT indexes. Refresh indexes before checking for new versions. Held packages may be omitted.
+updates.apt.empty	APT indexes are missing. Select Refresh APT indexes to download them.
+updates.scope.dnf	Updates from enabled Fedora repositories, checked with DNF5.
+updates.review	Review the transaction in Terminal and confirm the changes. Keep the computer powered on until it finishes.
+updates.history	Recent operations
+updates.success	Completed
+updates.failure	Unsuccessful

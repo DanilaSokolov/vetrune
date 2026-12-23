@@ -1,0 +1,42 @@
+name: Arch AUR recipe validation
+
+on:
+  pull_request:
+    paths:
+      - 'arch/PKGBUILD'
+      - 'arch/aur/**'
+      - 'arch/repo/**'
+      - '.github/workflows/arch-aur.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'arch/PKGBUILD'
+      - 'arch/aur/**'
+      - 'arch/repo/**'
+      - '.github/workflows/arch-aur.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recipes:
+    name: Check PKGBUILD metadata
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refresh package databases
+        run: pacman -Syu --noconfirm git
+      - name: Validate AUR source info
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp -R arch /tmp/arch
+          chown -R nobody:nobody /tmp/arch
+          runuser -u nobody -- env HOME=/tmp bash /tmp/arch/aur/refresh-recipes.sh --check
+      - name: Validate refresh helper
+        run: bash -n arch/aur/refresh-recipes.sh && bash -n arch/repo/publish-signed.sh

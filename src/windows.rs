@@ -162,7 +162,7 @@ pub fn wayland() -> bool {
     vetrune_socket().is_some()
 }
 
-type Snapshot = (String, Vec<WindowInfo>);
+type Snapshot = (String, Vec<WindowInfo>, u8);
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -183,7 +183,7 @@ impl Feed {
             }
             self.last_x11 = Some(Instant::now());
             ctx.request_repaint_after(interval);
-            return Some((String::new(), list_x11()));
+            return Some((String::new(), list_x11(), 1));
         };
         let latest = self.latest.get_or_insert_with(|| {
             let slot = Arc::new(Mutex::new(None));
@@ -223,7 +223,19 @@ fn read_snapshot(reader: &mut impl Read) -> std::io::Result<Snapshot> {
     reader.read_exact(&mut buf)?;
     let text = std::str::from_utf8(&buf).map_err(|_| InvalidData)?;
     let (layout, windows) = text.split_once('\n').ok_or(InvalidData)?;
-    Ok((layout.to_owned(), parse_ipc_windows(windows)))
+    let (workspace, windows) = windows
+        .split_once('\n')
+        .and_then(|(header, body)| {
+            let index = header
+                .strip_prefix("workspace=")?
+                .split_whitespace()
+                .next()?
+                .parse::<u8>()
+                .ok()?;
+            (1..=4).contains(&index).then_some((index, body))
+        })
+        .unwrap_or((1, windows));
+    Ok((layout.to_owned(), parse_ipc_windows(windows), workspace))
 }
 
 #[test]
@@ -263,6 +275,23 @@ pub fn can_lock() -> bool {
 pub fn lock() {
     if let Some(socket) = vetrune_socket() {
         send_wayland_command(&socket, "lock", "");
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn lock_for_sleep() -> bool {
+    let Some(socket) = vetrune_socket() else { return false };
+    let Ok(mut stream) = UnixStream::connect(socket) else { return false };
+    let mut response = String::new();
+    stream.set_read_timeout(Some(Duration::from_secs(1))).is_ok()
+        && writeln!(stream, "lock").is_ok()
+        && stream.take(64).read_to_string(&mut response).is_ok()
+        && response == "locked"
+}
+
+pub fn session_command(command: &str) {
+    if let Some(socket) = vetrune_socket() {
+        send_wayland_command(&socket, command, "");
     }
 }
 
@@ -484,6 +513,10 @@ pub fn overlay(layer: Option<(eframe::egui::Rect, OverlayKind)>) {
 /// Only a menu takes input outside the bar. Hover tooltips are passive.
 pub fn panel_overlay(open: bool) {
     if let Some(socket) = vetrune_socket() {
-        send_wayland_command(&socket, "panel-overlay", if open { "open" } else { "closed" });
+        send_wayland_command(
+            &socket,
+            "panel-overlay",
+            if open { "open" } else { "closed" },
+        );
     }
 }

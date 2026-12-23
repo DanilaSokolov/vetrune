@@ -1,6 +1,6 @@
 pkgbase = vetrune-desktop-git
 	pkgdesc = Vetrune Desktop native Linux session
-	pkgver = 0.7.1
+	pkgver = 0.8.0
 	pkgrel = 1
 	url = https://github.com/DanilaSokolov/vetrune
 	arch = x86_64

@@ -95,3 +95,29 @@ This app is already open.	Это приложение уже открыто.
 tray.no_menu	Меню приложения недоступно
 tray.show	Показать
 tray.open_menu	Открыть меню приложения
+Workspace	Рабочий стол
+Workspace 1	Рабочий стол 1
+Workspace 2	Рабочий стол 2
+Workspace 3	Рабочий стол 3
+Workspace 4	Рабочий стол 4
+Next workspace	Следующий рабочий стол
+Previous workspace	Предыдущий рабочий стол
+Move to workspace	Переместить на рабочий стол
+Window overview	Обзор окон
+Tile window	Разместить окно
+Tile window left	В левой половине
+Tile window right	В правой половине
+Top left	Слева вверху
+Top right	Справа вверху
+Bottom left	Слева внизу
+Bottom right	Справа внизу
+Reopen previous apps	Открыть приложения прошлого сеанса
+Vetrune recovery mode	Восстановление Vetrune
+The desktop shell stopped repeatedly. Your other applications are still running.	Оболочка несколько раз завершилась с ошибкой. Другие приложения продолжают работать.
+Try the desktop again	Перезапустить оболочку
+Lock screen	Заблокировать экран
+Three-finger gestures	Жесты тремя пальцами
+Swipe sideways to change workspace, up for Overview, down to return.	Смахните в сторону для смены рабочего стола, вверх для обзора окон, вниз для возврата.
+Lock when idle	Блокировка при бездействии
+Sleep	Сон
+Hibernate	Гибернация

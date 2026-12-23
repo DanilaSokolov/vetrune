@@ -74,7 +74,7 @@ Checking packages…	Проверка пакетов…
 Verifying installation…	Проверка установки…
 Download	Скачивание
 Installation	Установка
-updates.title	Обновления
+updates.title	Центр обновлений
 updates.check	Проверить
 updates.upgrade	Обновить систему
 updates.checking	Идёт проверка…
@@ -84,7 +84,7 @@ updates.running_kernel	Активное ядро
 updates.restart	Модули активного ядра не найдены. Перед перезагрузкой проверьте установленное ядро и загрузочные файлы.
 updates.auto	Проверять каждые 6 часов и уведомлять об обновлениях ядра, драйверов и прошивок
 updates.scope	Только подключённые репозитории pacman. Пакеты из AUR не проверяются.
-updates.none	Все пакеты обновлены
+updates.none	В текущем плане обновлений нет
 updates.filter	Фильтр пакетов
 updates.no_match	Таких пакетов нет
 updates.kernel	Ядро
@@ -93,7 +93,7 @@ updates.firmware	Прошивка
 updates.package	Пакет
 updates.news	Новости Arch Linux перед обновлением
 updates.confirm	Обновляется вся система. Введите пароль в Терминале и подтвердите список пакетов в pacman. Не выключайте компьютер до завершения.
-updates.password	Обновление Arch Linux · Введите пароль пользователя %p (ввод скрыт) →
+updates.password	Обновление системы · Пароль пользователя %p (ввод скрыт) →
 updates.continue	Открыть Терминал
 updates.failed	Не удалось проверить обновления. Проверьте подключение к сети и зеркала, затем повторите попытку.
 updates.busy	Уже идёт проверка или установка пакетов. Повторите после завершения.
@@ -103,7 +103,7 @@ updates.launch	Не удалось открыть Терминал для обн
 updates.alert.kernel	Доступно обновление ядра
 updates.alert.driver	Доступно обновление драйвера
 updates.alert.firmware	Доступно обновление прошивки
-updates.incomplete	Обновление не завершено. Проверьте вывод pacman перед повторной попыткой.
+updates.incomplete	Операция не завершена. Перед повторной попыткой проверьте вывод Терминала.
 updates.alert.relogin	Vetrune Desktop обновлён
 updates.alert.relogin.detail	Выйдите из сеанса и войдите снова, чтобы применить обновление рабочего стола.
 updates.alert.security	Найдены уязвимости
@@ -118,10 +118,10 @@ updates.paccache_missing	paccache или pkexec недоступны.
 updates.paccache_timeout	paccache выполнялся слишком долго и был остановлен.
 updates.paccache_failed	Не удалось очистить кэш pacman.
 updates.reflector	Проверить скорость зеркал
-updates.unavailable	Проверка обновлений отключена в этом сеансе Arch Linux. Откройте Магазин заново после настройки сеанса.
+updates.unavailable	Обновления недоступны в этом сеансе.
 updates.cache_error	Не удалось записать кэш обновлений. Проверьте свободное место и права на каталог кэша.
 updates.timeout	Проверка обновлений не завершилась за 3 минуты. Проверьте сеть и зеркала.
-updates.invalid_response	Не удалось прочитать список пакетов от checkupdates.
+updates.invalid_response	Неожиданный ответ менеджера пакетов.
 updates.mirrors_ranked	Зеркала по рейтингу Reflector
 updates.mirrors_configured	Скорость настроенных зеркал по загрузке core.db
 updates.reflector.done	Проверка завершена. Список зеркал не изменён.
@@ -130,3 +130,14 @@ updates.maintenance_failed	Операция обслуживания не зав
 security.missing	arch-audit не установлен.
 security.timeout	arch-audit выполнялся слишком долго и был остановлен.
 security.failed	Не удалось проверить уязвимости Arch.
+updates.refresh	Обновить индексы APT
+updates.devices	Проверить прошивки
+updates.install_devices	Обновить прошивки…
+updates.devices.warn	Подключите питание. Перед подтверждением проверьте список прошивок и требования к перезагрузке в Терминале.
+updates.scope.apt	Используются локальные индексы APT. Обновите их перед проверкой. Удерживаемые пакеты могут не отображаться.
+updates.apt.empty	Нет индексов APT. Нажмите «Обновить индексы APT», чтобы загрузить их.
+updates.scope.dnf	Обновления из подключённых репозиториев Fedora. Проверка через DNF5.
+updates.review	Проверьте и подтвердите изменения в Терминале. Не выключайте компьютер до завершения операции.
+updates.history	Последние операции
+updates.success	Завершено
+updates.failure	Не завершено

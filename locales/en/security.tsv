@@ -1,0 +1,27 @@
+security.title	Security
+security.vault	Vetrune Keyring
+security.secret_service	Default Secret Service collection (shared by apps)
+security.locked	Locked
+security.unlocked	Unlocked
+security.lock	Lock vault
+security.unlock	Unlock vault
+security.unavailable	Password vault is unavailable
+security.unavailable_hint	Install and start a Secret Service provider to securely store Vetrune credentials.
+security.vault_connection_failed	The password vault could not be contacted.
+security.saved_items	Saved Vetrune credentials
+security.vetrune_only	Vetrune only
+security.delete	Delete
+security.permissions	Portal permissions
+security.entries	Entries
+security.no_permissions	No stored portal permissions were found.
+security.permissions_unavailable	The portal permission store is unavailable.
+security.permissions_hint	Only permission metadata is shown. Secret values are never displayed.
+security.revoke	Revoke
+security.working	Working…
+security.operation_failed	Security operation failed
+security.updated	Security settings updated
+security.permission_revoked	Portal permission revoked
+security.confirm_delete_title	Delete saved credential?
+security.confirm_delete	This permanently removes the selected Vetrune credential from the password vault.
+security.confirm_revoke_title	Revoke portal permission?
+security.confirm_revoke	This removes the selected permission from the desktop portal store.

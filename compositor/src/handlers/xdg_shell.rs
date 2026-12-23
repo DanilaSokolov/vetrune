@@ -1,17 +1,18 @@
 use smithay::{
     delegate_xdg_shell,
     desktop::{
-        find_popup_root_surface, get_popup_toplevel_coords, PopupKind, PopupManager, Space, Window,
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Space,
+        Window, find_popup_root_surface, get_popup_toplevel_coords,
     },
     input::{
-        pointer::{Focus, GrabStartData as PointerGrabStartData},
         Seat,
+        pointer::{Focus, GrabStartData as PointerGrabStartData},
     },
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
-            protocol::{wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
             Resource,
+            protocol::{wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
         },
     },
     utils::{Rectangle, Serial},
@@ -25,8 +26,8 @@ use smithay::{
 };
 
 use crate::{
-    grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
     Smallvil,
+    grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
 };
 
 impl XdgShellHandler for Smallvil {
@@ -37,8 +38,8 @@ impl XdgShellHandler for Smallvil {
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         // A client launched during login can map before the desktop. Only
         // the process started by the compositor may own the shell surface.
-        let shell = self.shell.is_none()
-            && self.client_pid(surface.wl_surface()) == Some(self.shell_pid);
+        let shell =
+            self.shell.is_none() && self.client_pid(surface.wl_surface()) == Some(self.shell_pid);
         let window = Window::new_wayland_window(surface);
         if shell {
             self.shell = Some(window.toplevel().unwrap().wl_surface().clone());
@@ -48,13 +49,17 @@ impl XdgShellHandler for Smallvil {
                 self.space.raise_element(&client, false);
             }
         } else if self.shell.as_ref().is_some_and(|root| {
-                root.id()
-                    .same_client_as(&window.toplevel().unwrap().wl_surface().id())
-            })
-        {
+            root.id()
+                .same_client_as(&window.toplevel().unwrap().wl_surface().id())
+        }) {
             // The app ID arrives after new_toplevel. Do not infer the role
             // from viewport creation order or an untrusted client's app ID.
-            let clients: Vec<_> = self.space.elements().filter(|w| !self.is_shell_window(w)).cloned().collect();
+            let clients: Vec<_> = self
+                .space
+                .elements()
+                .filter(|w| !self.is_shell_window(w))
+                .cloned()
+                .collect();
             self.space.map_element(window, (0, 0), false);
             for client in clients {
                 self.space.raise_element(&client, false);
@@ -103,7 +108,11 @@ impl XdgShellHandler for Smallvil {
                 .unwrap_or_default()
         });
         let wl = surface.wl_surface();
-        if self.shell.as_ref().is_some_and(|root| root != wl && root.id().same_client_as(&wl.id())) {
+        if self
+            .shell
+            .as_ref()
+            .is_some_and(|root| root != wl && root.id().same_client_as(&wl.id()))
+        {
             match app.as_str() {
                 "vetrune-menubar" => self.menubar_surface = Some(wl.clone()),
                 "vetrune-dock" => self.dock_surface = Some(wl.clone()),
@@ -141,13 +150,14 @@ impl XdgShellHandler for Smallvil {
                     | "vetrune-mail"
                     | "vetrune-ui-gallery"
                     | "vetrune-portal"
+                    | "vetrune-portal-modal"
             ) {
                 let (w0, h0) = match app.as_str() {
                     "vetrune-calendar" => (920, 640),
                     "vetrune-notes" => (900, 620),
                     "vetrune-mail" => (960, 630),
                     "vetrune-ui-gallery" => (1000, 648),
-                    "vetrune-portal" => (780, 524),
+                    "vetrune-portal" | "vetrune-portal-modal" => (780, 524),
                     _ => (952, 632),
                 };
                 let (width, height) = (area.size.w, area.size.h);
@@ -202,6 +212,58 @@ impl XdgShellHandler for Smallvil {
                     .map_element(w, (screen.loc.x + 130, screen.loc.y + 110), true);
             }
         }
+    }
+
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        let Some(child) = self
+            .space
+            .elements()
+            .find(|w| w.toplevel() == Some(&surface))
+            .cloned()
+        else {
+            return;
+        };
+        let Some(parent_surface) = surface.parent() else {
+            self.modal_parents.remove(&child);
+            return;
+        };
+        let Some(parent) = self
+            .space
+            .elements()
+            .find(|w| {
+                w.toplevel()
+                    .is_some_and(|top| top.wl_surface() == &parent_surface)
+            })
+            .cloned()
+        else {
+            return;
+        };
+        let parent_geometry = self.space.element_geometry(&parent).unwrap_or_default();
+        let child_size = child.geometry().size;
+        let location = (
+            parent_geometry.loc.x + (parent_geometry.size.w - child_size.w).max(0) / 2,
+            parent_geometry.loc.y + (parent_geometry.size.h - child_size.h).max(0) / 2,
+        );
+        self.space.map_element(child.clone(), location, true);
+        self.space.raise_element(&parent, true);
+        self.space.raise_element(&child, true);
+
+        self.workspace_windows
+            .insert(child.clone(), self.workspace_of(&parent));
+        let modal = with_states(surface.wl_surface(), |s| {
+            s.data_map.get::<XdgToplevelSurfaceData>().is_some_and(|d| {
+                d.lock()
+                    .ok()
+                    .is_some_and(|v| v.app_id.as_deref() == Some("vetrune-portal-modal"))
+            })
+        });
+        if modal && !self.is_shell_window(&parent) {
+            self.modal_parents.insert(child.clone(), parent);
+            self.focus_window(&child);
+        } else {
+            self.modal_parents.remove(&child);
+        }
+        self.pending_frame = true;
     }
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
         if !self.set_tour_mode(&surface, true) {
@@ -324,6 +386,8 @@ impl XdgShellHandler for Smallvil {
             .find(|window| window.toplevel() == Some(&surface))
             .cloned();
         if let Some(window) = window.as_ref() {
+            self.modal_parents
+                .retain(|child, parent| child != window && parent != window);
             self.saved.remove(window);
             self.hidden.remove(window);
             self.hidden_order.retain(|item| item != window);
@@ -331,6 +395,8 @@ impl XdgShellHandler for Smallvil {
             self.minimized.remove(window);
             self.maximized.remove(window);
             self.fullscreen_restore.remove(window);
+            self.workspace_windows.remove(window);
+            self.overview_restore.remove(window);
             self.alt_tab_cycle.clear();
         }
         if was_active {
@@ -433,8 +499,60 @@ impl XdgShellHandler for Smallvil {
         }
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
-        // TODO popup grabs
+    fn grab(&mut self, surface: PopupSurface, seat_resource: wl_seat::WlSeat, serial: Serial) {
+        // xdg_popup.grab is an explicit input grab. Keep pointer and keyboard
+        // focus on the popup tree until the client dismisses it or the user
+        // clicks outside the owning client. Smithay's default grabs enforce
+        // nested-popup and topmost-popup rules and send popup_done on dismiss.
+        let Some(seat) = Seat::<Smallvil>::from_resource(&seat_resource) else {
+            return;
+        };
+        let popup = PopupKind::Xdg(surface);
+        let Ok(root) = find_popup_root_surface(&popup) else {
+            return;
+        };
+        // A background client must not steal input from a focused app or the lock screen.
+        if self.lock.is_some()
+            || !seat
+                .get_keyboard()
+                .and_then(|k| k.current_focus())
+                .is_some_and(|focus| focus.id().same_client_as(&root.id()))
+        {
+            if let PopupKind::Xdg(surface) = popup {
+                surface.send_popup_done();
+            }
+            return;
+        }
+        let Ok(grab) = self.popups.grab_popup::<Self>(root, popup, &seat, serial) else {
+            // PopupManager has posted the protocol error for stale or
+            // out-of-order requests where appropriate.
+            return;
+        };
+
+        if let Some(keyboard) = seat.get_keyboard() {
+            if keyboard.is_grabbed()
+                && !(keyboard.has_grab(serial)
+                    || keyboard.has_grab(grab.previous_serial().unwrap_or(serial)))
+            {
+                let mut grab = grab;
+                grab.ungrab(PopupUngrabStrategy::All);
+                return;
+            }
+            keyboard.set_focus(self, grab.current_grab(), serial);
+            keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        }
+        if let Some(pointer) = seat.get_pointer() {
+            if pointer.is_grabbed()
+                && !(pointer.has_grab(serial)
+                    || pointer.has_grab(grab.previous_serial().unwrap_or_else(|| grab.serial())))
+            {
+                let mut grab = grab;
+                grab.ungrab(PopupUngrabStrategy::All);
+                return;
+            }
+            pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+        }
+        self.pending_frame = true;
     }
 }
 
@@ -505,6 +623,23 @@ pub fn handle_commit(popups: &mut PopupManager, space: &Space<Window>, surface: 
 }
 
 impl Smallvil {
+    /// Returns true when another window currently blocks interaction with the
+    /// supplied toplevel because it was opened as a modal transient.
+    pub(crate) fn modal_blocks(&self, window: &Window) -> bool {
+        self.modal_child(window).is_some()
+    }
+
+    /// Returns the active modal child for a parent, if one exists.
+    pub(crate) fn modal_child(&self, parent: &Window) -> Option<Window> {
+        self.space
+            .elements()
+            .rev()
+            .find(|child| {
+                self.modal_parents.get(*child) == Some(parent) && self.is_visible_window(child)
+            })
+            .cloned()
+    }
+
     fn set_tour_mode(&mut self, surface: &ToplevelSurface, fullscreen: bool) -> bool {
         let tour = with_states(surface.wl_surface(), |s| {
             s.data_map
@@ -556,14 +691,10 @@ impl Smallvil {
         let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
             return;
         };
-        let Some(window) = self
-            .space
-            .elements()
-            .find(|w| {
-                w.toplevel()
-                    .is_some_and(|toplevel| toplevel.wl_surface() == &root)
-            })
-        else {
+        let Some(window) = self.space.elements().find(|w| {
+            w.toplevel()
+                .is_some_and(|toplevel| toplevel.wl_surface() == &root)
+        }) else {
             return;
         };
 

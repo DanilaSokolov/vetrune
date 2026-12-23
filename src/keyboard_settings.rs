@@ -25,7 +25,7 @@ impl Settings {
             self.load();
         }
         if crate::windows::wayland()
-            && let Some((layout, _)) = self.feed.take(ui.ctx())
+            && let Some((layout, _, _)) = self.feed.take(ui.ctx())
         {
             self.layout = layout;
             self.layout_error = None;

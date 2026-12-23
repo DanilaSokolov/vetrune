@@ -78,7 +78,10 @@ impl Choice {
                     if fs::read_to_string("/etc/vetrune-power-profile")
                         .is_ok_and(|value| value.trim() == "auto-boost")
                     {
-                        Self { mode: Mode::AutoBoost, revision: 0 }
+                        Self {
+                            mode: Mode::AutoBoost,
+                            revision: 0,
+                        }
                     } else {
                         Self::default()
                     }
@@ -120,8 +123,11 @@ impl Plan {
         let target = match selected {
             Mode::Automatic if unplugged || draining => Mode::PowerSaver,
             Mode::Automatic => Mode::Balanced,
-            Mode::AutoBoost if supply.online == Some(true)
-                && supply.status != Status::Discharging => Mode::Performance,
+            Mode::AutoBoost
+                if supply.online == Some(true) && supply.status != Status::Discharging =>
+            {
+                Mode::Performance
+            }
             Mode::AutoBoost if unplugged || supply.status == Status::Discharging => {
                 Mode::PowerSaver
             }
@@ -158,9 +164,7 @@ fn system(target: Option<Mode>) -> SystemProfile {
     match ppd::sync(target.map(Mode::name)) {
         Ok(id) => ALL
             .into_iter()
-            .find(|m| {
-                m.name() == id && !matches!(*m, Mode::Automatic | Mode::AutoBoost)
-            })
+            .find(|m| m.name() == id && !matches!(*m, Mode::Automatic | Mode::AutoBoost))
             .map_or(SystemProfile::Failed, SystemProfile::Active),
         Err(Failure::ManagedExternally) => SystemProfile::ManagedExternally,
         Err(Failure::Unavailable) => SystemProfile::Unavailable,
@@ -273,6 +277,7 @@ pub struct ProfilePanel {
     watch: crate::watch::Watch,
     failed: bool,
     paths: Vec<PathBuf>,
+    idle: super::idle::Panel,
 }
 impl ProfilePanel {
     pub(super) fn observe(&mut self, ctx: &Context, settings: bool) -> bool {
@@ -446,6 +451,8 @@ impl ProfilePanel {
                     ui.set_width(ui.available_width());
                     self.status(ui);
                 });
+                ui.add_space(9. * scale);
+                self.idle.show(ui, card, scale);
             });
     }
 }

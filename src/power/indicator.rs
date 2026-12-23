@@ -59,8 +59,16 @@ impl Indicator {
                         }
                         previous = value;
                     }
+                    // AC and lid events still wake the sampler immediately via UPower.
+                    // Coalesce background measurements on battery and on a full charge.
+                    let seconds = match (present, previous.status) {
+                        (false, _) => 90,
+                        (_, Status::Full | Status::Idle) => 60,
+                        (_, Status::Discharging) => 30,
+                        _ => 15,
+                    };
                     if let Err(mpsc::RecvTimeoutError::Disconnected) =
-                        commands.recv_timeout(Duration::from_secs(if present { 15 } else { 90 }))
+                        commands.recv_timeout(Duration::from_secs(seconds))
                     {
                         break;
                     }

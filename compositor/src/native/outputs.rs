@@ -17,6 +17,7 @@ use std::{
 
 #[derive(Default)]
 pub(crate) struct Screens {
+    pub(crate) sleep_ack: Option<Sender<()>>,
     snapshot: Snapshot,
     pending: Option<(Change, Sender<String>)>,
     scan: Option<Instant>,
@@ -122,7 +123,7 @@ impl Screens {
             }
         }
     }
-    pub(super) fn rescan(&mut self, delay: Duration) {
+    pub(crate) fn rescan(&mut self, delay: Duration) {
         self.scan = Some(Instant::now() + delay);
     }
     fn respond(&self, tx: Sender<String>, error: &str) {

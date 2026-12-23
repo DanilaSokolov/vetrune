@@ -1,4 +1,4 @@
-//! Arch system updates. Only the interactive terminal starts a transaction.
+//! System updates. Only the interactive terminal starts a transaction.
 use crate::{
     i18n::tr,
     packages::updates::{self, Group, SecuritySnapshot, Snapshot},
@@ -17,6 +17,14 @@ enum MaintenanceOp {
     Mirrors,
 }
 
+fn load_history() -> Vec<(i64, String, bool)> {
+    std::fs::read(crate::preferences::path("update-history.json"))
+        .ok()
+        .filter(|bytes| bytes.len() <= 16384)
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
 #[derive(Default)]
 pub(super) struct Panel {
     pub open: bool,
@@ -30,6 +38,8 @@ pub(super) struct Panel {
     maintenance: Option<(MaintenanceOp, Receiver<Result<String, &'static str>>)>,
     maintenance_result: Option<Result<(MaintenanceOp, String), &'static str>>,
     upgrade_failed: bool,
+    firmware_confirm: bool,
+    history: Vec<(i64, String, bool)>,
     error: Option<&'static str>,
     security_error: Option<&'static str>,
     refresh_pending: bool,
@@ -44,6 +54,7 @@ impl Panel {
     }
     pub fn show(&mut self, ctx: &Context) {
         self.open = true;
+        self.history = load_history();
         self.hardware = updates::hardware();
         self.automatic = updates::enabled();
         self.data = updates::cached();
@@ -123,23 +134,49 @@ impl Panel {
             )
             .clicked()
         {
-            self.upgrade(ui.ctx());
+            self.upgrade(ui.ctx(), "--system-upgrade");
         }
-        if ui
-            .add_enabled(
-                !working && updates::paccache_available(),
-                theme::palette().secondary(tr("updates.paccache")),
-            )
-            .clicked()
+        if updates::backend() == Some(updates::Backend::Apt)
+            && ui
+                .add_enabled(!working, theme::palette().secondary(tr("updates.refresh")))
+                .clicked()
+        {
+            self.upgrade(ui.ctx(), "--refresh-apt");
+        }
+        if updates::firmware_available()
+            && ui
+                .add_enabled(!working, theme::palette().secondary(tr("updates.devices")))
+                .clicked()
+        {
+            self.upgrade(ui.ctx(), "--firmware-check");
+        }
+        if updates::firmware_available()
+            && ui
+                .add_enabled(
+                    !working,
+                    theme::palette().secondary(tr("updates.install_devices")),
+                )
+                .clicked()
+        {
+            self.firmware_confirm = true;
+        }
+        if updates::backend() == Some(updates::Backend::Pacman)
+            && ui
+                .add_enabled(
+                    !working && updates::paccache_available(),
+                    theme::palette().secondary(tr("updates.paccache")),
+                )
+                .clicked()
         {
             self.paccache_confirm = true;
         }
-        if ui
-            .add_enabled(
-                !working && updates::available(),
-                theme::palette().secondary(tr("updates.reflector")),
-            )
-            .clicked()
+        if updates::backend() == Some(updates::Backend::Pacman)
+            && ui
+                .add_enabled(
+                    !working && updates::available(),
+                    theme::palette().secondary(tr("updates.reflector")),
+                )
+                .clicked()
         {
             self.start_maintenance(ui.ctx(), MaintenanceOp::Mirrors);
         }
@@ -160,13 +197,13 @@ impl Panel {
             ));
         }
     }
-    fn upgrade(&mut self, ctx: &Context) {
+    fn upgrade(&mut self, ctx: &Context, operation: &'static str) {
         if updates::busy() {
             self.error = Some("updates.busy");
             return;
         }
         let Ok(mut child) =
-            std::env::current_exe().and_then(|exe| Command::new(exe).arg("--arch-upgrade").spawn())
+            std::env::current_exe().and_then(|exe| Command::new(exe).arg(operation).spawn())
         else {
             self.error = Some("updates.launch");
             return;
@@ -177,6 +214,18 @@ impl Panel {
         let ctx = ctx.clone();
         thread::spawn(move || {
             let ok = child.wait().is_ok_and(|status| status.success());
+            let name = match operation {
+                "--firmware-check" => "updates.devices",
+                "--firmware-update" => "updates.install_devices",
+                "--refresh-apt" => "updates.refresh",
+                _ => "updates.upgrade",
+            };
+            let mut entries = load_history();
+            entries.insert(0, (chrono::Utc::now().timestamp(), name.to_string(), ok));
+            entries.truncate(25);
+            if let Ok(bytes) = serde_json::to_vec(&entries) {
+                let _ = crate::preferences::write("update-history.json", &bytes);
+            }
             let _ = tx.send(ok);
             ctx.request_repaint();
         });
@@ -189,6 +238,7 @@ impl Panel {
                 Err(TryRecvError::Empty) => return,
             };
             self.upgrading = None;
+            self.history = load_history();
             self.data = None;
             self.filtered_rows = None;
             if !self.refresh_pending {
@@ -271,13 +321,46 @@ impl Panel {
             self.automatic = updates::enabled();
             self.error = Some("updates.save");
         }
-        ui.small(tr("updates.scope"));
+        let arch = updates::backend() == Some(updates::Backend::Pacman);
+        if let Some(platform) = updates::backend() {
+            ui.strong(format!(
+                "Vetrune {} · {}",
+                env!("CARGO_PKG_VERSION"),
+                platform.name()
+            ));
+            ui.small(tr(match platform {
+                updates::Backend::Pacman => "updates.scope",
+                updates::Backend::Apt => "updates.scope.apt",
+                updates::Backend::Dnf => "updates.scope.dnf",
+            }));
+        }
         if self.data.as_ref().is_some_and(|s| !s.rows.is_empty()) {
-            ui.small(tr("updates.confirm"));
-            ui.hyperlink_to(tr("updates.news"), "https://archlinux.org/news/");
+            ui.small(tr(if arch {
+                "updates.confirm"
+            } else {
+                "updates.review"
+            }));
+            if arch {
+                ui.hyperlink_to(tr("updates.news"), "https://archlinux.org/news/");
+            }
         }
         if self.upgrade_failed {
             ui.colored_label(Color32::from_rgb(179, 61, 50), tr("updates.incomplete"));
+        }
+        if !self.history.is_empty() {
+            ui.collapsing(tr("updates.history"), |ui| {
+                for (stamp, name, ok) in &self.history {
+                    if let Some(time) = chrono::DateTime::from_timestamp(*stamp, 0) {
+                        let time = time.with_timezone(&chrono::Local).format("%d.%m.%Y %H:%M");
+                        let status = tr(if *ok {
+                            "updates.success"
+                        } else {
+                            "updates.failure"
+                        });
+                        ui.label(format!("{time} · {} · {status}", tr(name)));
+                    }
+                }
+            });
         }
         if let Some(result) = &self.maintenance_result {
             match result {
@@ -470,6 +553,31 @@ impl Panel {
                         );
                     },
                 );
+            }
+        }
+        if self.firmware_confirm {
+            let dialog = Modal::new(Id::new("fwupd-confirm"))
+                .frame(vetrune_ui::frames::dialog())
+                .show(ui.ctx(), |ui| {
+                    ui.set_width((ui.ctx().screen_rect().width() - 60.).clamp(100., 430.));
+                    ui.heading(tr("updates.install_devices"));
+                    ui.label(tr("updates.devices.warn"));
+                    ui.monospace("fwupdmgr update");
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(tr("Cancel")).clicked() {
+                            self.firmware_confirm = false;
+                        }
+                        if ui
+                            .add_enabled(!working, theme::palette().primary(tr("updates.continue")))
+                            .clicked()
+                        {
+                            self.firmware_confirm = false;
+                            self.upgrade(ui.ctx(), "--firmware-update");
+                        }
+                    });
+                });
+            if dialog.should_close() {
+                self.firmware_confirm = false;
             }
         }
         if self.paccache_confirm {

@@ -8,6 +8,7 @@ mod display;
 mod export;
 mod grabs;
 mod handlers;
+mod idle;
 mod input;
 #[path = "../../shared/keyboard.rs"]
 #[allow(dead_code)]
@@ -29,8 +30,12 @@ mod rearrange;
 #[cfg(all(target_os = "linux", feature = "drm"))]
 #[path = "../../viewer/src/render.rs"]
 mod render;
+mod restore;
 mod scene;
 mod screencopy;
+mod session;
+#[cfg(all(target_os = "linux", feature = "drm"))]
+mod sleep;
 mod state;
 mod title_pixels;
 #[path = "../../ui/src/window_style.rs"]
@@ -45,7 +50,7 @@ mod xwayland;
 mod xwm;
 
 use smithay::reexports::{
-    calloop::{EventLoop, channel},
+    calloop::{channel, EventLoop},
     wayland_server::{Display, DisplayHandle},
 };
 pub use state::Smallvil;
@@ -58,6 +63,11 @@ fn frame_interval(hz: u32) -> Duration {
 }
 
 pub struct CalloopData {
+    logout_requested: bool,
+    idle: Option<idle::Idle>,
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    touchpads: native_input::Touchpads,
+    supervisor: session::Supervisor,
     state: Smallvil,
     display_handle: DisplayHandle,
     subscribers: control::Subscribers,
@@ -107,6 +117,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if direct { "seat0" } else { "winit" },
     )?;
     let mut data = CalloopData {
+        logout_requested: false,
+        idle: (direct && lock::available()).then(idle::Idle::new),
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        touchpads: native_input::Touchpads::new(),
+        supervisor: session::Supervisor::install(&event_loop)?,
         state,
         display_handle,
         subscribers: Default::default(),
@@ -199,6 +214,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             use control::Request::*;
             match event {
                 channel::Event::Msg(Command(line, reply)) => {
+                    if data.state.stopped {
+                        let _ = reply.send(String::new());
+                        return;
+                    }
                     if line.trim() == "lock" {
                         let _ = reply.send(
                             if data.state.lock_session() {
@@ -214,12 +233,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let _ = reply.send(String::new());
                         return;
                     }
+                    if line.trim() == "end-session" {
+                        if let Err(e) = data.state.save_session() {
+                            eprintln!("Could not save session: {e}");
+                        }
+                        data.logout_requested = true;
+                        data.state.stopped = true;
+                        let _ = reply.send("ok".into());
+                        return;
+                    }
+                    #[cfg(all(target_os = "linux", feature = "drm"))]
+                    if direct && line.trim() == "touchpad-reload" {
+                        data.touchpads.reload();
+                        let _ = reply.send("ok".into());
+                        return;
+                    }
+                    if line.trim() == "restore-session" {
+                        let _ = reply.send(
+                            data.state
+                                .restore_session()
+                                .unwrap_or_else(|e| e.to_string()),
+                        );
+                        return;
+                    }
+                    if line.trim() == "shell-retry" {
+                        data.supervisor.reset();
+                        let _ = reply.send("ok".into());
+                        return;
+                    }
+                    if line.trim() == "shell-restart" && data.state.shell_pid == 0 {
+                        let _ = reply.send(data.supervisor.recover(&mut data.state));
+                        return;
+                    }
                     if line.trim() == "keyboard-reload" {
                         let result = match data.state.reload_keyboard() {
                             Ok(()) => "ok".to_owned(),
                             Err(error) => format!("error {error}"),
                         };
                         let _ = reply.send(result);
+                        return;
+                    }
+                    if line.trim() == "idle-reload" {
+                        if let Some(idle) = &mut data.idle {
+                            idle.reload();
+                            let _ = reply.send("ok".into());
+                        } else {
+                            let _ = reply.send("unavailable".into());
+                        }
                         return;
                     }
                     if let Some(value) = line.trim().strip_prefix("layout-set ") {
@@ -286,7 +346,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     data.state.pending_frame = true;
                     data.state.force_redraw = true;
                 }
-                channel::Event::Msg(Shutdown) | channel::Event::Closed => data.state.stopped = true,
+                channel::Event::Closed => data.state.stopped = true,
             }
         })?;
     println!("Wayland socket: {:?}", data.state.socket_name);
@@ -318,16 +378,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Failed to configure the user activation environment".into());
         }
     }
-    let mut command = data.state.client("desktop");
-    command.env_remove("VETRUNE_CAN_LOCK");
-    if lock::available() {
-        command.env("VETRUNE_CAN_LOCK", "1");
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    if direct && lock::available() {
+        sleep::install(&event_loop)?;
     }
-    let mut shell = command
-        .env("VETRUNE_DOCK_SURFACE", "1")
-        .env("VETRUNE_MENUBAR_SURFACE", "1")
-        .spawn()?;
-    data.state.shell_pid = shell.id();
+    data.supervisor.start(&mut data.state, false)?;
     if direct && std::env::var_os("VETRUNE_LOGIN_SESSION").is_some() {
         let runtime = std::env::var_os("VETRUNE_SESSION_DIR")
             .or_else(|| std::env::var_os("XDG_RUNTIME_DIR"))
@@ -337,10 +392,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             b"1",
         )?;
     }
-    std::thread::spawn(move || {
-        eprintln!("Shell exited: {:?}", shell.wait());
-        let _ = tx.send(control::Request::Shutdown);
-    });
 
     // No periodic timer. Input and client messages wake poll even when a
     // frame deadline is pending. Slow frames are never replayed to catch up.
@@ -360,15 +411,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let timeout = timeout
             .into_iter()
             .chain(data.state.lock_timeout())
+            .chain(
+                data.idle
+                    .as_ref()
+                    .filter(|_| data.state.lock.is_none())
+                    .and_then(idle::Idle::deadline),
+            )
+            .chain(data.supervisor.deadline())
             .chain(data.state.clipboard.timeout())
             .min();
         event_loop.dispatch(timeout, &mut data)?;
+        data.supervisor.tick(&mut data.state);
+        if let Some(idle) = &mut data.idle {
+            idle.poll(&mut data.state);
+        }
         #[cfg(target_os = "linux")]
         if data.state.xwm_failed {
             xwayland::native::fallback(&event_loop.handle(), &mut data.state, xwayland_tx.clone());
         }
         data.state.dispatch_clipboard(&event_loop.handle());
+        let locked = data.state.lock.is_some();
         data.state.tick_lock();
+        if locked && data.state.lock.is_none() {
+            if let Some(idle) = &mut data.idle {
+                idle.input();
+            }
+        }
         #[cfg(all(target_os = "linux", feature = "drm"))]
         if data
             .state
@@ -390,6 +458,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         data.display_handle.flush_clients()?;
+    }
+    if data.logout_requested {
+        session::finish_logout(&mut event_loop, &mut data)?;
     }
     data.state.clear_output_files();
     Ok(())

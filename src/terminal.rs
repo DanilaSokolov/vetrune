@@ -29,18 +29,13 @@ use vetrune_ui::window::{RESIZE_EDGE, resizable_frame};
 const DEFAULT_ROWS: u16 = 24;
 const DEFAULT_COLS: u16 = 80;
 const SUDO: &str = "/usr/bin/sudo";
-const PACMAN: &str = "/usr/bin/pacman";
 
 pub fn run() -> eframe::Result {
     run_mode(None)
 }
 
-/// Open a terminal with the one fixed Arch system-upgrade command.
-///
-/// This deliberately starts pacman directly in the PTY: there is no shell and
-/// no input is synthesized, so sudo and pacman prompts remain visible to the
-/// user and must be answered there.
-pub fn arch_upgrade() -> eframe::Result {
+/// A fixed transaction, selected by the installed OS. No shell interpolation.
+pub fn system_upgrade() -> eframe::Result {
     let success = Arc::new(AtomicBool::new(false));
     run_mode(Some(success.clone()))?;
     // Propagate a failed sudo/pacman process to the Store after the user
@@ -85,7 +80,7 @@ fn run_mode(result: Option<Arc<AtomicBool>>) -> eframe::Result {
                 .find(|s| s.path().is_some())
                 .unwrap_or(Shell::Bash);
             let session = if upgrade {
-                PtySession::arch_upgrade(
+                PtySession::system_upgrade(
                     DEFAULT_ROWS,
                     DEFAULT_COLS,
                     cc.egui_ctx.clone(),
@@ -149,11 +144,40 @@ impl PtySession {
         Self::spawn(rows, cols, ctx, command, scrollback)
     }
 
-    fn arch_upgrade(rows: u16, cols: u16, ctx: Context, scrollback: usize) -> Result<Self, String> {
-        let mut command = CommandBuilder::new(SUDO);
-        // Let sudo read directly from its controlling terminal with echo off.
-        // Never route the upgrade password through the shell or a cached ticket.
-        command.args(["-k", "-p", tr("updates.password"), "--", PACMAN, "-Syu"]);
+    fn system_upgrade(
+        rows: u16,
+        cols: u16,
+        ctx: Context,
+        scrollback: usize,
+    ) -> Result<Self, String> {
+        use crate::packages::updates;
+        let op = std::env::args().nth(1).unwrap_or_default();
+        let mut command = if matches!(op.as_str(), "--firmware-check" | "--firmware-update")
+            && updates::firmware_available()
+        {
+            let mut command = CommandBuilder::new("/usr/bin/fwupdmgr");
+            command.arg(if op == "--firmware-check" {
+                "get-updates"
+            } else {
+                "update"
+            });
+            command
+        } else {
+            let backend = updates::backend().ok_or_else(|| tr("updates.unavailable").to_owned())?;
+            let refresh = match op.as_str() {
+                "--refresh-apt" => true,
+                "--system-upgrade" => false,
+                "--arch-upgrade" if backend == updates::Backend::Pacman => false,
+                _ => return Err(tr("updates.unavailable").to_owned()),
+            };
+            let args = backend
+                .transaction(refresh)
+                .ok_or_else(|| tr("updates.unavailable").to_owned())?;
+            let mut command = CommandBuilder::new(SUDO);
+            command.args(["-k", "-p", tr("updates.password"), "--"]);
+            command.args(args);
+            command
+        };
         command.env("LANG", "C.UTF-8");
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");

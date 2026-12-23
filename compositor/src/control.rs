@@ -102,7 +102,6 @@ pub enum Request {
     Command(String, mpsc::Sender<String>),
     Subscribe(UnixStream),
     Viewer(Option<crate::bridge::Sink>),
-    Shutdown,
 }
 
 pub fn listen(tx: channel::Sender<Request>) -> std::io::Result<()> {
@@ -268,9 +267,206 @@ impl Smallvil {
             .is_some_and(|location| (location.x, location.y) == (-20000, -20000))
     }
 
+    fn ensure_workspace_assignments(&mut self) {
+        let windows: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|window| is_managed_window(window) && !self.is_shell_window(window))
+            .cloned()
+            .collect();
+        for window in windows {
+            self.workspace_windows
+                .entry(window)
+                .or_insert(self.current_workspace);
+        }
+        self.workspace_windows.retain(|window, _| window.alive());
+    }
+
+    pub(crate) fn workspace_of(&self, window: &Window) -> u8 {
+        self.workspace_windows
+            .get(window)
+            .copied()
+            .unwrap_or(self.current_workspace)
+    }
+
+    pub(crate) fn switch_workspace(&mut self, delta: i8) {
+        if self.overview {
+            self.overview_focus = None;
+            self.exit_overview();
+        }
+        if self.desktop_hidden {
+            self.toggle_desktop();
+        }
+        self.ensure_workspace_assignments();
+        let next = (i16::from(self.current_workspace) + i16::from(delta)).rem_euclid(4);
+        self.current_workspace = next as u8;
+        self.pending_frame = true;
+        self.focus_next_visible(None);
+        self.refresh_output_files();
+    }
+
+    pub(crate) fn set_workspace(&mut self, workspace: u8) {
+        let target = workspace.min(3);
+        let delta = (i16::from(target) - i16::from(self.current_workspace)) as i8;
+        if delta != 0 {
+            self.switch_workspace(delta);
+        }
+    }
+
+    pub(crate) fn move_active_to_workspace(&mut self, workspace: u8) {
+        if self.overview {
+            self.exit_overview();
+        }
+        self.ensure_workspace_assignments();
+        let Some(window) = self.active_window() else {
+            return;
+        };
+        let target = workspace.min(3);
+        self.workspace_windows.insert(window, target);
+        self.pending_frame = true;
+        self.focus_next_visible(None);
+        self.refresh_output_files();
+    }
+
+    pub(crate) fn toggle_overview(&mut self) {
+        if self.overview {
+            self.exit_overview();
+            return;
+        }
+        self.ensure_workspace_assignments();
+        let windows: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|window| {
+                is_managed_window(window)
+                    && !self.is_shell_window(window)
+                    && self.workspace_of(window) == self.current_workspace
+                    && self.is_visible_window(window)
+            })
+            .cloned()
+            .collect();
+        if windows.is_empty() {
+            return;
+        }
+        self.overview_focus = self.active_window();
+        for window in &windows {
+            if let Some(rect) = self.space.element_geometry(window) {
+                self.overview_restore.insert(window.clone(), rect);
+            }
+        }
+        let area = self.available_on(self.primary_rect());
+        let columns = (windows.len() as f64).sqrt().ceil().max(1.) as i32;
+        let rows = ((windows.len() as i32 + columns - 1) / columns).max(1);
+        let cell_w = (area.size.w / columns).max(1);
+        let cell_h = (area.size.h / rows).max(1);
+        for (index, window) in windows.iter().enumerate() {
+            let index = index as i32;
+            let target: Point<i32, Logical> = (
+                area.loc.x + (index % columns) * cell_w,
+                area.loc.y + (index / columns) * cell_h,
+            )
+                .into();
+            let margin = self.points(16).max(8);
+            let header = crate::decoration::height(window);
+            let target = Rectangle::new(
+                (target.x + margin, target.y + margin + header).into(),
+                (
+                    (cell_w - margin * 2).max(1),
+                    (cell_h - margin * 2 - header).max(1),
+                )
+                    .into(),
+            );
+            configure_window(window, target);
+            self.space.map_element(window.clone(), target.loc, true);
+        }
+        self.overview = true;
+        self.pending_frame = true;
+    }
+
+    pub(crate) fn exit_overview(&mut self) {
+        let restore = std::mem::take(&mut self.overview_restore);
+        for (window, rect) in restore {
+            if window.alive() {
+                self.space.map_element(window.clone(), rect.loc, true);
+                configure_window(&window, rect);
+            }
+        }
+        let focus = self.overview_focus.take();
+        self.overview = false;
+        if let Some(window) = focus.filter(|window| window.alive()) {
+            self.focus_window(&window);
+        }
+        self.pending_frame = true;
+    }
+
+    pub(crate) fn tile_active(&mut self, right: bool) {
+        if self.overview {
+            self.exit_overview();
+        }
+        let Some(window) = self.active_window() else {
+            return;
+        };
+        if self.maximized.contains_key(&window) || is_maximized_window(&window) {
+            self.restore_window(&window);
+        }
+        let screen = self.screen_for(
+            self.space
+                .element_geometry(&window)
+                .unwrap_or_else(|| Rectangle::from_size(window.geometry().size)),
+        );
+        let area = self.available_on(screen);
+        let half = (area.size.w / 2).max(1);
+        let x = if right { area.loc.x + half } else { area.loc.x };
+        let target = Rectangle::new(
+            (x, area.loc.y + crate::decoration::height(&window)).into(),
+            (
+                half,
+                (area.size.h - crate::decoration::height(&window)).max(1),
+            )
+                .into(),
+        );
+        self.space.map_element(window.clone(), target.loc, true);
+        configure_window(&window, target);
+        self.focus_window(&window);
+        self.pending_frame = true;
+    }
+
+    pub(crate) fn tile_corner(&mut self, right: bool, bottom: bool) {
+        if self.overview {
+            self.exit_overview();
+        }
+        let Some(window) = self.active_window() else {
+            return;
+        };
+        if self.maximized.contains_key(&window) || is_maximized_window(&window) {
+            self.restore_window(&window);
+        }
+        let screen = self.screen_for(
+            self.space
+                .element_geometry(&window)
+                .unwrap_or_else(|| Rectangle::from_size(window.geometry().size)),
+        );
+        let area = self.available_on(screen);
+        let header = crate::decoration::height(&window);
+        let half_w = (area.size.w / 2).max(1);
+        let half_h = ((area.size.h - header) / 2).max(1);
+        let x = if right {
+            area.loc.x + half_w
+        } else {
+            area.loc.x
+        };
+        let y = area.loc.y + header + if bottom { half_h } else { 0 };
+        let target = Rectangle::new((x, y).into(), (half_w, half_h).into());
+        self.space.map_element(window.clone(), target.loc, true);
+        configure_window(&window, target);
+        self.focus_window(&window);
+        self.pending_frame = true;
+    }
+
     pub(crate) fn is_visible_window(&self, window: &Window) -> bool {
         window.alive()
             && !self.is_shell_window(window)
+            && self.workspace_of(window) == self.current_workspace
             && !self.minimized.contains(window)
             && !is_minimized_window(window)
             && !self.hidden.contains_key(window)
@@ -523,7 +719,15 @@ impl Smallvil {
     }
 
     pub fn focus_window(&mut self, w: &Window) {
-        if self.lock.is_some() || is_override_redirect(w) || !w.alive() {
+        let modal = self.modal_child(w);
+        let w = modal.as_ref().unwrap_or(w);
+        if self.lock.is_some()
+            || is_override_redirect(w)
+            || !w.alive()
+            || (!self.overview
+                && !self.is_shell_window(w)
+                && self.workspace_of(w) != self.current_workspace)
+        {
             return;
         }
         if self.is_shell_window(w) {
@@ -595,6 +799,9 @@ impl Smallvil {
     }
 
     pub fn toggle_desktop(&mut self) {
+        if self.overview {
+            self.exit_overview();
+        }
         if self.desktop_hidden {
             let hidden = std::mem::take(&mut self.hidden);
             let order = std::mem::take(&mut self.hidden_order);
@@ -776,13 +983,21 @@ impl Smallvil {
                 return String::new();
             }
             "snapshot" => {
-                return format!("{}\n{}", self.layout_name(), self.control("list"));
+                let list = self.control("list");
+                return format!(
+                    "{}\nworkspace={} overview={}\n{}",
+                    self.layout_name(),
+                    self.current_workspace + 1,
+                    self.overview,
+                    list
+                );
             }
             _ => {}
         }
         let mut result = String::new();
         let mut words = line.split_whitespace();
         let action = words.next().unwrap_or_default();
+        let target = line.split_whitespace().nth(1).unwrap_or_default();
         if action == "window-buttons" {
             if let Some(colors) = words.next().and_then(|json| {
                 serde_json::from_str::<crate::window_style::ButtonColors>(json).ok()
@@ -819,7 +1034,7 @@ impl Smallvil {
                 return result;
             };
             let pos = pointer.current_location();
-            if let Some((window, _)) = self.space.element_under(pos) {
+            if let Some((window, _)) = self.visible_element_under(pos) {
                 if self.is_shell_window(window) && !self.overlay_at(pos) {
                     if self
                         .dock_bounds
@@ -838,6 +1053,54 @@ impl Smallvil {
         }
         if action == "desktop" {
             self.toggle_desktop();
+            return result;
+        }
+        if action == "overview" {
+            self.toggle_overview();
+            return result;
+        }
+        if action == "workspace-next" {
+            self.switch_workspace(1);
+            return result;
+        }
+        if action == "workspace-prev" {
+            self.switch_workspace(-1);
+            return result;
+        }
+        if action == "workspace" {
+            if let Ok(number) = target.parse::<u8>() {
+                self.set_workspace(number.saturating_sub(1));
+            }
+            return result;
+        }
+        if action == "move-workspace" {
+            if let Ok(number) = target.parse::<u8>() {
+                self.move_active_to_workspace(number.saturating_sub(1));
+            }
+            return result;
+        }
+        if action == "tile-left" {
+            self.tile_active(false);
+            return result;
+        }
+        if action == "tile-right" {
+            self.tile_active(true);
+            return result;
+        }
+        if action == "tile-top-left" {
+            self.tile_corner(false, false);
+            return result;
+        }
+        if action == "tile-top-right" {
+            self.tile_corner(true, false);
+            return result;
+        }
+        if action == "tile-bottom-left" {
+            self.tile_corner(false, true);
+            return result;
+        }
+        if action == "tile-bottom-right" {
+            self.tile_corner(true, true);
             return result;
         }
         if matches!(action, "overlay" | "banner" | "notifications") {
@@ -861,7 +1124,6 @@ impl Smallvil {
             };
             return result;
         }
-        let target = words.next().unwrap_or_default();
         let active = self.active_window();
         let windows: Vec<_> = self.space.elements().cloned().collect();
         for w in windows.iter().rev() {
@@ -888,7 +1150,9 @@ impl Smallvil {
                     continue;
                 };
                 let clean = |s: String| s.replace(['\n', '\r', '\t'], " ");
-                let status = if self.minimized.contains(w)
+                let status = if self.workspace_of(w) != self.current_workspace {
+                    "workspace"
+                } else if self.minimized.contains(w)
                     || self.hidden.contains_key(w)
                     || is_minimized_window(w)
                 {
@@ -907,7 +1171,10 @@ impl Smallvil {
                 ));
             } else if id(w) == target {
                 match action {
-                    "activate" => self.focus_window(w),
+                    "activate" => {
+                        self.set_workspace(self.workspace_of(w));
+                        self.focus_window(w);
+                    }
                     "close" => self.close_window(w),
                     "minimize" => self.minimize_window(w),
                     "fullscreen" => self.toggle_fullscreen(w),

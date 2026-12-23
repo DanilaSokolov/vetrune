@@ -148,11 +148,9 @@ impl Center {
             Action::Dismiss => self.remove(id, 2),
             Action::Invoke(key) => {
                 if id == 0 {
-                    if let Ok(mut child) = std::env::current_exe().and_then(|exe| {
-                        std::process::Command::new(exe)
-                            .arg("--arch-updates")
-                            .spawn()
-                    }) {
+                    if let Ok(mut child) = std::env::current_exe()
+                        .and_then(|exe| std::process::Command::new(exe).arg("--updates").spawn())
+                    {
                         std::thread::spawn(move || {
                             let _ = child.wait();
                         });

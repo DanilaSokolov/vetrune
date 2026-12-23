@@ -108,6 +108,10 @@ impl Smallvil {
                             .raw_latin_sym_or_raw_current_sym()
                             .unwrap_or_else(|| key.modified_sym())
                             .raw();
+                        if state.overview && sym == 0xff1b {
+                            state.swallowed.insert(code);
+                            return FilterResult::Intercept(Some(Action::Overview));
+                        }
                         let action = state
                             .keyboard
                             .resolve(sym, mods.ctrl, mods.alt, mods.shift, mods.logo);
@@ -131,6 +135,15 @@ impl Smallvil {
                         Action::Next => self.cycle_focus(false),
                         Action::Previous => self.cycle_focus(true),
                         Action::Desktop => self.toggle_desktop(),
+                        Action::Overview => self.toggle_overview(),
+                        Action::Workspace1 => self.set_workspace(0),
+                        Action::Workspace2 => self.set_workspace(1),
+                        Action::Workspace3 => self.set_workspace(2),
+                        Action::Workspace4 => self.set_workspace(3),
+                        Action::WorkspaceNext => self.switch_workspace(1),
+                        Action::WorkspacePrevious => self.switch_workspace(-1),
+                        Action::TileLeft => self.tile_active(false),
+                        Action::TileRight => self.tile_active(true),
                         Action::Zoom => self.toggle_zoom(),
                         Action::Fullscreen => {
                             if let Some(w) = self.active_window() {
@@ -188,6 +201,33 @@ impl Smallvil {
 
                 let button_state = event.state();
 
+                // Overview is a compositor-owned selection surface. A click
+                // restores the normal layout before forwarding focus, so a
+                // title-bar click cannot accidentally start a resize grab.
+                if ButtonState::Pressed == button_state && self.overview {
+                    if let Some((window, _)) =
+                        self.visible_element_under(pointer.current_location())
+                    {
+                        if is_managed_window(window)
+                            && self.workspace_of(window) == self.current_workspace
+                        {
+                            let selected = window.clone();
+                            self.exit_overview();
+                            self.focus_window(&selected);
+                            return;
+                        }
+                    }
+                    self.exit_overview();
+                    return;
+                }
+
+                if button_state == ButtonState::Pressed && !pointer.is_grabbed() && !self.panel_menu {
+                    if let Some(modal) = self.visible_element_under(pointer.current_location())
+                        .and_then(|(w, _)| self.modal_child(w)) {
+                        self.focus_window(&modal);
+                        return;
+                    }
+                }
                 if self.caption_button(ButtonEvent {
                     button,
                     state: button_state,
@@ -209,9 +249,8 @@ impl Smallvil {
                     } else if self.overlay_at(pointer.current_location()) {
                         keyboard.set_focus(self, self.shell.clone(), serial);
                     } else if let Some((window, _loc)) = self
-                        .space
-                        .element_under(pointer.current_location())
-                        .map(|(w, l)| (w.clone(), l))
+                        .visible_element_under(pointer.current_location())
+                        .map(|(w, p)| (w.clone(), p))
                     {
                         if self.is_dock_window(&window)
                             && !self.dock_hit(pointer.current_location())

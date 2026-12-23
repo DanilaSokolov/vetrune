@@ -1,6 +1,17 @@
 //! FileChooser backend. The session portal alone mediates access to the selected files.
 //! Each active request has a private dialog process, pipe pair and cancellation channel.
 mod chooser;
+#[cfg(target_os = "linux")]
+mod parent;
+#[cfg(not(target_os = "linux"))]
+mod parent {
+    pub(super) struct Binding;
+    impl Binding {
+        pub(super) fn attach(_parent: &str, _cc: &eframe::CreationContext<'_>) -> Option<Self> {
+            None
+        }
+    }
+}
 pub(crate) mod settings;
 mod share;
 pub fn share_display() -> eframe::Result {
@@ -40,7 +51,12 @@ enum Mode {
 struct Options {
     consent: Option<Consent>,
     app: String,
+    /// XDG portal window identifier (`wayland:<xdg-foreign handle>` or
+    /// `x11:<XID>`). Keep it with the request all the way to the native
+    /// chooser instead of dropping it at the D-Bus boundary.
+    parent_window: String,
     title: String,
+    modal: bool,
     mode: Mode,
     accept: String,
     multiple: bool,
@@ -67,7 +83,12 @@ fn take<T: TryFrom<OwnedValue> + Default>(opts: &mut Dict, k: &str) -> T {
 }
 
 impl Options {
-    fn new(mode: Mode, app: String, title: String, mut opts: Dict) -> Self {
+    fn new(mode: Mode, app: String, parent_window: String, title: String, mut opts: Dict) -> Self {
+        let modal = if opts.contains_key("modal") {
+            take(&mut opts, "modal")
+        } else {
+            true
+        };
         let mut filters: Vec<Filter> = take(&mut opts, "filters");
         let mut filter = 0;
         if let Some(current) = opts
@@ -83,7 +104,9 @@ impl Options {
         Self {
             consent: None,
             app,
+            parent_window,
             title,
+            modal,
             mode,
             filter,
             filters,
@@ -161,7 +184,7 @@ impl Access {
         &self,
         handle: OwnedObjectPath,
         app_id: String,
-        _parent_window: String,
+        parent_window: String,
         title: String,
         subtitle: String,
         body: String,
@@ -171,7 +194,7 @@ impl Access {
     ) -> fdo::Result<(u32, Dict)> {
         let deny = take(&mut options, "deny_label");
         let grant = take(&mut options, "grant_label");
-        let mut opt = Options::new(Mode::Open, app_id, title, options);
+        let mut opt = Options::new(Mode::Open, app_id, parent_window, title, options);
         opt.accept = grant;
         opt.consent = Some(Consent {
             subtitle,
@@ -218,12 +241,11 @@ impl Backend {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> fdo::Result<(u32, Dict)> {
-        let _ = parent_window;
         serve(
             conn,
             hdr,
             handle,
-            Options::new(Mode::Open, app_id, title, options),
+            Options::new(Mode::Open, app_id, parent_window, title, options),
         )
         .await
     }
@@ -240,12 +262,11 @@ impl Backend {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> fdo::Result<(u32, Dict)> {
-        let _ = parent_window;
         serve(
             conn,
             hdr,
             handle,
-            Options::new(Mode::Save, app_id, title, options),
+            Options::new(Mode::Save, app_id, parent_window, title, options),
         )
         .await
     }
@@ -262,12 +283,11 @@ impl Backend {
         #[zbus(connection)] conn: &Connection,
         #[zbus(header)] hdr: Header<'_>,
     ) -> fdo::Result<(u32, Dict)> {
-        let _ = parent_window;
         serve(
             conn,
             hdr,
             handle,
-            Options::new(Mode::Batch, app_id, title, options),
+            Options::new(Mode::Batch, app_id, parent_window, title, options),
         )
         .await
     }
@@ -330,12 +350,13 @@ async fn serve(
 async fn invoke(
     options: Options,
 ) -> Result<Option<Dict>, Box<dyn std::error::Error + Send + Sync>> {
-    let mut child = Command::new(std::env::current_exe()?)
+    let mut command = Command::new(std::env::current_exe()?);
+    command
         .arg("--portal-dialog")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
+        .kill_on_drop(true);
+    let mut child = command.spawn()?;
     let input = serde_json::to_vec(&options)?;
     child
         .stdin

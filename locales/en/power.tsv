@@ -60,3 +60,16 @@ power.timeout	The Linux power service did not respond in time.
 power.failed	Linux could not confirm the profile change.
 power.limit	Up to
 power.session	The profile will take effect in a Vetrune session on Linux.
+power.idle_heading	Automatic lock and system actions
+power.idle_lock	Lock the screen after inactivity
+power.idle_timeout	Lock after
+power.idle_hint	The timer resets on keyboard and pointer input.
+power.system_actions	System power actions
+power.suspend	Suspend
+power.hibernate	Hibernate
+power.actions_unavailable	These actions are unavailable on this system.
+power.checking	Checking system capabilities…
+power.action_sent	Power action sent to systemd-logind.
+power.operation_failed	The power action failed.
+Power actions are available only in a native DRM session	Power actions are available only in a native DRM session
+power.saved	Idle lock settings saved.

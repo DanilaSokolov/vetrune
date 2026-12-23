@@ -200,12 +200,12 @@ impl Smallvil {
             return None;
         }
         // Respect stacking, including subsurfaces and popups over other captions.
-        let client = self.space.element_under(pos).map(|(w, _)| w);
+        let client = self.visible_element_under(pos).map(|(w, _)| w);
         for w in self.space.elements().rev() {
             if client == Some(w) {
                 break;
             }
-            if !is_managed_window(w) || !self.is_visible_window(w) || height(w) == 0 {
+            if !is_managed_window(w) || !self.is_visible_window(w) || self.modal_blocks(w) || height(w) == 0 {
                 continue;
             }
             let rect = self.space.element_geometry(w)?;

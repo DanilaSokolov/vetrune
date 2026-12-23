@@ -10,11 +10,11 @@ use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState},
     reexports::{
-        calloop::{generic::Generic, EventLoop, Interest, Mode, PostAction},
+        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
         wayland_server::{
+            Display, DisplayHandle, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
             protocol::wl_surface::WlSurface,
-            Display, DisplayHandle, Resource,
         },
     },
     utils::{Logical, Point, Rectangle},
@@ -61,6 +61,7 @@ pub struct Smallvil {
     pub presented: u64,
     pub force_redraw: bool,
     pub(crate) power_hz: u32,
+    pub(crate) native_login: bool,
 
     // Smithay State
     pub compositor_state: CompositorState,
@@ -68,6 +69,7 @@ pub struct Smallvil {
     pub chrome: crate::decoration::Interaction,
     _decorations: smithay::wayland::shell::xdg::decoration::XdgDecorationState,
     pub xdg_shell_state: XdgShellState,
+    pub(crate) xdg_foreign_state: smithay::wayland::xdg_foreign::XdgForeignState,
     pub(crate) layer_shell_state: WlrLayerShellState,
     pub shm_state: ShmState,
     _viewporter: ViewporterState,
@@ -95,13 +97,24 @@ pub struct Smallvil {
     pub alt_tab_cycle: Vec<Window>,
     pub alt_tab_index: usize,
     pub desktop_hidden: bool,
+    /// Four independent workspaces.  Windows are assigned lazily so existing
+    /// sessions keep their current layout when this feature is introduced.
+    pub(crate) current_workspace: u8,
+    pub(crate) workspace_windows: HashMap<Window, u8>,
+    /// The overview temporarily arranges current-workspace windows in a grid.
+    pub(crate) overview: bool,
+    pub(crate) overview_restore: HashMap<Window, Rectangle<i32, Logical>>,
+    pub(crate) overview_focus: Option<Window>,
     /// Physical keycodes whose compositor shortcut press was consumed.
     pub swallowed: HashSet<u32>,
     pub shell_pid: u32,
+    pub(crate) restoring: HashMap<u32, crate::restore::Pending>,
     pub shell: Option<WlSurface>,
     pub dock_surface: Option<WlSurface>,
     pub menubar_surface: Option<WlSurface>,
     pub panel_menu: bool,
+    /// Modal transient windows and the toplevel they block while open.
+    pub(crate) modal_parents: HashMap<Window, Window>,
     pub seat_state: SeatState<Smallvil>,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
@@ -119,6 +132,10 @@ impl Smallvil {
 
     pub(crate) fn client(&self, program: &str) -> std::process::Command {
         let mut command = std::process::Command::new(program);
+        command.env_remove("VETRUNE_DRM_SESSION");
+        if self.native_login {
+            command.env("VETRUNE_DRM_SESSION", "1");
+        }
         let (w, h) = self.output_size();
         command
             .env_remove("DISPLAY")
@@ -145,6 +162,7 @@ impl Smallvil {
 
         let compositor_state = CompositorState::new::<Self>(&dh);
         let xdg_shell_state = XdgShellState::new::<Self>(&dh);
+        let xdg_foreign_state = smithay::wayland::xdg_foreign::XdgForeignState::new::<Self>(&dh);
         let layer_shell_state = WlrLayerShellState::new::<Self>(&dh);
         let decorations =
             smithay::wayland::shell::xdg::decoration::XdgDecorationState::new::<Self>(&dh);
@@ -212,12 +230,19 @@ impl Smallvil {
             alt_tab_cycle: Vec::new(),
             alt_tab_index: 0,
             desktop_hidden: false,
+            current_workspace: 0,
+            workspace_windows: HashMap::new(),
+            overview: false,
+            overview_restore: HashMap::new(),
+            overview_focus: None,
             swallowed: HashSet::new(),
             shell_pid: 0,
+            restoring: HashMap::new(),
             shell: None,
             dock_surface: None,
             menubar_surface: None,
             panel_menu: false,
+            modal_parents: HashMap::new(),
             start_time,
             display_handle: dh.clone(),
 
@@ -234,6 +259,7 @@ impl Smallvil {
             presented: 0,
             force_redraw: true,
             power_hz: crate::MAX_HZ as u32,
+            native_login: seat_name != "winit" && crate::lock::available(),
             #[cfg(target_os = "linux")]
             xwayland: None,
             xwm: None,
@@ -249,6 +275,7 @@ impl Smallvil {
             chrome: Default::default(),
             _decorations: decorations,
             xdg_shell_state,
+            xdg_foreign_state,
             layer_shell_state,
             shm_state,
             _viewporter: viewporter,
@@ -456,6 +483,25 @@ impl Smallvil {
         }
     }
 
+    /// Return the topmost element which can actually receive input on the
+    /// current workspace. `Space::element_under` includes parked and hidden
+    /// elements, so using it directly would let an inactive workspace steal
+    /// clicks from the visible desktop.
+    pub(crate) fn visible_element_under(
+        &self,
+        pos: Point<f64, Logical>,
+    ) -> Option<(&Window, Point<i32, Logical>)> {
+        self.space.elements().rev().find_map(|window| {
+            if !self.is_shell_window(window) && !self.is_visible_window(window) {
+                return None;
+            }
+            let location = self.space.element_location(window)? - window.geometry().loc;
+            window
+                .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                .map(|_| (window, location))
+        })
+    }
+
     pub fn surface_under(
         &self,
         pos: Point<f64, Logical>,
@@ -472,8 +518,7 @@ impl Smallvil {
         if self.caption_hit(pos).is_some() {
             return None;
         }
-        self.space
-            .element_under(pos)
+        self.visible_element_under(pos)
             .and_then(|(window, location)| {
                 // A transparent margin accommodates the icon wave and tooltips.
                 // Forward pointer events outside the actual shelf to the desktop.
@@ -481,6 +526,9 @@ impl Smallvil {
                     || (self.is_menubar_window(window) && pos.y >= self.points(32) as f64)
                 {
                     return self.shell.clone().map(|s| (s, (0., 0.).into()));
+                }
+                if self.modal_blocks(window) {
+                    return None;
                 }
                 window
                     .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)

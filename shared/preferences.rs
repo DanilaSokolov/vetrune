@@ -14,6 +14,13 @@ use std::{
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
+/// Per-session generation for invalidating cached authorizations.
+pub(crate) fn lock_marker() -> Option<PathBuf> {
+    let mut path = env::var_os("VETRUNE_SOCKET").filter(|value| !value.is_empty())?;
+    path.push(".lock-epoch");
+    Some(PathBuf::from(path))
+}
+
 fn root() -> io::Result<PathBuf> {
     let home = env::var_os("HOME")
         .filter(|value| !value.is_empty())

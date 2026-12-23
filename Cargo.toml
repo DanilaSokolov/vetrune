@@ -5,7 +5,7 @@ resolver = "3"
 
 [package]
 name = "desktop"
-version = "0.7.1"
+version = "0.8.0"
 license = "MIT"
 edition = "2024"
 
@@ -38,3 +38,6 @@ async-process = "2"
 url = "2"
 futures-lite = "2"
 zbus = { version = "5.19.0", default-features = false, features = ["blocking-api", "async-io"] }
+raw-window-handle = "0.6"
+wayland-client = { version = "0.31.15", features = ["system"] }
+wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }

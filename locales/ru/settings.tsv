@@ -184,3 +184,9 @@ panels.items	Показывать в верхней панели
 panels.tray	Системный трей
 panels.layout	Раскладка
 panels.search	Поиск
+Touchpad	Тачпад
+Tap to click	Нажатие касанием
+Natural scrolling	Естественная прокрутка
+Disable touchpad while typing	Отключать тачпад при наборе текста
+Pointer speed	Скорость указателя
+Changes apply immediately to the active touchpad.	Изменения сразу применяются к активному тачпаду.

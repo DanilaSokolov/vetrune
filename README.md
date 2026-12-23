@@ -8,7 +8,7 @@
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
-**Vetrune 0.7.1** adds automatic resolution selection per display, Ninkear S14 Pro and S14 detection, and 125% scaling at 2240×1400. See [laptop setup](docs/laptops.md) and [session requirements](docs/platform.md#session-services).
+**Vetrune 0.8.0** brings shell recovery, four workspaces, window tiling, touchpad gestures, automatic locking, Vetrune Keyring, portal permissions and an Update Center. See the [release guide](docs/release-0.8.md), [laptop setup](docs/laptops.md) and [session requirements](docs/platform.md#session-services).
 
 **Have ten minutes on a Linux laptop?** Try two-finger scrolling after suspend, move an X11 window to an external display, or unplug a charger on a 120–180 Hz panel. [Report one result](https://github.com/DanilaSokolov/vetrune/issues/new?template=hardware-report.yml), including what worked. See [how to test without replacing your desktop](CONTRIBUTING.md#test-on-linux-hardware).
 
@@ -116,17 +116,21 @@ Choose a collection and click a thumbnail in **System Settings → Appearance**.
 
 The four generated backgrounds render at the display resolution. The 35 bundled photos are 1672 × 941. For higher resolution originals, place matching filenames under `~/.local/share/vetrune/wallpapers/<width>x<height>/` (or use `$XDG_DATA_HOME`). For example, use `5120x2880/space-1.jpg`. The loader checks 1920×1080, 2560×1440, 3200×1800, 3840×2160 and 5120×2880. It prefers the smallest image that fills the display, then the largest available fallback. [Remaining artwork](#todo).
 
-### Arch Linux updates
+### Update Center
+
+Use **App Store → Update Center** to check available upgrades on Arch Linux, Debian and Fedora. Debian users can refresh APT indexes separately. Fedora opens the update view directly. See [platform details and firmware updates](docs/release-0.8.md#update-center).
+
+#### Arch Linux updates
 
 The [login session](docs/platform.md#login-and-activation) integrates with systemd and the user D-Bus. Settings publishes application appearance through the desktop portal. See [GPU monitoring](docs/platform.md#graphics-telemetry) for per-adapter counters and the macOS preview.
 
-Pacman hooks invalidate cached updates and prompt for a new login after Vetrune upgrades. Install [arch-audit](https://man.archlinux.org/man/arch-audit.1.en) to include security advisories. The Store uses Reflector when available. If it is missing or cannot return a list, Vetrune measures downloads of `core.db` from up to five configured HTTPS mirrors. Neither check edits the system mirror list. Cache cleanup with paccache requires confirmation. [Local binary packaging and signed repository instructions](arch/REPOSITORY.md) use the published 0.4.0 build.
+Pacman hooks invalidate cached updates and prompt for a new login after Vetrune upgrades. Install [arch-audit](https://man.archlinux.org/man/arch-audit.1.en) to include security advisories. The Store uses Reflector when available. If it is missing or cannot return a list, Vetrune measures downloads of `core.db` from up to five configured HTTPS mirrors. Neither check edits the system mirror list. Cache cleanup with paccache requires confirmation. [Local binary packaging and signed repository instructions](arch/REPOSITORY.md) include the opt-in `arch/repo/publish-signed.sh` helper, which uses an existing maintainer key and never generates or uploads keys.
 
 For a disposable Arch Docker preview with an existing `demo` account, copy [the setup script](docker/arch-store.sh) and [its sudoers rule](docker/vetrune-store-arch.sudoers) into the same root-owned directory inside the container. Run `sh arch-store.sh` as root there and set the account password with `passwd demo`. When running emulated x86_64 with an incompatible pacman syscall filter, set `VETRUNE_EMULATED_X86=1` for that setup command to use the external HTTPS downloader. Package signature checks remain enabled. This setup permits one official package per install or a full interactive upgrade. The password is local to the container.
 
 For package installations via sudo, the password prompt defaults to **Never**. Choose **15 minutes** to keep it in this Store window after a successful installation. Further installations require confirmation and do not extend the timer. **Always** requires an unlocked Secret Service collection on Linux and saves your Linux password there. Other applications with access to that collection may be able to read it. Use **Forget password** in the sidebar to remove it. The preview disables permanent storage. Polkit and full system upgrades handle authorization separately.
 
-In an installed Arch session, open **App Store → Updates**. The Store shows the running kernel, detected GPU drivers, and installed and available package versions. The update filter matches package names and descriptions from the private pacman database. Kernel packages appear first, followed by drivers, firmware and other packages. Classification uses package names and installed kernel metadata. Unrecognized drivers still appear under general packages.
+In an installed Arch session, open **App Store → Update Center**. The Store shows the running kernel, detected GPU drivers, and installed and available package versions. The update filter matches package names and descriptions from the private pacman database. Kernel packages appear first, followed by drivers, firmware and other packages. Classification uses package names and installed kernel metadata. Unrecognized drivers still appear under general packages.
 
 Vetrune runs [checkupdates](https://man.archlinux.org/man/checkupdates.8.en) with a separate per-user sync database. This requires `pacman-contrib` and `fakeroot`. By default the shell checks after 45 seconds if there are no recent results, then every six hours, retrying failures after 30 minutes. Click a notification to review changes. Disable scheduled checks and alerts on the same page. Manual checks remain available. AUR packages are excluded. Live sessions skip this feature. The Arch Docker setup script enables it with `/etc/vetrune-arch-updates`. Reopen the Store after updating an existing preview.
 
@@ -213,8 +217,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.7.1 1 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.7.1 1 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.8.0 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.8.0 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -242,24 +246,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.7.1-1`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.8.0-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.7.1-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.8.0-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.7.1-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.8.0-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.7.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.8.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -268,7 +272,7 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.7.1-1-x86_64.run
+installer=./Vetrune-Debian-0.8.0-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
@@ -304,7 +308,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.7.1`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.7.1 -m "Vetrune 0.7.1"` followed by `git push origin v0.7.1`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.8.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.8.0 -m "Vetrune 0.8.0"` followed by `git push origin v0.8.0`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 
@@ -337,7 +341,7 @@ When reporting a graphics issue, include the launch mode, distribution, GPU, dri
 
 ## TODO
 
-- [ ] Publish `vetrune-desktop-git` and `vetrune-desktop-bin` in the Arch User Repository. Automate source builds from main and checksum updates for stable binary releases, then verify clean installs with yay and paru.
+- [ ] Verify clean installs of both packages with yay and paru, then publish the [reviewed AUR recipes](arch/REPOSITORY.md) for `vetrune-desktop-git` and `vetrune-desktop-bin`.
 
 - [x] [Build the optional HD pack](tools/wallpapers/README.md) with all 35 wallpapers at Full HD, 2K, 2K+, 4K and 5K.
 - [ ] Check cropping and sharpness on physical displays at each resolution, including 16:10 laptops.

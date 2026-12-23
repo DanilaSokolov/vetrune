@@ -60,3 +60,16 @@ power.timeout	Служба питания Linux не ответила вовре
 power.failed	Linux не подтвердил смену профиля.
 power.limit	До
 power.session	Профиль вступит в силу в сеансе Vetrune на Linux.
+power.idle_heading	Автоблокировка и действия питания
+power.idle_lock	Блокировать экран при бездействии
+power.idle_timeout	Заблокировать через
+power.idle_hint	Таймер сбрасывается при нажатии клавиш и движении указателя.
+power.system_actions	Системные действия питания
+power.suspend	Приостановить
+power.hibernate	Гибернация
+power.actions_unavailable	Эти действия недоступны в данной системе.
+power.checking	Проверка возможностей системы…
+power.action_sent	Команда питания передана systemd-logind.
+power.operation_failed	Не удалось выполнить действие питания.
+Power actions are available only in a native DRM session	Действия питания доступны только в нативном DRM-сеансе.
+power.saved	Настройки автоблокировки сохранены.

@@ -3,7 +3,7 @@
 Используйте отдельную сборочную машину Fedora 44 x86_64 с доступом к сети и QEMU. Понадобятся lorax, lorax-lmc-virt, qemu-system-x86, xorriso, createrepo_c, pykickstart, rpm и curl.
 
 ```sh
-sudo linux/live/fedora/build.sh "$PWD/../vetrune-desktop-0.7.1-1.x86_64.rpm" "$PWD/../iso"
+sudo linux/live/fedora/build.sh "$PWD/../vetrune-desktop-0.8.0-1.x86_64.rpm" "$PWD/../iso"
 ```
 
 По умолчанию скрипт получает образ запуска из Fedora Everything 44. Для локального образа передайте абсолютный путь через `sudo env VETRUNE_FEDORA_BOOT_ISO=/path/to/boot.iso ...`. Проверьте источник и контрольную сумму перед сборкой. На выходе создаются `vetrune-fedora-44-x86_64.iso` и файл SHA-256.

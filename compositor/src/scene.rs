@@ -472,7 +472,11 @@ impl Scene {
                 continue;
             };
             let geometry = win.geometry();
-            let hidden = loc.x == -20000;
+            // Workspace switching keeps the element in Space so its client
+            // remains alive, but it must not enter the render scene or input
+            // hit-testing while another workspace is active.
+            let hidden =
+                loc.x == -20000 || (!state.is_visible_window(win) && !state.is_shell_window(win));
             let offset = loc - geometry.loc;
             // Hide decorations while waiting for the fullscreen configure ACK.
             // The committed buffer still determines the drawable bounds.
@@ -575,7 +579,8 @@ impl Scene {
                 if layer.bounds != bounds {
                     self.dirty = true;
                     self.cache_dirty = true;
-                    if !layer.dock && !layer.desktop
+                    if !layer.dock
+                        && !layer.desktop
                         && layer.bounds.size != bounds.size
                         && (bounds.size.w == size.w || layer.bounds.size.w == size.w)
                     {
@@ -604,8 +609,10 @@ impl Scene {
             }
             self.layers.push(layer);
         }
-        if let Some(index) = self.layers.iter().position(|l| state.is_menubar_window(&l.window)
-            && (state.panel_menu || l.bounds.size.h > state.points(32) + 1)) {
+        if let Some(index) = self.layers.iter().position(|l| {
+            state.is_menubar_window(&l.window)
+                && (state.panel_menu || l.bounds.size.h > state.points(32) + 1)
+        }) {
             let panel = self.layers.remove(index);
             self.layers.push(panel);
         }
@@ -727,7 +734,10 @@ impl Scene {
             if lower {
                 draw_external(&mut f, &self.external, false)?;
             }
-            let active = self.layers.iter().rposition(|l| !l.hidden && !l.dock && !l.desktop);
+            let active = self
+                .layers
+                .iter()
+                .rposition(|l| !l.hidden && !l.dock && !l.desktop);
             let mut tooltip = None;
             for (i, l) in self.layers.iter_mut().enumerate() {
                 let cut = i32::from(self.tooltip_rows);
@@ -825,7 +835,10 @@ impl Scene {
         // Match the swapchain orientation, then flip on sampling the cache.
         let mut f = r.render(&mut framebuffer, size, Transform::Flipped180)?;
         f.clear([0.04, 0.09, 0.19, 1.].into(), &[Rectangle::from_size(size)])?;
-        let active = self.layers.iter().rposition(|l| !l.hidden && !l.dock && !l.desktop);
+        let active = self
+            .layers
+            .iter()
+            .rposition(|l| !l.hidden && !l.dock && !l.desktop);
         for (i, l) in self.layers.iter_mut().enumerate() {
             if !l.dock {
                 l.draw(&mut f, &self.material, Some(i) == active)?;

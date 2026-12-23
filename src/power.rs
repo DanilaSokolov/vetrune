@@ -1,4 +1,5 @@
 //! Vetrune Power. Only the session shell applies profiles. Sampling is read-only.
+pub(crate) mod idle;
 #[cfg(target_os = "linux")]
 mod ppd;
 mod profile;

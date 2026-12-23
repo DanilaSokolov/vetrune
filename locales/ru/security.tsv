@@ -1,0 +1,27 @@
+security.title	Безопасность
+security.vault	Vetrune Keyring
+security.secret_service	Основное хранилище Secret Service (общее для приложений)
+security.locked	Заблокировано
+security.unlocked	Разблокировано
+security.lock	Заблокировать хранилище
+security.unlock	Разблокировать хранилище
+security.unavailable	Хранилище паролей недоступно
+security.unavailable_hint	Установите и запустите Secret Service для безопасного хранения данных Vetrune.
+security.vault_connection_failed	Не удалось подключиться к хранилищу паролей.
+security.saved_items	Сохранённые данные Vetrune
+security.vetrune_only	Только Vetrune
+security.delete	Удалить
+security.permissions	Разрешения порталов
+security.entries	Записей
+security.no_permissions	Сохранённых разрешений порталов нет.
+security.permissions_unavailable	Хранилище разрешений порталов недоступно.
+security.permissions_hint	Показываются только метаданные. Значения секретов никогда не отображаются.
+security.revoke	Отозвать
+security.working	Выполняется…
+security.operation_failed	Операция безопасности не выполнена
+security.updated	Настройки безопасности обновлены
+security.permission_revoked	Разрешение портала отозвано
+security.confirm_delete_title	Удалить сохранённые данные?
+security.confirm_delete	Выбранные данные Vetrune будут удалены из хранилища паролей.
+security.confirm_revoke_title	Отозвать разрешение портала?
+security.confirm_revoke	Выбранное разрешение будет удалено из хранилища портала.

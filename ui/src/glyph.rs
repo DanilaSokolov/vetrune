@@ -4,6 +4,8 @@ use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 pub const KEYS: &[&str] = &[
     "battery",
     "keyboard",
+    "touchpad",
+    "shield",
     "fingerprint",
     "wifi",
     "bluetooth",
@@ -76,6 +78,35 @@ pub fn draw(p: &Painter, c: Pos2, size: f32, key: &str, color: Color32) {
                 }
             }
             p.line_segment([q(7., 16.), q(17., 16.)], stroke);
+        }
+        "touchpad" => {
+            p.rect_stroke(
+                Rect::from_min_max(q(1., 3.), q(23., 21.)),
+                2,
+                stroke,
+                StrokeKind::Inside,
+            );
+            p.line_segment([q(2., 15.), q(22., 15.)], stroke);
+            p.line_segment([q(12., 15.), q(12., 20.)], stroke);
+        }
+        "shield" => {
+            p.add(Shape::closed_line(
+                vec![
+                    q(12., 1.5),
+                    q(21., 5.),
+                    q(20., 13.),
+                    q(17., 18.),
+                    q(12., 22.),
+                    q(7., 18.),
+                    q(4., 13.),
+                    q(3., 5.),
+                ],
+                stroke,
+            ));
+            p.add(Shape::line(
+                vec![q(8., 11.), q(11., 14.), q(16., 8.)],
+                stroke,
+            ));
         }
         "fingerprint" => {
             for (radius, start, end) in [(10., 3.64, 5.84), (7.4, 2.95, 6.61), (4.65, 2.78, 6.76)] {

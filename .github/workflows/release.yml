@@ -117,6 +117,48 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+  aur-recipes:
+    needs: [prepare, publish]
+    if: github.event_name == 'push' && needs.publish.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: arch
+      - name: Prepare AUR recipes with the verified release digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -n release-assets -D release
+          (cd release && sha256sum -c SHA256SUMS)
+          asset="vetrune-desktop-$BUILD-x86_64.pkg.tar.zst"
+          digest=$(sha256sum "release/$asset" | cut -d' ' -f1)
+          docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD/arch:/src/arch" -v "$PWD/release:/release:ro" -w /src \
+            archlinux:base-devel bash -ec '
+              arch/aur/refresh-recipes.sh --version "$1" --binary-sha256 "$2"
+              arch/aur/refresh-recipes.sh --check
+              cd arch/aur/vetrune-desktop-bin
+              cp "/release/$3" .
+              makepkg --verifysource --nodeps
+            ' bash "${BUILD%-*}" "$digest" "$asset"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aur-recipes-${{ needs.prepare.outputs.version }}
+          include-hidden-files: true
+          if-no-files-found: error
+          path: |
+            arch/aur/vetrune-desktop-*/PKGBUILD
+            arch/aur/vetrune-desktop-*/.SRCINFO
+
   publish:
     needs: prepare
     if: "!cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.ready == 'true'"
@@ -145,6 +187,10 @@ jobs:
 
           if [[ $GITHUB_EVENT_NAME == push ]]; then
             [[ $(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha) == "$SHA" ]]
+            if highlights=$(gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GH_REPO/contents/.github/release-notes/$GITHUB_REF_NAME.md?ref=$SHA" 2>/dev/null); then
+              notes=$(printf '%s\n\n%s' "$highlights" "$notes")
+            fi
             gh release create "$GITHUB_REF_NAME" ./* --verify-tag --target "$SHA" \
               --title "Vetrune $GITHUB_REF_NAME" --generate-notes --notes "$notes"
             exit 0

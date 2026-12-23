@@ -87,7 +87,7 @@ impl eframe::App for Launcher {
             self.reset();
             self.filter_offset = 0;
         }
-        if let Some((_, windows)) = self.feed.take(ctx) {
+        if let Some((_, windows, _)) = self.feed.take(ctx) {
             self.windows = windows
                 .into_iter()
                 .filter(|w| !crate::class_matches(&w.class, "vetrune-apps"))
@@ -144,7 +144,8 @@ impl eframe::App for Launcher {
         let glass = crate::windows::wayland() && !theme::classic();
         CentralPanel::default()
             .frame(
-                theme::palette().window()
+                theme::palette()
+                    .window()
                     .fill(fill.gamma_multiply(if glass { 0.28 } else { 0.94 }))
                     .corner_radius(26)
                     .stroke(Stroke::new(1_f32, Color32::from_white_alpha(210)))
@@ -414,9 +415,7 @@ impl Launcher {
         let more = more.on_hover_text(tr("View options"));
         Popup::menu(&more)
             .width(235.)
-            .frame(
-                vetrune_ui::frames::menu().inner_margin(9),
-            )
+            .frame(vetrune_ui::frames::menu().inner_margin(9))
             .show(|ui| {
                 ui.set_width(235.);
                 ui.weak(tr("View content as"));

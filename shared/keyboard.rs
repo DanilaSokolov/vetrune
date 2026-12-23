@@ -12,7 +12,7 @@ pub const KEYS: &[&str] = &[
     "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
     "Space", "Tab", "Enter", "Escape", "Backspace", "Delete",
     "Home", "End", "PageUp", "PageDown", "Left", "Right", "Up", "Down",
-    ",", ".", "/", "-", "=",
+    ",", ".", "/", "-", "=", "[", "]",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,12 +73,21 @@ pub enum Action {
     Zoom,
     Fullscreen,
     Desktop,
+    Overview,
+    Workspace1,
+    Workspace2,
+    Workspace3,
+    Workspace4,
+    WorkspaceNext,
+    WorkspacePrevious,
+    TileLeft,
+    TileRight,
     Close,
     Lock,
 }
 
 impl Action {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 22] = [
         Self::Apps,
         Self::Files,
         Self::Terminal,
@@ -90,6 +99,15 @@ impl Action {
         Self::Zoom,
         Self::Fullscreen,
         Self::Desktop,
+        Self::Overview,
+        Self::Workspace1,
+        Self::Workspace2,
+        Self::Workspace3,
+        Self::Workspace4,
+        Self::WorkspaceNext,
+        Self::WorkspacePrevious,
+        Self::TileLeft,
+        Self::TileRight,
         Self::Close,
         Self::Lock,
     ];
@@ -107,6 +125,15 @@ impl Action {
             Self::Zoom => "Zoom / Restore",
             Self::Fullscreen => "Toggle full screen",
             Self::Desktop => "Show / Restore Desktop",
+            Self::Overview => "Window overview",
+            Self::Workspace1 => "Workspace 1",
+            Self::Workspace2 => "Workspace 2",
+            Self::Workspace3 => "Workspace 3",
+            Self::Workspace4 => "Workspace 4",
+            Self::WorkspaceNext => "Next workspace",
+            Self::WorkspacePrevious => "Previous workspace",
+            Self::TileLeft => "Tile window left",
+            Self::TileRight => "Tile window right",
             Self::Close => "Close window",
             Self::Lock => "keyboard.lock",
         }
@@ -204,6 +231,15 @@ impl Default for Keyboard {
             (Zoom, logo("Up")),
             (Fullscreen, logo("F11")),
             (Desktop, logo("D")),
+            (Overview, logo("W")),
+            (Workspace1, logo("1")),
+            (Workspace2, logo("2")),
+            (Workspace3, logo("3")),
+            (Workspace4, logo("4")),
+            (WorkspaceNext, logo("Right")),
+            (WorkspacePrevious, logo("Left")),
+            (TileLeft, logo("[")),
+            (TileRight, logo("]")),
             (Close, alt("F4")),
             (Lock, logo("L")),
         ]);

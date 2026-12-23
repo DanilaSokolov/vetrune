@@ -20,6 +20,7 @@ struct PanelState {
 
 #[derive(Default)]
 pub struct StatusArea {
+    pub workspace: u8,
     pub keyboard: Keyboard,
     pub notifications: crate::notifications::Center,
     controls: crate::controls::Controls,
@@ -38,8 +39,8 @@ pub fn show(
     brand: &crate::distro::Brand,
     status: &Arc<Mutex<StatusArea>>,
 ) {
-    let detached = !ui.ctx().embed_viewports()
-        && std::env::var_os("VETRUNE_MENUBAR_SURFACE").is_some();
+    let detached =
+        !ui.ctx().embed_viewports() && std::env::var_os("VETRUNE_MENUBAR_SURFACE").is_some();
     if !detached {
         let mut status = status.lock().unwrap();
         let panel = status.panel.clone();
@@ -226,12 +227,24 @@ fn draw(
                         launch("vetrune-store");
                         menu.close();
                     }
+                    if crate::packages::updates::available() && menu.button(tr("updates.title")).clicked() {
+                        if let Ok(mut child) = std::env::current_exe().and_then(|exe| Command::new(exe).arg("--updates").spawn()) {
+                            std::thread::spawn(move || child.wait());
+                        }
+                        menu.close();
+                    }
                     if menu.button(tr("Applications & Search…")).clicked() {
                         open_search(clients);
                         menu.close();
                     }
                     if windows::wayland() && menu.button(tr("Show / Restore Desktop")).clicked() {
                         windows::toggle_desktop();
+                        menu.close();
+                    }
+                    if windows::wayland() && crate::preferences::path("last-session.json").is_file()
+                        && menu.button(tr("Reopen previous apps")).clicked()
+                    {
+                        windows::session_command("restore-session");
                         menu.close();
                     }
                     menu.separator();
@@ -241,11 +254,19 @@ fn draw(
                         menu.close();
                         windows::lock();
                     }
+                    if std::env::var_os("VETRUNE_DRM_SESSION").is_some() && menu.button(tr("power.suspend")).clicked() {
+                        crate::power::idle::suspend();
+                        menu.close();
+                    }
                     menu.collapsing(tr("End session…"), |ui| {
                         ui.set_max_width(222.);
                         ui.label(tr("Save your work first. This closes every window and stops this Linux session."));
                         if ui.button(RichText::new(tr("End Linux session")).color(Color32::DARK_RED)).clicked() {
-                            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                            if windows::wayland() {
+                                windows::session_command("end-session");
+                            } else {
+                                ui.ctx().send_viewport_cmd(ViewportCommand::Close);
+                            }
                             ui.close();
                         }
                     });
@@ -328,6 +349,9 @@ fn draw(
                 });
 
                 menu_button(ui, tr("Window"), false, |menu| {
+                    if windows::wayland() {
+                        workspace_menu(menu, status.workspace, keyboard, current.is_some());
+                    }
                     if let Some(w) = current {
                         if windows::wayland() && menu.button(tr("Minimize")).clicked() {
                             windows::minimize(&w.id);
@@ -445,6 +469,61 @@ fn draw(
     let until_tick = period - elapsed.as_millis() % period;
     ui.ctx()
         .request_repaint_after(Duration::from_millis(until_tick as u64 + 1));
+}
+
+fn workspace_menu(ui: &mut Ui, current: u8, keys: &Keyboard, active: bool) {
+    if ui
+        .button(shortcut_hint(
+            tr(Action::Overview.title()),
+            keys,
+            Action::Overview,
+        ))
+        .clicked()
+    {
+        windows::session_command("overview");
+        ui.close();
+    }
+    ui.horizontal(|row| {
+        row.label(tr("Workspace"));
+        for n in 1..=4 {
+            if row.selectable_label(current == n, n.to_string()).clicked() {
+                windows::session_command(&format!("workspace {n}"));
+                row.close();
+            }
+        }
+    });
+    if active {
+        ui.menu_button(tr("Move to workspace"), |menu| {
+            for n in 1..=4 {
+                if menu
+                    .add_enabled(
+                        n != current,
+                        Button::new(format!("{} {n}", tr("Workspace"))),
+                    )
+                    .clicked()
+                {
+                    windows::session_command(&format!("move-workspace {n}"));
+                    menu.close();
+                }
+            }
+        });
+        ui.menu_button(tr("Tile window"), |menu| {
+            for (key, command) in [
+                ("Tile window left", "tile-left"),
+                ("Tile window right", "tile-right"),
+                ("Top left", "tile-top-left"),
+                ("Top right", "tile-top-right"),
+                ("Bottom left", "tile-bottom-left"),
+                ("Bottom right", "tile-bottom-right"),
+            ] {
+                if menu.button(tr(key)).clicked() {
+                    windows::session_command(command);
+                    menu.close();
+                }
+            }
+        });
+    }
+    ui.separator();
 }
 
 fn menu_button(ui: &mut Ui, label: &str, strong: bool, content: impl FnOnce(&mut Ui)) {

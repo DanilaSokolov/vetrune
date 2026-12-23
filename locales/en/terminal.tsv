@@ -27,9 +27,9 @@ terminal.blink	Blink
 terminal.unavailable	Selected shell is unavailable. Choose an installed shell.
 terminal.invalid	Cannot read terminal.json. Fix the file in the editor to resume saving.
 terminal.conflict	Settings changed in another window. Cancel and reopen to load the new values.
-terminal.upgrade.title	Arch Linux system update
-terminal.upgrade.running	Updating with pacman -Syu…
+terminal.upgrade.title	System update
+terminal.upgrade.running	Working in Terminal…
 terminal.upgrade.finished	Update finished · exit code
 terminal.upgrade.close_title	System update is still running
-terminal.upgrade.close_message	Keep this window open until pacman finishes. Closing it now would interrupt the system transaction. Enter any password or confirmation only in the terminal above.
+terminal.upgrade.close_message	Keep this window open until the operation finishes. Enter passwords and confirmations only in the terminal above.
 terminal.upgrade.keep_open	Keep update running

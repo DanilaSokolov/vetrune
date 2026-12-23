@@ -10,8 +10,9 @@ use std::{
 use url::Url;
 
 pub(super) fn run(options: Options) -> eframe::Result {
+    let parent_window = options.parent_window.clone();
     let viewport = ViewportBuilder::default()
-        .with_app_id("vetrune-portal")
+        .with_app_id(if options.modal { "vetrune-portal-modal" } else { "vetrune-portal" })
         .with_title(tr("portal.title"))
         .with_inner_size(crate::display::window([780., 524.]))
         .with_min_inner_size(crate::display::minimum([580., 420.]))
@@ -25,7 +26,8 @@ pub(super) fn run(options: Options) -> eframe::Result {
         },
         Box::new(move |cc| {
             crate::theme::init(&cc.egui_ctx);
-            Ok(Box::new(Chooser::new(options)))
+            let parent = super::parent::Binding::attach(&parent_window, cc);
+            Ok(Box::new(Chooser::new(options, parent)))
         }),
     )
 }
@@ -54,6 +56,9 @@ fn matches(name: &Path, patterns: &[CString]) -> bool {
 struct Chooser {
     watch: crate::watch::Watch,
     opt: Options,
+    // Kept alive until the dialog closes. Dropping the imported object would
+    // revoke the xdg-foreign parent relationship immediately.
+    _parent: Option<super::parent::Binding>,
     folder: PathBuf,
     location: String,
     entries: Vec<(PathBuf, bool)>,
@@ -64,7 +69,7 @@ struct Chooser {
     mime: String,
 }
 impl Chooser {
-    fn new(mut opt: Options) -> Self {
+    fn new(mut opt: Options, parent: Option<super::parent::Binding>) -> Self {
         let file = path(&opt.file);
         let dir = path(&opt.folder);
         let folder = file
@@ -104,6 +109,7 @@ impl Chooser {
         let mut this = Self {
             watch: Default::default(),
             opt,
+            _parent: parent,
             location: String::new(),
             folder,
             entries: vec![],

@@ -1,5 +1,6 @@
 //! Read-only checks. Never refresh the system sync database outside a full upgrade.
 use crate::{i18n::tr, installer, preferences};
+mod system;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::{
@@ -10,6 +11,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+pub use system::{Backend, backend, firmware_available};
 
 pub const AUTO: &str = "arch-update-notifications";
 pub const INTERVAL: u64 = 6 * 3600;
@@ -23,7 +25,8 @@ const MAX_EVENT_BYTES: u64 = 1024;
 
 pub fn available() -> bool {
     cfg!(target_os = "linux")
-        && super::detect() == super::Distro::Arch
+        && backend().is_some()
+        && std::env::var_os("VETRUNE_LIVE_STARTED").is_none()
         && !Path::new("/run/archiso").exists()
         && (!installer::demo() || Path::new("/etc/vetrune-arch-updates").is_file())
 }
@@ -211,7 +214,7 @@ fn directory() -> Option<PathBuf> {
         .map(|p| p.join("vetrune/updates"))
 }
 pub fn cache_path() -> Option<PathBuf> {
-    Some(directory()?.join("arch.json"))
+    Some(directory()?.join(backend()?.file()))
 }
 pub fn cached() -> Option<Snapshot> {
     read_snapshot(cache_path()?)
@@ -230,7 +233,7 @@ pub fn security_cached() -> Option<SecuritySnapshot> {
 }
 
 pub fn security_available() -> bool {
-    available() && Path::new("/usr/bin/arch-audit").is_file()
+    backend() == Some(Backend::Pacman) && available() && Path::new("/usr/bin/arch-audit").is_file()
 }
 
 pub fn security_age(snapshot: &SecuritySnapshot) -> u64 {
@@ -405,7 +408,8 @@ pub fn security_check() -> Result<SecuritySnapshot, &'static str> {
 }
 
 pub fn paccache_available() -> bool {
-    available()
+    backend() == Some(Backend::Pacman)
+        && available()
         && Path::new("/usr/bin/paccache").is_file()
         && installer::pkexec_available(super::Distro::Arch)
 }
@@ -551,9 +555,11 @@ pub fn check() -> Result<Snapshot, &'static str> {
     if !available() {
         return Err("updates.unavailable");
     }
-    if !["/usr/bin/checkupdates", "/usr/bin/fakeroot"]
-        .iter()
-        .all(|p| Path::new(p).is_file())
+    let platform = backend().ok_or("updates.unavailable")?;
+    if platform == Backend::Pacman
+        && !["/usr/bin/checkupdates", "/usr/bin/fakeroot"]
+            .iter()
+            .all(|p| Path::new(p).is_file())
     {
         return Err("updates.missing");
     }
@@ -571,6 +577,22 @@ pub fn check() -> Result<Snapshot, &'static str> {
         std::fs::TryLockError::WouldBlock => "updates.busy",
         std::fs::TryLockError::Error(_) => "updates.cache_error",
     })?;
+    let rows = if platform == Backend::Pacman {
+        arch_plan(&dir)?
+    } else {
+        system::plan(platform)?
+    };
+    let snapshot = Snapshot {
+        checked: now(),
+        rows,
+    };
+    let bytes = serde_json::to_vec(&snapshot).map_err(|_| ERROR)?;
+    preferences::replace_file(&dir.join(platform.file()), &bytes)
+        .map_err(|_| "updates.cache_error")?;
+    Ok(snapshot)
+}
+
+fn arch_plan(dir: &Path) -> Result<Vec<Update>, &'static str> {
     let mut child = Command::new("/usr/bin/checkupdates")
         .arg("--nocolor")
         .env("LC_ALL", "C")
@@ -611,17 +633,11 @@ pub fn check() -> Result<Snapshot, &'static str> {
         _ => return Err(ERROR),
     };
     add_descriptions(&mut rows, &dir.join("db"));
-    let snapshot = Snapshot {
-        checked: now(),
-        rows,
-    };
-    let bytes = serde_json::to_vec(&snapshot).map_err(|_| ERROR)?;
-    preferences::replace_file(&dir.join("arch.json"), &bytes).map_err(|_| "updates.cache_error")?;
-    Ok(snapshot)
+    Ok(rows)
 }
 
 pub fn busy() -> bool {
-    Path::new("/var/lib/pacman/db.lck").exists()
+    backend() == Some(Backend::Pacman) && Path::new("/var/lib/pacman/db.lck").exists()
 }
 
 // Wake at the next deadline or when the Store changes a setting / publishes

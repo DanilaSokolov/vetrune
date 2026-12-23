@@ -578,6 +578,12 @@ impl Store {
     }
 
     fn navigation(&mut self, ui: &mut Ui, popup: bool) {
+        if self.distro == Distro::Unsupported && self.updates.is_some() {
+            ui.strong(tr("updates.title"));
+            ui.label("Fedora · DNF5");
+            ui.small(tr("updates.scope.dnf"));
+            return;
+        }
         ScrollArea::vertical()
             .id_salt("store-navigation")
             .auto_shrink([false, true])
@@ -696,7 +702,9 @@ impl Store {
     }
     fn catalog(&mut self, ui: &mut Ui, collapsed: bool) {
         let in_updates = self.updates.as_ref().is_some_and(|p| p.open);
-        let show_switch = self.updates.is_some() && self.transaction.is_none();
+        let show_switch = self.distro != Distro::Unsupported
+            && self.updates.is_some()
+            && self.transaction.is_none();
         ui.horizontal(|ui| {
             if collapsed {
                 let (buttons, _) = ui.allocate_exact_size(vec2(70., 24.), Sense::hover());
@@ -1066,11 +1074,13 @@ impl eframe::App for Store {
             }
         }
         if self.initial {
-            if let Some(panel) = self
-                .updates
-                .as_mut()
-                .filter(|_| std::env::args().nth(1).as_deref() == Some("--arch-updates"))
-            {
+            if let Some(panel) = self.updates.as_mut().filter(|_| {
+                self.distro == Distro::Unsupported
+                    || matches!(
+                        std::env::args().nth(1).as_deref(),
+                        Some("--arch-updates" | "--updates")
+                    )
+            }) {
                 panel.show(ctx);
             } else {
                 self.load(ctx);

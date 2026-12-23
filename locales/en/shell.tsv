@@ -95,3 +95,29 @@ This app is already open.	This app is already open.
 tray.no_menu	No application menu available
 tray.show	Show
 tray.open_menu	Open application menu
+Workspace	Workspace
+Workspace 1	Workspace 1
+Workspace 2	Workspace 2
+Workspace 3	Workspace 3
+Workspace 4	Workspace 4
+Next workspace	Next workspace
+Previous workspace	Previous workspace
+Move to workspace	Move to workspace
+Window overview	Window overview
+Tile window	Tile window
+Tile window left	Tile window left
+Tile window right	Tile window right
+Top left	Top left
+Top right	Top right
+Bottom left	Bottom left
+Bottom right	Bottom right
+Reopen previous apps	Reopen previous apps
+Vetrune recovery mode	Vetrune recovery mode
+The desktop shell stopped repeatedly. Your other applications are still running.	The desktop shell stopped repeatedly. Your other applications are still running.
+Try the desktop again	Try the desktop again
+Lock screen	Lock screen
+Three-finger gestures	Three-finger gestures
+Swipe sideways to change workspace, up for Overview, down to return.	Swipe sideways to change workspace, up for Overview, down to return.
+Lock when idle	Lock when idle
+Sleep	Sleep
+Hibernate	Hibernate

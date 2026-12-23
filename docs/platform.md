@@ -113,7 +113,7 @@ do
 done
 ```
 
-Run `cargo run --locked --example portal` inside the Linux session. The [example client](../examples/portal.rs) uses the public FileChooser interface and waits for a file URI or cancellation. It does not read or write the selected file. Check overwrite confirmation separately from a client using SaveFile. The Docker preview lacks a FUSE document mount, so sandboxed file grants need a native session. A terminal command that exits immediately after receiving a request handle may close its own request. Parent-window attachment and modal behavior remain open work. Other portal interfaces depend on installed fallback backends.
+Run `cargo run --locked --example portal` inside the Linux session. The [example client](../examples/portal.rs) uses the public FileChooser interface and waits for a file URI or cancellation. It does not read or write the selected file. Check overwrite confirmation separately from a client using SaveFile. The Docker preview lacks a FUSE document mount, so sandboxed file grants need a native session. A terminal command that exits immediately after receiving a request handle may close its own request. The backend preserves `parent_window` and `modal` through the native chooser process. Wayland parents are imported through xdg-foreign and centered by the compositor. X11 parent identifiers still need a native X11 transient implementation. Other portal interfaces depend on installed fallback backends.
 
 References include the [FileChooser backend interface](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.impl.portal.FileChooser.html) and [portal selection rules](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html).
 

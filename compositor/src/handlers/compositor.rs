@@ -58,8 +58,7 @@ impl CompositorHandler for Smallvil {
                 .space
                 .elements()
                 .find(|w| {
-                    w.toplevel()
-                        .is_some_and(|top| top.wl_surface() == &root)
+                    w.toplevel().is_some_and(|top| top.wl_surface() == &root)
                         || w.x11_surface()
                             .and_then(|surface| surface.wl_surface())
                             .is_some_and(|surface| surface == root)
@@ -77,6 +76,16 @@ impl CompositorHandler for Smallvil {
                     && !window.geometry().size.is_empty()
                 {
                     self.place_initial(window.clone());
+                    self.place_restored(&window);
+                    if let Some(parent) = self.modal_parents.get(&window) {
+                        if let Some(area) = self.space.element_geometry(parent) {
+                            let size = window.geometry().size;
+                            let dest = (area.loc.x + (area.size.w - size.w) / 2,
+                                        area.loc.y + (area.size.h - size.h) / 2);
+                            let location = self.clamp_location(&window, dest.into());
+                            self.space.map_element(window.clone(), location, true);
+                        }
+                    }
                 }
                 tracked = Some((window, geometry_before));
             }
@@ -87,10 +96,11 @@ impl CompositorHandler for Smallvil {
         // assumes the matching space element has a toplevel.  An associated
         // X11 surface may commit the same Wayland surface, so only invoke it
         // for an actual xdg toplevel.
-        if self.space.elements().any(|w| {
-            w.toplevel()
-                .is_some_and(|top| top.wl_surface() == surface)
-        }) {
+        if self
+            .space
+            .elements()
+            .any(|w| w.toplevel().is_some_and(|top| top.wl_surface() == surface))
+        {
             resize_grab::handle_commit(&mut self.space, surface);
         }
         if let Some((window, before)) = tracked {

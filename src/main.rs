@@ -16,13 +16,14 @@ mod editor;
 mod fileops;
 mod files;
 mod fingerprint;
-#[cfg(target_os="linux")]
-mod polkit;
 mod foldericons;
 mod gallery;
+mod graphics;
 mod greeter;
 mod i18n;
 mod installer;
+#[cfg(target_os = "linux")]
+mod keyring;
 #[allow(dead_code)] // Some profile operations are used only by the compositor.
 #[path = "../shared/keyboard.rs"]
 mod keyboard;
@@ -44,14 +45,17 @@ mod notifications;
 mod packages;
 mod pins;
 #[cfg(target_os = "linux")]
+mod polkit;
+#[cfg(target_os = "linux")]
 mod portal;
-mod graphics;
 mod power;
 #[path = "../shared/preferences.rs"]
 mod preferences;
 mod preview;
 mod radios;
+mod recovery;
 mod screens;
+mod security;
 mod settings;
 mod store;
 mod syntax;
@@ -127,7 +131,7 @@ impl eframe::App for Shell {
             ctx.request_repaint();
         }
         // The shell surface must be mapped before a second toplevel starts.
-        if !self.checked_welcome {
+        if !self.checked_welcome && std::env::var_os("VETRUNE_RECOVERING").is_none() {
             if ctx.cumulative_frame_nr() == 0 {
                 ctx.request_repaint();
             } else {
@@ -138,7 +142,11 @@ impl eframe::App for Shell {
                 {
                     std::env::current_exe().and_then(|exe| {
                         let mut child = std::process::Command::new(exe)
-                            .arg(if live { "--live-install" } else { "--arch-install" })
+                            .arg(if live {
+                                "--live-install"
+                            } else {
+                                "--arch-install"
+                            })
                             .spawn()?;
                         std::thread::spawn(move || {
                             let _ = child.wait();
@@ -158,7 +166,8 @@ impl eframe::App for Shell {
         self.status.lock().unwrap().notifications.update(ctx);
         let feed = self.feed.take(ctx);
         let windows_changed = feed.is_some();
-        if let Some((layout, clients)) = feed {
+        if let Some((layout, clients, workspace)) = feed {
+            self.status.lock().unwrap().workspace = workspace;
             self.layout = layout;
             self.clients = clients;
         }
@@ -354,7 +363,10 @@ fn install_fonts(ctx: &Context) {
 
 fn main() -> eframe::Result {
     #[cfg(target_os = "linux")]
-    if std::env::args_os().nth(1).is_some_and(|s| s == "--sync-xvfb") {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--sync-xvfb")
+    {
         if let Err(e) = display::xvfb::sync() {
             eprintln!("Could not match the Xvfb output to the screen: {e}");
             std::process::exit(1);
@@ -362,15 +374,21 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     #[cfg(target_os = "linux")]
-    if std::env::args_os().nth(1).is_some_and(|s| s == "--gpu-relay") {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--gpu-relay")
+    {
         if let Err(e) = graphics::host::serve() {
             eprintln!("Vetrune GPU relay: {e}");
             std::process::exit(1);
         }
         return Ok(());
     }
-    #[cfg(target_os="linux")]
-    if std::env::args_os().nth(1).is_some_and(|s| s == "--polkit-dialog") {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--polkit-dialog")
+    {
         i18n::refresh();
         return polkit::run_dialog();
     }
@@ -391,7 +409,10 @@ fn main() -> eframe::Result {
         println!("Saved Vetrune power preference: {mode}");
         return Ok(());
     }
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--hardware-json") {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--hardware-json")
+    {
         let args: Vec<_> = std::env::args_os().skip(2).collect();
         let root = match args.as_slice() {
             [] => std::path::Path::new("/sys"),
@@ -470,6 +491,7 @@ fn main() -> eframe::Result {
         _ => mode.as_deref().and_then(|s| s.to_str()),
     };
     match command {
+        Some("--recovery-shell") => return recovery::run(),
         Some("--ui-gallery" | "vetrune-ui-gallery") => {
             if windows::activate_existing(gallery::ID) {
                 return Ok(());
@@ -511,7 +533,7 @@ fn main() -> eframe::Result {
         Some("--portal-dialog") => return portal::dialog(),
         #[cfg(target_os = "linux")]
         Some("--share-display") => return portal::share_display(),
-        Some("--settings") => return settings::run(),
+        Some("--settings" | "--security") => return settings::run(),
         Some("--tour") => return tour::run(false),
         Some("--welcome") => return tour::run(true),
         #[cfg(target_os = "linux")]
@@ -521,12 +543,20 @@ fn main() -> eframe::Result {
         Some("--arch-install-preview") => return arch_install::run(true),
         Some("--arch-install" | "--live-install") => return arch_install::run(false),
         Some("--store") => return store::run(),
-        Some("--arch-updates") if packages::updates::available() => return store::run(),
-        Some("--arch-upgrade") if packages::updates::available() => {
-            return terminal::arch_upgrade();
+        Some("--arch-updates" | "--updates") if packages::updates::available() => {
+            return store::run();
         }
-        Some("--arch-upgrade" | "--arch-updates") => {
-            eprintln!("Arch updates require an installed Arch Linux session.");
+        Some(
+            "--arch-upgrade" | "--system-upgrade" | "--refresh-apt" | "--firmware-check"
+            | "--firmware-update",
+        ) if packages::updates::available() => {
+            return terminal::system_upgrade();
+        }
+        Some(
+            "--arch-upgrade" | "--arch-updates" | "--system-upgrade" | "--updates"
+            | "--refresh-apt" | "--firmware-check" | "--firmware-update",
+        ) => {
+            eprintln!("Updates require a supported installed Linux session.");
             return Ok(());
         }
         Some("--energy") => return monitor::run(true),

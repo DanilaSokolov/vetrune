@@ -114,6 +114,8 @@ impl Smallvil {
         self.minimized.remove(window);
         self.maximized.remove(window);
         self.fullscreen_restore.remove(window);
+        self.workspace_windows.remove(window);
+        self.overview_restore.remove(window);
         self.alt_tab_cycle.retain(|item| item != window);
         self.desktop_hidden = !self.hidden.is_empty();
         self.pending_frame = true;
