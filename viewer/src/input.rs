@@ -34,7 +34,7 @@ impl Input {
     /// Converts one winit event into zero or more XTest packets.
     ///
     /// `window_size` is in physical pixels. `desktop_size` is the logical
-    /// desktop size used by the Linux session, normally 1440×900.
+    /// desktop size used by the Linux session, normally 1920×1080.
     pub fn event(
         &mut self,
         event: &WindowEvent,

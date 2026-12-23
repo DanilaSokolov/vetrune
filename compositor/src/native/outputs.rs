@@ -182,10 +182,28 @@ fn profile(modes: &[kms::Output], former: &[Monitor]) -> Vec<kms::Output> {
         return vec![];
     }
     if let Ok(bytes) = std::fs::read(preferences::path(&filename(&layout))) {
-        if let Ok(settings) = serde_json::from_slice::<Vec<Monitor>>(&bytes) {
+        if let Ok(mut settings) = serde_json::from_slice::<Vec<Monitor>>(&bytes) {
             if monitors::valid(&settings) {
-                if let Ok(saved) = kms::configure(modes, &settings) {
-                    return saved;
+                for saved in &mut settings {
+                    if let Some(current) = layout.iter().find(|m| m.name == saved.name) {
+                        if !current.modes.contains(&saved.mode)
+                            || (saved.automatic
+                                && (saved.mode.width, saved.mode.height)
+                                    != (current.mode.width, current.mode.height))
+                        {
+                            saved.mode = current.mode;
+                            saved.automatic = true;
+                        }
+                    }
+                }
+                // A changed native size may leave gaps or overlapping edges.
+                if !monitors::valid(&settings) {
+                    monitors::arrange(&mut settings, usize::MAX);
+                }
+                if monitors::valid(&settings) {
+                    if let Ok(saved) = kms::configure(modes, &settings) {
+                        return saved;
+                    }
                 }
             }
         }
@@ -204,8 +222,11 @@ fn profile(modes: &[kms::Output], former: &[Monitor]) -> Vec<kms::Output> {
     let primary_kept = former.first().is_some_and(|m| m.name == layout[0].name);
     for m in &mut layout {
         if let Some(p) = former.iter().find(|p| p.name == m.name) {
-            if m.modes.contains(&p.mode) {
+            if m.modes.contains(&p.mode)
+                && (!p.automatic || (p.mode.width, p.mode.height) == (m.mode.width, m.mode.height))
+            {
                 m.mode = p.mode;
+                m.automatic = p.automatic;
             }
             (m.x, m.y) = (p.x, p.y);
             m.mirror = primary_kept && p.mirror;

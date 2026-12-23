@@ -283,7 +283,7 @@ impl Smallvil {
             .outputs()
             .filter_map(|o| self.space.output_geometry(o))
             .find(|g| (g.loc.x, g.loc.y) == (0, 0))
-            .unwrap_or_else(|| Rectangle::from_size((1440, 900).into()))
+            .unwrap_or_else(|| Rectangle::from_size((1920, 1080).into()))
     }
 
     pub(crate) fn output_size(&self) -> (i32, i32) {

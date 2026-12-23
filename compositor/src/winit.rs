@@ -52,7 +52,7 @@ pub fn init_winit(
             let size = (w.parse::<u32>().ok()?, h.parse::<u32>().ok()?);
             ((1024..=5120).contains(&size.0) && (720..=2880).contains(&size.1)).then_some(size)
         })
-        .unwrap_or((1440, 900));
+        .unwrap_or((1920, 1080));
     let (mut backend, winit) =
         winit::init_from_attributes::<smithay::backend::renderer::gles::GlesRenderer>(
             smithay::reexports::winit::window::Window::default_attributes()

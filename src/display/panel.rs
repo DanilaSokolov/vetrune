@@ -324,10 +324,33 @@ impl DisplayPanel {
             .spacing([12., 9.])
             .show(ui, |ui| {
                 ui.label(tr("Resolution"));
-                let selected = format!("{} × {}", monitor.mode.width, monitor.mode.height);
+                let dimensions = format!("{} × {}", monitor.mode.width, monitor.mode.height);
+                let selected = if monitor.automatic {
+                    format!("{} · {dimensions}", tr("Automatic"))
+                } else {
+                    dimensions
+                };
                 ComboBox::from_id_salt(("mode", selected_index))
                     .selected_text(selected)
                     .show_ui(ui, |ui| {
+                        if let Some(mode) = monitor.recommended
+                            && ui
+                                .selectable_label(
+                                    monitor.automatic,
+                                    format!(
+                                        "{} · {} × {}",
+                                        tr("Automatic"),
+                                        mode.width,
+                                        mode.height
+                                    ),
+                                )
+                                .clicked()
+                            && let Some(layout) = self.monitors_mut()
+                        {
+                            layout[selected_index].automatic = true;
+                            layout[selected_index].mode = mode;
+                            monitors::arrange(layout, usize::MAX);
+                        }
                         let mut resolutions = Vec::new();
                         for mode in &monitor.modes {
                             let dimensions = (mode.width, mode.height);
@@ -338,7 +361,9 @@ impl DisplayPanel {
                         for (width, height) in resolutions {
                             if ui
                                 .selectable_label(
-                                    monitor.mode.width == width && monitor.mode.height == height,
+                                    !monitor.automatic
+                                        && monitor.mode.width == width
+                                        && monitor.mode.height == height,
                                     format!("{} × {}", width, height),
                                 )
                                 .clicked()
@@ -350,12 +375,17 @@ impl DisplayPanel {
                                     .min_by_key(|m| m.refresh.abs_diff(monitor.mode.refresh))
                                     .copied();
                                 if let (Some(mode), Some(layout)) = (mode, self.monitors_mut()) {
+                                    layout[selected_index].automatic = false;
                                     layout[selected_index].mode = mode;
                                     monitors::arrange(layout, usize::MAX);
                                 }
                             }
                         }
                     });
+                ui.end_row();
+                ui.label(tr("Interface scale"));
+                let zoom = super::pixels::scale(monitor.mode.width, monitor.mode.height);
+                ui.label(format!("{:.0}%", zoom * 100.));
                 ui.end_row();
                 ui.label(tr("Refresh rate"));
                 ComboBox::from_id_salt(("refresh", selected_index))

@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile.wayland
     ports: ["127.0.0.1:${VETRUNE_PORT:-6081}:6080"]
-    environment: [VETRUNE_LANGUAGE, VETRUNE_RESOLUTION, VETRUNE_GALLERY, VETRUNE_XWAYLAND]
+    environment: [VETRUNE_LANGUAGE, VETRUNE_RESOLUTION, VETRUNE_HOST_RESOLUTION, VETRUNE_GALLERY, VETRUNE_XWAYLAND]
     shm_size: 512mb
     init: true
     volumes: ["./themes:/usr/share/vetrune/themes:ro", "wayland-home:/home/demo", "./local-fonts:/usr/local/share/fonts/custom:ro"]

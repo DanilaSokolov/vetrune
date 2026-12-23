@@ -22,7 +22,9 @@ viewer=viewer/target/release/vetrune-viewer
 if [ "$mode" = --adapters ]; then exec "$viewer" --adapters; fi
 if [ "$mode" != --attach ]; then
     if [ "$compose" = compose.mac.yaml ]; then ./mac.sh
-    else docker compose -p "$VETRUNE_PROJECT" -f "$compose" up -d --build
+    else
+        . ./share/vetrune/host-display.sh
+        docker compose -p "$VETRUNE_PROJECT" -f "$compose" up -d --build
     fi
 fi
 if [ "$mode" = --login-preview ]; then

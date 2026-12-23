@@ -27,6 +27,8 @@ pub struct Output {
     pub connector: connector::Handle,
     pub name: String,
     pub mode: Mode,
+    pub(super) automatic: bool,
+    recommended: Mode,
     pub refresh: u32,
     pub(super) gpu: usize,
     pub(super) gpu_name: String,
@@ -341,6 +343,12 @@ pub(super) fn describe(outputs: &[Output]) -> Vec<crate::monitors::Monitor> {
         .iter()
         .map(|output| crate::monitors::Monitor {
             name: output.name.clone(),
+            automatic: output.automatic,
+            recommended: Some(crate::monitors::Mode {
+                width: u32::from(output.recommended.size().0),
+                height: u32::from(output.recommended.size().1),
+                refresh: mode_refresh(output.recommended),
+            }),
             x: output.position.0,
             y: output.position.1,
             mode: crate::monitors::Mode {
@@ -405,6 +413,10 @@ pub(super) fn configure(
                 )
             })?;
         let mut output = current.clone();
+        if setting.automatic && mode.size() != current.recommended.size() {
+            return Err(format!("stale automatic resolution for {}", setting.name).into());
+        }
+        output.automatic = setting.automatic;
         output.mode = mode;
         output.refresh = mode_refresh(mode);
         output.position = if setting.mirror {
@@ -436,6 +448,7 @@ pub(super) fn same_hardware(a: &[Output], b: &[Output]) -> bool {
                     && left.connector == right.connector
                     && left.crtc == right.crtc
                     && left.vrr_capable == right.vrr_capable
+                    && mode_key(left.recommended) == mode_key(right.recommended)
                     && left.available_modes.iter().copied().map(mode_key).eq(right
                         .available_modes
                         .iter()
@@ -508,7 +521,7 @@ fn valid(mode: &Mode) -> bool {
             .intersects(drm::control::ModeFlags::INTERLACE | drm::control::ModeFlags::DBLSCAN)
         && mode_refresh(*mode) > 0
 }
-pub(super) fn choose_mode(modes: &[Mode], primary: bool) -> Result<Mode> {
+pub(super) fn choose_mode(modes: &[Mode], requested: Option<&str>) -> Result<Mode> {
     let modes: Vec<_> = modes.iter().copied().filter(valid).collect();
     let best = |size| {
         modes
@@ -520,20 +533,10 @@ pub(super) fn choose_mode(modes: &[Mode], primary: bool) -> Result<Mode> {
                 (rate <= crate::MAX_HZ as u32 * 1000, rate)
             })
     };
-    if primary {
-        if let Ok(value) = std::env::var("VETRUNE_RESOLUTION") {
-            return parse_size(&value)
-                .and_then(best)
-                .ok_or_else(|| format!("invalid or unsupported DRM resolution: {value}").into());
-        }
-        // A laptop can boot with a different monitor than the one used to save settings.
-        if let Some(mode) = std::fs::read_to_string(crate::preferences::path("resolution"))
-            .ok()
-            .and_then(|s| parse_size(&s))
+    if let Some(value) = requested {
+        return parse_size(value)
             .and_then(best)
-        {
-            return Ok(mode);
-        }
+            .ok_or_else(|| format!("invalid or unsupported DRM resolution: {value}").into());
     }
     modes
         .iter()
@@ -618,7 +621,9 @@ pub fn select_all(card: &Card) -> Result<Vec<Output>> {
         let mut available_modes: Vec<_> = info.modes().iter().copied().filter(valid).collect();
         available_modes.sort_by_key(|m| mode_key(*m));
         available_modes.dedup_by_key(|m| mode_key(*m));
-        let mode = match choose_mode(info.modes(), false) {
+        // Choose from the original list before sorting and deduplication
+        // can discard the driver's preferred flag on an equivalent timing.
+        let mode = match choose_mode(info.modes(), None) {
             Ok(mode) => mode,
             Err(e) => {
                 failures.push(format!("{name}: {e}"));
@@ -657,6 +662,8 @@ pub fn select_all(card: &Card) -> Result<Vec<Output>> {
                 connector: info.handle(),
                 name,
                 mode,
+                automatic: true,
+                recommended: mode,
                 refresh: mode_refresh(mode),
                 gpu: 0,
                 gpu_name: String::new(),

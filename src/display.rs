@@ -64,7 +64,9 @@ pub fn sync_output(ctx: &Context, path: &std::path::Path) {
     if old == next {
         return;
     }
-    let Some(&minimum) = MINIMUM.get() else { return };
+    let Some(&minimum) = MINIMUM.get() else {
+        return;
+    };
     let ratio = next / ctx.zoom_factor();
     // egui applies the pending zoom on the next pass. Viewport commands in
     // this pass still use the old scale. Never resize a maximized surface.
@@ -117,7 +119,7 @@ pub fn icon_tier(points: f32) -> u32 {
         .unwrap_or(512)
 }
 
-const DEFAULT: (usize, usize) = (1440, 900);
+const DEFAULT: (usize, usize) = (1920, 1080);
 const MODES: &[(usize, usize)] = &[
     (1024, 768),
     (1280, 720),
@@ -127,8 +129,9 @@ const MODES: &[(usize, usize)] = &[
     (1440, 900),
     (1600, 900),
     (1680, 1050),
-    (1920, 1080),
+    DEFAULT,
     (1920, 1200),
+    (2240, 1400),
     (2560, 1440),
     (2560, 1600),
     (3440, 1440),
@@ -148,6 +151,13 @@ fn parse(s: &str) -> Option<(usize, usize)> {
 
 fn saved() -> Option<(usize, usize)> {
     fs::read_to_string(config()).ok().and_then(|v| parse(&v))
+}
+
+fn automatic_size() -> Resolution {
+    env::var("VETRUNE_HOST_RESOLUTION")
+        .ok()
+        .and_then(|s| parse(&s))
+        .unwrap_or(DEFAULT)
 }
 
 // Each app is its own process. The shell's physical size follows Wayland
@@ -185,11 +195,11 @@ pub fn size() -> (usize, usize) {
         {
             return size;
         }
-        env::var("VETRUNE_RESOLUTION")
-            .ok()
-            .and_then(|v| parse(&v))
-            .or_else(saved)
-            .unwrap_or(DEFAULT)
+        match env::var("VETRUNE_RESOLUTION").as_deref() {
+            Ok("auto") => automatic_size(),
+            Ok(value) if let Some(size) = parse(value) => size,
+            _ => saved().unwrap_or_else(automatic_size),
+        }
     })
 }
 
@@ -224,14 +234,15 @@ fn request_size(change: Option<Resolution>) -> io::Result<Resolution> {
     parse(&reply).ok_or(io::ErrorKind::InvalidData.into())
 }
 
-fn persist((w, h): Resolution) -> io::Result<()> {
-    crate::preferences::write("resolution", format!("{w}x{h}\n").as_bytes())
+fn persist(selection: Option<Resolution>) -> io::Result<()> {
+    let value = selection.map_or_else(|| "auto\n".into(), |(w, h)| format!("{w}x{h}\n"));
+    crate::preferences::write("resolution", value.as_bytes())
 }
 
 type Applied = io::Result<(Resolution, io::Result<()>)>;
 
 pub struct Settings {
-    selection: Resolution,
+    selection: Option<Resolution>,
     current: Resolution,
     pending: Option<std::sync::mpsc::Receiver<Applied>>,
     message: String,
@@ -242,11 +253,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             current: size(),
-            selection: if nested() {
-                size()
-            } else {
-                saved().unwrap_or_else(size)
-            },
+            selection: saved(),
             pending: None,
             message: String::new(),
             panel: DisplayPanel::default(),
@@ -293,13 +300,28 @@ impl Settings {
         ui.add_space(10.);
         ui.horizontal(|ui| {
             ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                let (w, h) = automatic_size();
+                let auto = format!("{} · {w} × {h}", tr("Automatic"));
                 ComboBox::from_id_salt("desktop-resolution")
-                    .width(172.)
-                    .selected_text(format!("{} × {}", self.selection.0, self.selection.1))
+                    .width(232.)
+                    .selected_text(
+                        self.selection
+                            .map_or_else(|| auto.clone(), |(x, y)| format!("{x} × {y}")),
+                    )
                     .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_value(&mut self.selection, None, auto)
+                            .changed()
+                        {
+                            self.message.clear();
+                        }
                         for &(x, y) in MODES {
                             if ui
-                                .selectable_value(&mut self.selection, (x, y), format!("{x} × {y}"))
+                                .selectable_value(
+                                    &mut self.selection,
+                                    Some((x, y)),
+                                    format!("{x} × {y}"),
+                                )
                                 .changed()
                             {
                                 self.message.clear();
@@ -311,7 +333,8 @@ impl Settings {
                     .clicked()
                 {
                     if live {
-                        let target = self.selection;
+                        let selection = self.selection;
+                        let target = selection.unwrap_or_else(automatic_size);
                         let ctx = ui.ctx().clone();
                         let (tx, rx) = std::sync::mpsc::channel();
                         self.pending = Some(rx);
@@ -321,7 +344,7 @@ impl Settings {
                                 if size != target {
                                     return Err(io::ErrorKind::InvalidData.into());
                                 }
-                                Ok((size, persist(size)))
+                                Ok((size, persist(selection)))
                             });
                             let _ = tx.send(result);
                             ctx.request_repaint();

@@ -1,6 +1,14 @@
-# Laptop setup in Vetrune 0.7
+# Laptop setup in Vetrune
 
-The Live wizard takes a read-only snapshot at startup. It recognizes Lenovo ThinkPad, ASUS ROG including Zephyrus, Dell XPS 13, 15 and 16, and Dell G Series names in DMI. An unknown laptop can still get recommendations based on its battery, chassis and PCI hardware. The model label does not certify a configuration.
+The Live wizard takes a read-only snapshot at startup. It recognizes Lenovo ThinkPad, ASUS ROG including Zephyrus, Dell XPS 13, 15 and 16, Dell G Series and Ninkear S14 Pro / S14 names in DMI. An unknown laptop can still get recommendations based on its battery, chassis and PCI hardware. The model label does not certify a configuration.
+
+## Ninkear S14 Pro and S14
+
+Ninkear also lists a [14-inch S14 with a Ryzen 5 6600H and a 2240×1400 panel](https://store.ninkear.com/products/ninkear-s14-laptop). The installer uses the model reported by the firmware. It does not infer a Pro variant from the CPU or screen. If the firmware uses a generic model name, check the PCI devices in `desktop --hardware-json`.
+
+- On the Radeon 660M configuration, check for `amdgpu` on the GPU and `vulkan-radeon` in the Arch driver selection. Debian and Fedora use Mesa Vulkan with AMD graphics firmware. Wireless and audio packages depend on the controllers found on your unit.
+- In **Settings → Displays → Resolution**, choose **Automatic** to follow the panel’s preferred mode. A 2240×1400 panel that advertises this mode uses 125% scaling, giving 1792×1120 logical points. Manual modes remain available when supported. Confirm the change within 15 seconds to save it. The model name never forces a particular resolution.
+- Check brightness controls, suspend and resume, camera privacy shutter and battery status on the actual laptop. The installer does not control the physical shutter.
 
 ## Review before installing
 
@@ -30,7 +38,7 @@ Auto Boost caps rendering at 180 FPS on confirmed external power, 60 FPS on batt
 
 ## Hardware validation before claiming support
 
-Synthetic Linux sysfs snapshots covered the seven requested family labels, an unknown machine, hybrid GPUs, AC transitions and discharge while plugged in. Physical validation is outstanding for every family.
+Synthetic Linux sysfs snapshots covered Ninkear S14 Pro and S14, the seven earlier family labels, an unknown machine, hybrid GPUs, AC transitions and discharge while plugged in. Physical validation is outstanding for every family.
 
 - Record the exact model, BIOS, kernel, GPU driver, panel refresh rate and power service. Omit serial numbers.
 - Boot the Live image, check the proposed drivers, install on a spare disk and reboot. Check audio output and microphone, camera, touchpad, keyboard lighting, brightness keys, Wi-Fi and Bluetooth after suspend.

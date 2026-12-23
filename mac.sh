@@ -50,11 +50,26 @@ export VETRUNE_HOST_MODEL="$(/usr/sbin/sysctl -n hw.model)"
 export VETRUNE_HOST_CHIP="$(/usr/sbin/sysctl -n machdep.cpu.brand_string)"
 export VETRUNE_HOST_MEMORY="$(/usr/sbin/sysctl -n hw.memsize)"
 export VETRUNE_HOST_CORES="$(/usr/sbin/sysctl -n hw.physicalcpu)"
-# Share only the adapter description. Display serials and EDIDs stay on the host.
+# Pass the adapter description and screen size. Keep display IDs and EDIDs on the host.
 if /usr/sbin/system_profiler SPDisplaysDataType -json >"$icon_tmp/displays.json"; then
   VETRUNE_HOST_GPU=$(/usr/bin/plutil -extract SPDisplaysDataType.0.sppci_model raw -o - "$icon_tmp/displays.json" 2>/dev/null || true)
   VETRUNE_HOST_GPU_CORES=$(/usr/bin/plutil -extract SPDisplaysDataType.0.sppci_cores raw -o - "$icon_tmp/displays.json" 2>/dev/null || true)
-  export VETRUNE_HOST_GPU VETRUNE_HOST_GPU_CORES
+  # Retina can report the panel, backing buffer and logical size separately.
+  # Prefer panel pixels. Older macOS versions without jq retain the fallback.
+  if [ -z "${VETRUNE_HOST_RESOLUTION:-}" ] && [ -x /usr/bin/jq ]; then
+    VETRUNE_HOST_RESOLUTION=$(/usr/bin/jq -r '
+      [.SPDisplaysDataType[]?.spdisplays_ndrvs[]?] as $screens
+      | (first($screens[] | select(.spdisplays_main == "spdisplays_yes")) // $screens[0])
+      | first((.spdisplays_pixelresolution, ._spdisplays_pixelresolution,
+               ._spdisplays_pixels, .spdisplays_pixels, ._spdisplays_resolution,
+               .spdisplays_resolution)
+              | strings | capture("(?<w>[0-9]+) *[xX×] *(?<h>[0-9]+)")
+              | select((.w|tonumber) >= 1024 and (.w|tonumber) <= 5120
+                   and (.h|tonumber) >= 720 and (.h|tonumber) <= 2880)
+              | "\(.w)x\(.h)")
+    ' "$icon_tmp/displays.json" 2>/dev/null || true)
+  fi
+  export VETRUNE_HOST_GPU VETRUNE_HOST_GPU_CORES VETRUNE_HOST_RESOLUTION
 fi
 compose_mac up -d --build
 COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$local_fonts" UI.ttf Mono.ttf -C "$icon_tmp" folders | compose_mac exec -T wayland sh -ec '

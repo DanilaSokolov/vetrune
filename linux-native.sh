@@ -259,6 +259,7 @@ COOKIE=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 printf "add %s MIT-MAGIC-COOKIE-1 %s\n" "$XVFB_DISPLAY" "$COOKIE" | xauth -q -f "$AUTH"
 unset COOKIE
 
+. "$SCRIPT_DIR/share/vetrune/host-display.sh"
 if [ -n "${VETRUNE_RESOLUTION:-}" ]; then export VETRUNE_RESOLUTION_OVERRIDE=1; fi
 VETRUNE_RESOLUTION=$("$DESKTOP_BIN" --print-resolution)
 export VETRUNE_RESOLUTION

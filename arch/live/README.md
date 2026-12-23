@@ -71,12 +71,12 @@ cd arch
 makepkg --syncdeps --cleanbuild
 ```
 
-Результатом должен быть пакет `vetrune-desktop-0.7.0-1-x86_64.pkg.tar.zst`.
+Результатом должен быть пакет `vetrune-desktop-0.7.1-1-x86_64.pkg.tar.zst`.
 Для установки этого локального пакета на уже работающий Arch можно выполнить
 следующее.
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.7.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.7.1-1-x86_64.pkg.tar.zst
 ```
 
 Для Live ISO пакет должен иметь архитектуру `x86_64`. Скрипт сборки ISO сам

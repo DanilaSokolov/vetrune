@@ -16,6 +16,12 @@ pub struct Monitor {
     pub x: i32,
     pub y: i32,
     pub mode: Mode,
+    /// Old profiles store a fixed mode. New automatic profiles recompute
+    /// the size on every probe, even if a different panel uses the same port.
+    #[serde(default)]
+    pub automatic: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended: Option<Mode>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modes: Vec<Mode>,
     /// Mirror the primary output instead of extending the desktop geometry.
@@ -63,6 +69,8 @@ pub fn compact(monitors: &[Monitor]) -> Vec<Monitor> {
             x: if m.mirror { 0 } else { m.x },
             y: if m.mirror { 0 } else { m.y },
             mode: m.mode,
+            automatic: m.automatic,
+            recommended: None,
             modes: vec![],
             mirror: m.mirror,
             vrr: m.vrr && !m.mirror,

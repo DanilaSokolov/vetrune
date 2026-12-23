@@ -91,8 +91,15 @@ impl Devices {
             let main = modes
                 .first_mut()
                 .ok_or("no connected KMS output with a hardware Vulkan adapter")?;
-            main.mode = kms::choose_mode(&main.available_modes, true)?;
-            main.refresh = kms::mode_refresh(main.mode);
+            // Virtual desktop preferences belong to the nested backend.
+            // Native displays have their own saved connector layouts.
+            if let Ok(size) = env::var("VETRUNE_RESOLUTION") {
+                if !size.is_empty() && size != "auto" {
+                    main.mode = kms::choose_mode(&main.available_modes, Some(&size))?;
+                    main.refresh = kms::mode_refresh(main.mode);
+                    main.automatic = false;
+                }
+            }
         }
         let mut x = 0;
         for mode in &mut modes {

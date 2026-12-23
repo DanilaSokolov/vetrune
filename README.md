@@ -8,7 +8,7 @@
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
-**Vetrune 0.7.0** adds a built-in X11 window manager, a separate Wayland surface for the top bar, laptop driver recommendations and Auto Boost power management. See [measurements](MEASUREMENTS.md) and [session requirements](docs/platform.md#session-services).
+**Vetrune 0.7.1** adds automatic resolution selection per display, Ninkear S14 Pro and S14 detection, and 125% scaling at 2240×1400. See [laptop setup](docs/laptops.md) and [session requirements](docs/platform.md#session-services).
 
 **Have ten minutes on a Linux laptop?** Try two-finger scrolling after suspend, move an X11 window to an external display, or unplug a charger on a 120–180 Hz panel. [Report one result](https://github.com/DanilaSokolov/vetrune/issues/new?template=hardware-report.yml), including what worked. See [how to test without replacing your desktop](CONTRIBUTING.md#test-on-linux-hardware).
 
@@ -42,19 +42,19 @@ To stop the preview, run `docker compose -f compose.wayland.yaml down`. The name
 
 ### Window scaling and Notes
 
-Built-in apps follow the display that contains the largest part of their window. The compositor publishes its resolution in the session runtime directory. Apps update their scale when that resolution changes. The scale tiers are 100%, 125%, 200% and 250%. Resizing a window also changes how its controls and columns fit. Third-party apps handle their own scaling.
+Built-in apps follow the display that contains the largest part of their window. The compositor publishes its resolution in the session runtime directory. Apps update their scale when that resolution changes. The scale tiers are 100%, 125%, 200% and 250%. In **Settings → Displays**, choose **Automatic** to follow the preferred resolution for each physical monitor. The Mac and Linux preview launchers use the host display size when available. A container without host display information falls back to 1920×1080. Resizing a window also changes how its controls and columns fit. Third-party apps handle their own scaling.
 
 In **Notes**, click **+** or press **Ctrl+N** to start a note. **Aa** previews installed fonts with Cyrillic and Latin glyphs and sets the size for all notes. The choice is saved separately from note content.
 
 ### Laptop setup
 
-The Live installer identifies ThinkPad, ASUS ROG and Zephyrus, Dell XPS 13, 15 and 16, and Dell G Series machines. It proposes packages based on detected devices and the distribution catalog. Review them on the driver page. Auto Boost requests Performance on external power and Power Saver when discharging. Existing profile choices are preserved.
+The Live installer identifies ThinkPad, ASUS ROG and Zephyrus, Dell XPS 13, 15 and 16, Dell G Series and Ninkear S14 Pro / S14 machines. It proposes packages based on detected devices and the distribution catalog. Review them on the driver page. Auto Boost requests Performance on external power and Power Saver when discharging. Existing profile choices are preserved.
 
 Run `desktop --hardware-json` for the detected hardware and candidate packages, or `desktop --power-json` to inspect the current power plan. See [laptop setup and hardware validation](docs/laptops.md) for limits and the release checklist.
 
 ### X11 applications
 
-Vetrune 0.7.0 manages X11 windows directly in the Smithay compositor. Install Xwayland (`xorg-xwayland` on Arch, `xorg-x11-server-Xwayland` on Fedora or `xwayland` on Debian). Vetrune tries [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) if the built-in manager fails. To select the fallback at login, set `VETRUNE_XWAYLAND=satellite`. Older releases through 0.6 require satellite for X11.
+Since 0.7.0, Vetrune manages X11 windows directly in the Smithay compositor. Install Xwayland (`xorg-xwayland` on Arch, `xorg-x11-server-Xwayland` on Fedora or `xwayland` on Debian). Vetrune tries [xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) if the built-in manager fails. To select the fallback at login, set `VETRUNE_XWAYLAND=satellite`. Older releases through 0.6 require satellite for X11.
 
 The compositor reserves a separate local X display, disables TCP and sets a per-session Xauthority file. Launch apps from the Vetrune session so they inherit the correct display. Set `VETRUNE_XWAYLAND=0` before starting the session to opt out. If neither backend starts, the Wayland session stays available. If satellite exits, Vetrune restarts it with bounded backoff and reuses the display and authorization file. Reopen affected X11 applications. Existing X11 connections cannot be restored.
 
@@ -213,8 +213,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.7.0 1 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.7.0 1 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.7.1 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.7.1 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -242,24 +242,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.7.0-1`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.7.1-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.7.0-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.7.1-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.7.0-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.7.1-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.7.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.7.1-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -268,7 +268,7 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.7.0-1-x86_64.run
+installer=./Vetrune-Debian-0.7.1-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
@@ -304,7 +304,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.7.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.7.0 -m "Vetrune 0.7.0"` followed by `git push origin v0.7.0`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.7.1`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.7.1 -m "Vetrune 0.7.1"` followed by `git push origin v0.7.1`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 

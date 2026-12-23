@@ -1,7 +1,7 @@
 services:
   desktop:
     build: .
-    environment: [VETRUNE_LANGUAGE, VETRUNE_RESOLUTION]
+    environment: [VETRUNE_LANGUAGE, VETRUNE_RESOLUTION, VETRUNE_HOST_RESOLUTION]
     ports: ["127.0.0.1:6080:6080"]
     shm_size: 256mb
     init: true

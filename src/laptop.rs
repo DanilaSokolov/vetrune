@@ -22,6 +22,8 @@ struct Device {
     kind: &'static str,
     vendor: u16,
     pci_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gpu_name: Option<String>,
     driver: Option<String>,
 }
 
@@ -35,9 +37,30 @@ fn read(root: &Path, file: &str) -> String {
         .collect()
 }
 
-fn family(vendor: &str, model: &str) -> Option<&'static str> {
+fn family(vendor: &str, fields: &[String], model: &str) -> Option<&'static str> {
     let maker = vendor.to_ascii_uppercase();
     let name = model.to_ascii_uppercase();
+    // A generic S14 name is ambiguous. Require the brand and match entire
+    // DMI fields separately, so a version string cannot extend a model name.
+    let ninkear = maker
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|s| s == "NINKEAR");
+    let mut base_s14 = false;
+    for field in fields {
+        let compact = field.to_ascii_uppercase().replace([' ', '-', '_'], "");
+        match compact
+            .strip_prefix("NINKEAR")
+            .or_else(|| ninkear.then_some(compact.as_str()))
+        {
+            Some("S14PRO") => return Some("Ninkear S14 Pro"),
+            Some("S14") => base_s14 = true,
+            _ => {}
+        }
+    }
+    if base_s14 {
+        return Some("Ninkear S14");
+    }
+
     if maker.contains("LENOVO") && name.contains("THINKPAD") {
         return Some("Lenovo ThinkPad");
     }
@@ -72,23 +95,29 @@ fn family(vendor: &str, model: &str) -> Option<&'static str> {
     None
 }
 
+fn identify(root: &Path) -> (String, Option<&'static str>) {
+    let dmi = root.join("class/dmi/id");
+    let vendor = read(&dmi, "sys_vendor");
+    let mut names = Vec::new();
+    for field in ["product_name", "product_version", "product_family"] {
+        let name = read(&dmi, field);
+        if !matches!(
+            name.as_str(),
+            "" | "Not Specified" | "Default string" | "To be filled by O.E.M."
+        ) && !names.contains(&name)
+        {
+            names.push(name);
+        }
+    }
+    let model = names.join(" · ");
+    let family = family(&vendor, &names, &model);
+    (model, family)
+}
+
 impl Hardware {
     pub fn scan(root: &Path) -> Self {
         let dmi = root.join("class/dmi/id");
-        let vendor = read(&dmi, "sys_vendor");
-        let mut names = Vec::new();
-        for field in ["product_name", "product_version", "product_family"] {
-            let name = read(&dmi, field);
-            if !matches!(
-                name.as_str(),
-                "" | "Not Specified" | "Default string" | "To be filled by O.E.M."
-            ) && !names.contains(&name)
-            {
-                names.push(name);
-            }
-        }
-        let model = names.join(" · ");
-        let family = family(&vendor, &model);
+        let (model, family) = identify(root);
         let battery = fs::read_dir(root.join("class/power_supply"))
             .into_iter()
             .flatten()
@@ -144,10 +173,28 @@ impl Hardware {
             let driver = fs::read_link(path.join("driver"))
                 .ok()
                 .and_then(|p| Some(p.file_name()?.to_str()?.to_owned()));
+            // Integrated Radeon devices can share a PCI ID. Prefer the
+            // driver's product name and never infer a GPU from the laptop.
+            let pci_id = format!("{vendor:04x}:{id:04x}");
+            let gpu_name = (kind == "GPU")
+                .then(|| {
+                    ["product_name", "label"]
+                        .into_iter()
+                        .map(|field| read(&path, field))
+                        .find(|value| !value.is_empty())
+                        .unwrap_or_else(|| {
+                            crate::graphics::pci_name(
+                                &format!("{vendor:04x}"),
+                                &format!("{id:04x}"),
+                            )
+                        })
+                })
+                .filter(|label| !label.ends_with(&pci_id));
             devices.push(Device {
                 kind,
                 vendor: vendor as u16,
-                pci_id: format!("{vendor:04x}:{id:04x}"),
+                pci_id,
+                gpu_name,
                 driver,
             });
         }
@@ -210,7 +257,8 @@ impl Hardware {
                     "intel-media-va-driver",
                     "libva-intel-media-driver",
                 ),
-                ("GPU", 0x1002) => add("libva-mesa-driver", "mesa-va-drivers", "mesa-va-drivers"),
+                // Arch ships the Radeon VA-API driver in the base mesa package.
+                ("GPU", 0x1002) => add("", "mesa-va-drivers", "mesa-va-drivers"),
                 ("Audio", 0x8086 | 0x1022) => {
                     add("alsa-ucm-conf", "alsa-ucm-conf", "alsa-ucm");
                     if d.vendor == 0x8086 || d.driver.as_deref().is_some_and(|s| s.contains("sof"))
@@ -307,7 +355,7 @@ impl Plan {
         for d in &h.devices {
             ui.small(format!(
                 "{}  ·  {}  ·  {}",
-                d.kind,
+                d.gpu_name.as_deref().unwrap_or(d.kind),
                 d.pci_id,
                 d.driver
                     .as_deref()
