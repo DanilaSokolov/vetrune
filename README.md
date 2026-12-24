@@ -1,22 +1,45 @@
 # Vetrune Desktop
 
-**Show one live window on another computer. Keep your notes, messages and desktop to yourself.**
+**A Rust and Wayland desktop for Linux. Show your slides to the whole class while keeping your notes in a separate window.**
 
-[![Vetrune Teleport receiving a live UI Gallery window in a second Vetrune session](docs/screenshots/teleport.png)](docs/window-handoff.md)
+[Download v0.10.0](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.10.0) · [Install on Linux](#install-on-linux) · [Try in Docker](#try-vetrune) · [Русский](README.ru.md)
 
-*Vetrune Teleport · Four snapshots from the receiving desktop as the presenter changes tabs. Experimental, available in this source tree. The animation plays at a reduced pace.*
+[![A Vetrune Teleport viewer following tab changes in UI Gallery](docs/screenshots/teleport.png)](docs/window-handoff.md)
+
+*Four snapshots from the viewer as the presenter switches tabs in UI Gallery. The animation plays at a reduced pace.*
 
 ## Try Vetrune Teleport
 
-Open your slides on a laptop and put just that window on a classroom display. You can keep editing your notes while the audience sees the slides. Try it with **UI Gallery** first.
+**v0.10.0** offers two experimental ways to share one Wayland window. Open **Window → Vetrune Teleport** or search for Teleport in Applications. Devices must be able to reach each other on the same trusted IPv4 network over Wi-Fi or Ethernet.
 
-1. Run the [current desktop and compositor](#native-linux-build) on two Linux computers on the same trusted Wi-Fi or Ethernet network. Open **Window → Vetrune Teleport** on both, or search for **Teleport** in Applications.
-2. On the presenter, click **Share a window** and select **Vetrune UI Gallery**. Check the local preview. On the second computer, click **Receive** and choose the presenter.
-3. Compare the six digits on both screens. Confirm on both devices only if the codes match. Switch tabs in Gallery, cover it with another window, then close Gallery. The viewer should follow the tabs and disconnect when Gallery closes.
+| Audience | What viewers need | How to join |
+| --- | --- | --- |
+| [One other computer](docs/window-handoff.md) | Vetrune with Teleport | Compare six digits on both screens |
+| [A class of up to 30](docs/teleport-classroom.md) | A browser that trusts the presenter’s certificate | Open the local HTTPS link and enter eight digits |
 
-One Wayland window, one viewer, TLS 1.3 over a direct IPv4 link. The app keeps running on the presenter. Viewing is read-only, with no audio, clipboard, remote input or cloud relay. Content drawn *inside* the shared window remains visible. [Network requirements and limitations](docs/window-handoff.md) · [Report what happened](https://github.com/DanilaSokolov/vetrune/issues/new)
+### Share with another computer
 
-**Teaching a class?** In this experimental [Classroom mode](docs/teleport-classroom.md), up to 30 browsers can watch the same window. Your school first needs to configure a trusted certificate. Choose **Classroom → Start class** after previewing the window. The local server runs only for that lesson.
+1. Launch **Vetrune UI Gallery**. In Teleport, click **Share a window** and select Gallery.
+2. On the second computer, choose **Receive** and select the presenter within two minutes. Confirm on both devices only if the codes match.
+3. Switch tabs in Gallery and cover it with Notes. The viewer should still see Gallery. Close Gallery to end the session.
+
+### Present to a class
+
+Students only need a browser. An administrator first needs to [provision a trusted certificate for the presenter’s local IP](docs/teleport-classroom.md#set-up-the-presenting-computer). If a browser warns about the certificate, stop and check the setup.
+
+1. Choose **Classroom**, select the window and review the preview. Click **Start class** to open the local server.
+2. Give students the link and the code separately. Admission closes after five minutes or when all 30 seats are taken. Reopen with a new code if seats are available.
+3. **Close admission** keeps current viewers connected. **Pause** clears the picture and keeps connections open. **Stop sharing** disconnects everyone and closes the server.
+
+[![Presenter controls with 30 connected viewers and admission closed](docs/screenshots/teleport-classroom.png)](docs/screenshots/teleport-classroom.png)
+
+*On an isolated network, 30 software clients received frames and a 31st could not join. We tested the browser interface separately in Chromium. [Tell us how it works on classroom Wi-Fi](https://github.com/DanilaSokolov/vetrune/issues/new) with the browsers and device count you tried. Keep your code private.*
+
+**When does Teleport run?** It starts on demand. Classroom captures frames from the first viewer’s arrival until the last viewer leaves, except during pauses. Minimizing Teleport keeps sharing active. Closing Teleport exits the process.
+
+**Can’t connect?** Check whether the Wi-Fi network isolates devices. Paired sharing uses UDP 39741 and TCP 39742. Classroom uses TCP 39743. Allow only trusted local peers. Never forward these ports to the internet.
+
+**What can viewers see?** The app runs on the presenter’s computer. Both modes send the selected window over TLS 1.3 without remote input, audio or clipboard access. Viewers can see and record anything drawn inside that window, including in-app messages. The shared classroom code grants access without identifying individual students.
 
 ## The desktop
 
@@ -28,7 +51,7 @@ One Wayland window, one viewer, TLS 1.3 over a direct IPv4 link. The app keeps r
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
-**New in the 0.10.0 source tree** · [Teleport](docs/window-handoff.md) shares a single window across your LAN. The [audio mixer](#audio-and-connections) now follows sound server events, and Vetrune Power adds opt-in laptop controls.
+**Also in v0.10.0** · The [audio mixer](#audio-and-connections) now follows sound server events, and Vetrune Power adds opt-in laptop controls.
 
 **Have ten minutes on a Linux laptop?** Try two-finger scrolling after suspend, move an X11 window to an external display, or unplug a charger on a 120–180 Hz panel. [Report one result](https://github.com/DanilaSokolov/vetrune/issues/new?template=hardware-report.yml), including what worked. See [how to test without replacing your desktop](CONTRIBUTING.md#test-on-linux-hardware).
 
