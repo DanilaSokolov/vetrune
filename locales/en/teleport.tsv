@@ -1,0 +1,34 @@
+teleport.share	Share a window
+teleport.receive	Receive
+teleport.lan	Local network only
+teleport.pick	What would you like to show?
+teleport.pickhint	Choose one open window. Everything else stays on this device.
+teleport.empty	Open a Wayland app on this desktop to get started.
+teleport.search	Nearby devices
+teleport.searchhint	On the other computer, open Teleport and select a window.
+teleport.searching	Looking for invitations on your Wi-Fi or Ethernet…
+teleport.network	Connect both computers to the same local network. Check that they can reach each other.
+teleport.connecting	Connecting…
+teleport.invite	Ready to share
+teleport.invitehint	On the other device, open Teleport, click Receive and choose
+teleport.preview	Preview · No one can see it yet
+teleport.pair	Do the codes match?
+teleport.pairhint	Compare both screens. Only confirm if the same code appears on the device you trust.
+teleport.accept	Codes match
+teleport.waiting	Waiting for the other device…
+teleport.live	Live
+teleport.view	View only
+teleport.sharing	Your window is live
+teleport.private	Only this window is visible. You can keep working in other apps.
+teleport.stop	Stop sharing
+teleport.leave	Disconnect
+teleport.back	Back
+teleport.cancel	Cancel
+teleport.ended	Connection closed
+teleport.timeout	Invitation expired. Choose a window to try again.
+teleport.closed	This window is no longer available.
+teleport.render	The window took too long to update. Try sharing it again.
+teleport.compositor	Start Teleport in an updated Vetrune Wayland session.
+teleport.firewall	No invitations? Check Wi-Fi client isolation and firewall ports UDP 39741 and TCP 39742.
+teleport.fullscreen	Full screen
+teleport.stopHint	Closing this window ends the connection.

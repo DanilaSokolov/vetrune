@@ -47,6 +47,10 @@ Maximize	Maximize
 Restore	Restore
 glyph.battery	Battery
 glyph.keyboard	Keyboard
+glyph.touchpad	Touchpad
+glyph.shield	Shield
+glyph.network	Network
+glyph.eject	Eject
 glyph.fingerprint	Fingerprint
 glyph.wifi	Wifi
 glyph.bluetooth	Bluetooth
@@ -78,3 +82,34 @@ glyph.cloud	Cloud
 glyph.copy	Copy
 glyph.folder	Folder
 glyph.file	File
+glyph.cpu	Processor
+glyph.fan	Cooling fan
+glyph.thermometer	Temperature
+glyph.printer	Printer
+glyph.charging	Charging
+glyph.gpu	Graphics processor
+glyph.mouse	Mouse
+glyph.usb	USB
+glyph.monitor	Display
+glyph.camera	Camera
+glyph.microphone	Microphone
+glyph.headphones	Headphones
+glyph.ethernet	Ethernet
+glyph.router	Router
+glyph.disk	Disk
+glyph.power	Power
+glyph.lock	Lock
+glyph.unlock	Unlock
+glyph.refresh	Refresh
+glyph.settings	Settings
+glyph.check	Confirm
+glyph.close	Close
+glyph.play	Play
+glyph.pause	Pause
+glyph.stop	Stop
+glyph.terminal	Terminal
+glyph.code	Code
+glyph.package	Package
+glyph.info	Information
+glyph.warning	Warning
+glyph.error	Error

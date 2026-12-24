@@ -1,8 +1,7 @@
-use super::{Point, Status, Supply, battery, history, now};
+use super::{Status, Supply, sampler::Backend};
 use crate::i18n::tr;
 use eframe::egui::*;
 use std::{
-    path::Path,
     sync::{Arc, mpsc},
     thread,
     time::Duration,
@@ -29,22 +28,18 @@ impl Indicator {
         let inbox = self.inbox.get_or_insert_with(|| {
             let (wake, commands) = mpsc::sync_channel(1);
             let wake = Arc::new(wake);
+            let events = Arc::downgrade(&wake);
             #[cfg(target_os = "linux")]
-            super::upower::listen(Arc::downgrade(&wake));
+            super::upower::listen(events.clone());
             self.wake = Some(wake);
             let (tx, rx) = mpsc::channel();
             let ctx = ctx.clone();
             thread::spawn(move || {
-                let mut controller = super::profile::Controller::default();
+                let mut backend = Backend::default();
                 let mut previous = Supply::default();
-                let mut data = history::recent();
                 loop {
-                    let (value, _) = battery(Path::new("/sys"), true);
+                    let (value, report, track_load) = backend.sample(&events);
                     let present = value.batteries > 0;
-                    if present {
-                        let _ = history::record(&mut data, Point::new(now(), &value));
-                    }
-                    let report = controller.update(&value);
                     if value != previous || report.is_some() {
                         let changed = value.charge() != previous.charge()
                             || value.status != previous.status
@@ -62,6 +57,7 @@ impl Indicator {
                     // AC and lid events still wake the sampler immediately via UPower.
                     // Coalesce background measurements on battery and on a full charge.
                     let seconds = match (present, previous.status) {
+                        _ if track_load => 5,
                         (false, _) => 90,
                         (_, Status::Full | Status::Idle) => 60,
                         (_, Status::Discharging) => 30,

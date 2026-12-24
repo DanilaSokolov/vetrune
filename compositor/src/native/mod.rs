@@ -389,6 +389,9 @@ pub(super) fn init(
         // A locked frame never imports a Wayland layer, reuses a desktop
         // background, or presents an application's DMA-BUF directly.
         let eco_glass = state.eco_glass();
+        if state.lock.is_some() {
+            state.cancel_teleport();
+        }
         if state.lock.is_none() {
             // Unlock paths can come from an authentication worker as well as
             // libinput. Restore connector power before the first desktop frame.
@@ -433,6 +436,16 @@ pub(super) fn init(
                     return Ok(false);
                 }
             }
+        }
+        if let Some(request) = state.take_teleport_request() {
+            let capture = crate::export::capture_teleport(
+                state,
+                &mut gl.borrow_mut(),
+                &request.id,
+                request.last_revision,
+            )
+            .unwrap_or(crate::export::TeleportCapture::Closed);
+            let _ = request.reply.send(capture);
         }
         if state.cursor_hidden {
             cursors.update(&devices, modes, None, CursorIcon::Default);

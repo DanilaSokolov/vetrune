@@ -1,0 +1,40 @@
+glyph.cut	Cut
+glyph.paste	Paste
+glyph.edit	Edit
+glyph.undo	Undo
+glyph.redo	Redo
+glyph.save	Save
+glyph.bell	Notifications
+glyph.mail	Mail
+glyph.calendar	Calendar
+glyph.send	Send
+glyph.print	Print
+glyph.zoom_in	Zoom in
+glyph.zoom_out	Zoom out
+glyph.fullscreen	Fullscreen
+glyph.minimize	Minimize
+glyph.maximize	Maximize
+glyph.open_in_new	Open in new window
+glyph.link	Link
+glyph.filter	Filter
+glyph.sort	Sort
+glyph.menu	Menu
+glyph.select_all	Select all
+glyph.duplicate	Duplicate
+glyph.add	Add
+glyph.remove	Remove
+glyph.record	Record
+glyph.skip_back	Previous track
+glyph.skip_forward	Next track
+glyph.next	Next
+glyph.previous	Previous
+glyph.mute	Mute
+glyph.repeat	Repeat
+glyph.shuffle	Shuffle
+glyph.bookmark	Bookmark
+glyph.help	Help
+glyph.browser	Web browser
+glyph.calculator	Calculator
+glyph.notes	Notes
+glyph.store	App store
+glyph.text_editor	Text editor

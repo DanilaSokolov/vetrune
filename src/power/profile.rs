@@ -1,4 +1,4 @@
-//! The shell is the single writer to the compositor and system power service.
+//! Only the session's selected backend writes to the compositor and power service.
 //! Other processes publish a user choice and read the last acknowledged result.
 use super::{Status, Supply, history};
 use crate::{i18n::tr, preferences};
@@ -22,13 +22,15 @@ enum Mode {
     Balanced,
     Performance,
     AutoBoost,
+    Adaptive,
 }
-const ALL: [Mode; 5] = [
+const ALL: [Mode; 6] = [
     Mode::Automatic,
     Mode::PowerSaver,
     Mode::Balanced,
     Mode::Performance,
     Mode::AutoBoost,
+    Mode::Adaptive,
 ];
 
 impl Mode {
@@ -39,6 +41,7 @@ impl Mode {
             Self::Balanced => "balanced",
             Self::Performance => "performance",
             Self::AutoBoost => "auto-boost",
+            Self::Adaptive => "adaptive",
         }
     }
     fn label(self) -> &'static str {
@@ -48,6 +51,7 @@ impl Mode {
             Self::Balanced => "power.balanced",
             Self::Performance => "power.performance",
             Self::AutoBoost => "power.auto_boost",
+            Self::Adaptive => "power.adaptive",
         })
     }
     fn detail(self) -> &'static str {
@@ -57,6 +61,7 @@ impl Mode {
             Self::Balanced => "power.balanced.help",
             Self::Performance => "power.performance.help",
             Self::AutoBoost => "power.auto_boost.help",
+            Self::Adaptive => "power.adaptive.help",
         })
     }
 }
@@ -64,12 +69,14 @@ impl Mode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 struct Choice {
     mode: Mode,
+    #[serde(default)]
+    experimental: bool,
     // An explicit retry is distinguishable from a routine telemetry refresh.
     revision: u64,
 }
 impl Choice {
     fn load() -> Self {
-        fs::read(preferences::path(KEY))
+        let mut choice = fs::read(preferences::path(KEY))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_else(|| {
@@ -80,23 +87,53 @@ impl Choice {
                     {
                         Self {
                             mode: Mode::AutoBoost,
+                            experimental: false,
                             revision: 0,
                         }
                     } else {
                         Self::default()
                     }
                 })
-            })
+            });
+        if !choice.experimental && choice.mode == Mode::Adaptive {
+            choice.mode = Mode::Automatic;
+        }
+        choice
     }
-    fn save(mode: Mode) -> io::Result<Self> {
+    fn save(mode: Mode, experimental: bool) -> io::Result<Self> {
+        if mode == Mode::Adaptive && !experimental {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Adaptive requires experimental Vetrune Power",
+            ));
+        }
         let revision = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos() as u64;
-        let choice = Self { mode, revision };
+        let choice = Self {
+            mode,
+            revision,
+            experimental,
+        };
         preferences::write(KEY, &serde_json::to_vec(&choice)?)?;
         Ok(choice)
     }
+}
+
+pub(super) fn experimental() -> bool {
+    Choice::load().experimental
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn set_experimental(enabled: bool) -> io::Result<()> {
+    let mode = Choice::load().mode;
+    let mode = if !enabled && mode == Mode::Adaptive {
+        Mode::Automatic
+    } else {
+        mode
+    };
+    Choice::save(mode, enabled).map(|_| ())
 }
 
 pub fn select_profile(value: &str) -> io::Result<()> {
@@ -104,7 +141,7 @@ pub fn select_profile(value: &str) -> io::Result<()> {
         .into_iter()
         .find(|m| m.name() == value)
         .ok_or(io::ErrorKind::InvalidInput)?;
-    Choice::save(mode).map(|_| ())
+    Choice::save(mode, experimental()).map(|_| ())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,10 +165,12 @@ impl Plan {
             {
                 Mode::Performance
             }
-            Mode::AutoBoost if unplugged || supply.status == Status::Discharging => {
+            Mode::AutoBoost | Mode::Adaptive
+                if unplugged || supply.status == Status::Discharging =>
+            {
                 Mode::PowerSaver
             }
-            Mode::AutoBoost => Mode::Balanced,
+            Mode::AutoBoost | Mode::Adaptive => Mode::Balanced,
             other => other,
         };
         let fps_limit = match target {
@@ -164,7 +203,10 @@ fn system(target: Option<Mode>) -> SystemProfile {
     match ppd::sync(target.map(Mode::name)) {
         Ok(id) => ALL
             .into_iter()
-            .find(|m| m.name() == id && !matches!(*m, Mode::Automatic | Mode::AutoBoost))
+            .find(|m| {
+                m.name() == id
+                    && matches!(*m, Mode::PowerSaver | Mode::Balanced | Mode::Performance)
+            })
             .map_or(SystemProfile::Failed, SystemProfile::Active),
         Err(Failure::ManagedExternally) => SystemProfile::ManagedExternally,
         Err(Failure::Unavailable) => SystemProfile::Unavailable,
@@ -196,6 +238,10 @@ fn set_fps(limit: u32) -> io::Result<bool> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Report {
     choice: Choice,
+    #[serde(default)]
+    daemon: bool,
+    #[serde(default)]
+    kernel_events: bool,
     plan: Plan,
     compositor: bool,
     system: SystemProfile,
@@ -204,39 +250,67 @@ fn status_path() -> Option<PathBuf> {
     Some(history::runtime()?.join("vetrune-power-status.json"))
 }
 
+pub(super) fn last_report() -> Option<Report> {
+    std::env::var_os("VETRUNE_SOCKET")?;
+    let report: Report = serde_json::from_slice(&fs::read(status_path()?).ok()?).ok()?;
+    (report.choice == Choice::load()).then_some(report)
+}
+
 #[derive(Default)]
 pub(super) struct Controller {
     last: Option<Report>,
     checked: Option<std::time::Instant>,
+    load: super::adaptive::Load,
 }
 impl Controller {
-    pub(super) fn update(&mut self, supply: &Supply) -> Option<Report> {
+    pub(super) fn track_load(&self, supply: &Supply) -> bool {
+        self.last
+            .is_some_and(|r| r.daemon && r.choice.mode == Mode::Adaptive)
+            && super::adaptive::on_ac(supply)
+    }
+
+    pub(super) fn update(
+        &mut self,
+        supply: &Supply,
+        daemon: bool,
+        kernel_events: bool,
+    ) -> Option<Report> {
         let choice = Choice::load();
-        let plan = Plan::resolve(choice.mode, supply);
+        let mut plan = Plan::resolve(choice.mode, supply);
+        if daemon && choice.mode == Mode::Adaptive && self.load.boost(supply) {
+            plan.target = Mode::Performance;
+            plan.fps_limit = 180;
+        } else if choice.mode != Mode::Adaptive {
+            self.load = Default::default();
+        }
         let changed = self
             .last
             .is_none_or(|r| r.choice != choice || r.plan != plan);
         let mut report = self.last.unwrap_or(Report {
             choice,
+            daemon,
+            kernel_events,
             plan,
             compositor: false,
             system: SystemProfile::Unavailable,
         });
         report.choice = choice;
+        report.kernel_events = kernel_events;
         report.plan = plan;
         if changed || !report.compositor {
             report.compositor = set_fps(plan.fps_limit).unwrap_or(false);
         }
         // Do not continually override changes made by other system utilities.
-        if changed
-            || self
-                .checked
-                .is_none_or(|at| at.elapsed() >= Duration::from_secs(60))
+        if (!choice.experimental || report.compositor)
+            && (changed
+                || self
+                    .checked
+                    .is_none_or(|at| at.elapsed() >= Duration::from_secs(60)))
         {
             let apply = changed || report.system == SystemProfile::Unavailable;
             let mut active = system(apply.then_some(plan.target));
             if apply
-                && choice.mode == Mode::AutoBoost
+                && matches!(choice.mode, Mode::AutoBoost | Mode::Adaptive)
                 && plan.target == Mode::Performance
                 && active == SystemProfile::Unsupported
             {
@@ -278,6 +352,7 @@ pub struct ProfilePanel {
     failed: bool,
     paths: Vec<PathBuf>,
     idle: super::idle::Panel,
+    hardware: super::controls::Panel,
 }
 impl ProfilePanel {
     pub(super) fn observe(&mut self, ctx: &Context, settings: bool) -> bool {
@@ -302,7 +377,7 @@ impl ProfilePanel {
         self.report = Some(report)
     }
     fn select(&mut self, mode: Mode) {
-        self.failed = match Choice::save(mode) {
+        self.failed = match Choice::save(mode, experimental()) {
             Ok(choice) => {
                 self.choice = choice;
                 false
@@ -326,6 +401,20 @@ impl ProfilePanel {
             ));
             return;
         };
+        if self.choice.experimental {
+            ui.weak(tr(if report.daemon {
+                "power.daemon.active"
+            } else {
+                "power.daemon.fallback"
+            }));
+            if report.daemon {
+                ui.weak(tr(if report.kernel_events {
+                    "power.kernel.active"
+                } else {
+                    "power.kernel.fallback"
+                }));
+            }
+        }
         if report.compositor {
             ui.label(format!(
                 "Vetrune  ·  {}  ·  {} {} FPS",
@@ -363,6 +452,9 @@ impl ProfilePanel {
     pub(crate) fn menu(&mut self, ui: &mut Ui) {
         ui.strong(tr("power.heading"));
         for mode in ALL {
+            if mode == Mode::Adaptive && !self.choice.experimental {
+                continue;
+            }
             if ui
                 .selectable_label(self.choice.mode == mode, mode.label())
                 .clicked()
@@ -397,7 +489,38 @@ impl ProfilePanel {
                         });
                     });
                     ui.add_space(7. * scale);
+                    #[cfg(target_os = "linux")]
+                    {
+                        let mut enabled = self.choice.experimental;
+                        if ui
+                            .add_enabled_ui(!self.hardware.busy(), |ui| {
+                                crate::theme::palette().toggle(
+                                    ui,
+                                    scale,
+                                    tr("power.experimental"),
+                                    &mut enabled,
+                                )
+                            })
+                            .inner
+                            .changed()
+                        {
+                            self.failed = set_experimental(enabled).is_err();
+                            self.choice = Choice::load();
+                        }
+                        ui.add(
+                            Label::new(
+                                RichText::new(tr("power.experimental.help"))
+                                    .size(12. * scale)
+                                    .weak(),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(7. * scale);
+                    }
                     for mode in ALL {
+                        if mode == Mode::Adaptive && !self.choice.experimental {
+                            continue;
+                        }
                         let selected = self.choice.mode == mode;
                         let (rect, response) = ui.allocate_exact_size(
                             vec2(ui.available_width(), 59. * scale),
@@ -453,6 +576,16 @@ impl ProfilePanel {
                 });
                 ui.add_space(9. * scale);
                 self.idle.show(ui, card, scale);
+                if self.choice.experimental {
+                    ui.add_space(9. * scale);
+                    let managed = self
+                        .report
+                        .as_ref()
+                        .is_some_and(|r| r.system == SystemProfile::ManagedExternally);
+                    self.hardware.show(ui, card, managed);
+                } else {
+                    self.hardware.hide();
+                }
             });
     }
 }

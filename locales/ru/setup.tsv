@@ -45,3 +45,20 @@ The distribution installer will show progress and the final result.	Ход ус�
 The installer has closed. Check its final message before restarting.	Окно установщика закрыто. Перед перезагрузкой проверьте итоговое сообщение установщика.
 Invalid package selection	Некорректный список пакетов
 The installer must run in the Live user session.	Запустите мастер в сеансе пользователя Live.
+Fedora 44	Fedora 44
+Anaconda	Anaconda
+The Live runtime directory is unavailable.	Каталог сеанса Live недоступен.
+The Live runtime directory is not private.	Каталог сеанса Live имеет небезопасные права.
+The Fedora installer controls disk layout and account creation.	Установщик Fedora управляет разметкой диска и созданием учётной записи.
+Keep the Live USB connected until the distribution installer finishes.	Не извлекайте Live USB до завершения установщика дистрибутива.
+The distribution installer is ready. Review the selected kernel, drivers and packages first.	Установщик дистрибутива готов. Сначала проверьте выбранное ядро, драйверы и пакеты.
+Selected Vetrune packages are applied during the final installer stage.	Выбранные пакеты Vetrune устанавливаются на завершающем этапе установщика.
+Invalid Wi-Fi profile identifier	Некорректный идентификатор профиля Wi-Fi
+Selected Wi-Fi profile is unavailable	Выбранный профиль Wi-Fi недоступен
+Selected Wi-Fi profile changed during installation	Выбранный профиль Wi-Fi изменился во время установки
+NetworkManager profile directory is unsafe	Каталог профилей NetworkManager небезопасен
+Target etc directory is unsafe	Каталог etc целевой системы небезопасен
+Target NetworkManager directory is unsafe	Каталог NetworkManager целевой системы небезопасен
+Could not apply SELinux label to Wi-Fi profile	Не удалось применить метку SELinux к профилю Wi-Fi
+Finish preview	Завершить просмотр
+Fedora preview finished. The real installer opens Anaconda for disk layout and account creation. No changes were made.	Предпросмотр Fedora завершён. При реальной установке откроется Anaconda для разметки диска и создания учётной записи. Изменения не вносились.

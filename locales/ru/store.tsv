@@ -15,6 +15,7 @@ Include AUR	Подключить AUR
 AUR sends searches to aur.archlinux.org. Community recipes are not verified.	Запросы отправляются на aur.archlinux.org. Рецепты сообщества не проверены.
 Cannot save preference	Не удалось сохранить выбор
 Local package index	Локальный индекс пакетов
+Fedora package repositories	Репозитории пакетов Fedora
 Unsupported distribution	Дистрибутив пока не поддерживается
 Search all packages	Поиск по всем пакетам
 Clear search	Очистить поиск
@@ -136,7 +137,7 @@ updates.install_devices	Обновить прошивки…
 updates.devices.warn	Подключите питание. Перед подтверждением проверьте список прошивок и требования к перезагрузке в Терминале.
 updates.scope.apt	Используются локальные индексы APT. Обновите их перед проверкой. Удерживаемые пакеты могут не отображаться.
 updates.apt.empty	Нет индексов APT. Нажмите «Обновить индексы APT», чтобы загрузить их.
-updates.scope.dnf	Обновления из подключённых репозиториев Fedora. Проверка через DNF5.
+updates.scope.dnf	Обновления из подключённых репозиториев Fedora. Проверка через DNF.
 updates.review	Проверьте и подтвердите изменения в Терминале. Не выключайте компьютер до завершения операции.
 updates.history	Последние операции
 updates.success	Завершено

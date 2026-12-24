@@ -16,7 +16,7 @@ pub(super) fn desktop_packages(distro: Distro) -> HashSet<String> {
     let mut result = HashSet::new();
     let (dir, suffix) = match distro {
         Distro::Debian => ("/var/lib/swcatalog/yaml", ".yml.gz"),
-        Distro::Arch => ("/usr/share/swcatalog/xml", ".xml.gz"),
+        Distro::Arch | Distro::Fedora => ("/usr/share/swcatalog/xml", ".xml.gz"),
         Distro::Unsupported => return result,
     };
     let Ok(entries) = fs::read_dir(dir) else {

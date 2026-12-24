@@ -149,6 +149,7 @@ pub fn draw(p: &Painter, r: Rect, key: &str) {
         "settings" => system::settings(&mut icon),
         "applications" => collection(&mut icon),
         "ui-gallery" => gallery(&mut icon),
+        "teleport" => teleport(&mut icon),
         "tour" => tour(&mut icon),
         "store" => store(&mut icon),
         "trash" | "trash-full" => bin(&mut icon, key == "trash-full"),
@@ -334,6 +335,15 @@ fn collection(i: &mut Icon) {
             dark,
         );
     }
+}
+
+fn teleport(i: &mut Icon) {
+    i.shadow(32., 55., 36.);
+    i.panel([4., 9., 43., 42.], 9., 0x86fefa, 0x1888d7);
+    i.panel([19., 21., 60., 55.], 9., 0x6887ff, 0x4137bd);
+    i.bar((28., 38.), (50., 38.), 4., 0xffffff);
+    i.bar((43., 31.), (50., 38.), 4., 0xffffff);
+    i.bar((43., 45.), (50., 38.), 4., 0xffffff);
 }
 
 fn gallery(i: &mut Icon) {

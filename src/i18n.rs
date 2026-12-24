@@ -48,6 +48,8 @@ macro_rules! tables {
             include_str!(concat!("../locales/", $lang, "/setup_backend.tsv")),
             include_str!(concat!("../locales/", $lang, "/selection.tsv")),
             include_str!(concat!("../locales/", $lang, "/gallery.tsv")),
+            include_str!(concat!("../locales/", $lang, "/teleport.tsv")),
+            include_str!(concat!("../locales/", $lang, "/glyphs.tsv")),
             include_str!(concat!("../locales/", $lang, "/accessibility.tsv")),
             include_str!(concat!("../locales/", $lang, "/portal.tsv")),
             include_str!(concat!("../locales/", $lang, "/wallpapers.tsv")),

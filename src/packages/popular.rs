@@ -63,6 +63,7 @@ fn cache_path(distro: Distro) -> Option<PathBuf> {
     let file = match distro {
         Distro::Arch => "arch-v1.json",
         Distro::Debian => "debian-v1.json",
+        Distro::Fedora => "fedora-v1.json",
         Distro::Unsupported => return None,
     };
     Some(base.join("vetrune/popular").join(file))
@@ -102,6 +103,10 @@ fn download(distro: Distro, apps: &[&str]) -> Option<Vec<String>> {
     let url = match distro {
         Distro::Arch => PKGSTATS,
         Distro::Debian => POPCON,
+        // Fedora has no stable, distribution-wide popularity feed. The
+        // curated catalog remains available offline instead of pretending
+        // that a Debian or Arch ranking applies to Fedora.
+        Distro::Fedora => return None,
         Distro::Unsupported => return None,
     };
     let args = [

@@ -37,7 +37,29 @@ fn read(root: &Path, file: &str) -> String {
         .collect()
 }
 
+// Some DMI fields include the model and a dotted revision in one string.
+// A bare firmware version or a longer, unrelated model must not match.
+fn sdnb_m16ia(field: &str) -> bool {
+    let upper = field.to_ascii_uppercase();
+    let id = upper.strip_prefix("SDEVICES LLC ").unwrap_or(&upper);
+    if id == "SDNB-M16IA" {
+        return true;
+    }
+    let Some(revision) = id.strip_prefix("SDNB-M16IA_V") else {
+        return false;
+    };
+    let mut parts = revision.split('.');
+    (0..3).all(|_| {
+        parts
+            .next()
+            .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+    }) && parts.next().is_none()
+}
+
 fn family(vendor: &str, fields: &[String], model: &str) -> Option<&'static str> {
+    if fields.iter().any(|s| sdnb_m16ia(s)) {
+        return Some("SDEVICES SDNB-M16iA");
+    }
     let maker = vendor.to_ascii_uppercase();
     let name = model.to_ascii_uppercase();
     // A generic S14 name is ambiguous. Require the brand and match entire
@@ -95,7 +117,7 @@ fn family(vendor: &str, fields: &[String], model: &str) -> Option<&'static str> 
     None
 }
 
-fn identify(root: &Path) -> (String, Option<&'static str>) {
+pub(crate) fn identify(root: &Path) -> (String, Option<&'static str>) {
     let dmi = root.join("class/dmi/id");
     let vendor = read(&dmi, "sys_vendor");
     let mut names = Vec::new();
@@ -107,6 +129,20 @@ fn identify(root: &Path) -> (String, Option<&'static str>) {
         ) && !names.contains(&name)
         {
             names.push(name);
+        }
+    }
+    if names.is_empty()
+        || (vendor.eq_ignore_ascii_case("SDEVICES LLC")
+            && !names
+                .iter()
+                .any(|s| s.to_ascii_uppercase().contains("SDNB-")))
+    {
+        for field in ["board_name", "bios_version"] {
+            let value = read(&dmi, field);
+            if sdnb_m16ia(&value) {
+                names.push(value);
+                break;
+            }
         }
     }
     let model = names.join(" · ");
@@ -144,6 +180,7 @@ impl Hardware {
             "alienware_wmi",
             "intel_pstate",
             "amd_pstate",
+            "vetrune_power",
         ]
         .into_iter()
         .filter(|m| root.join("module").join(m).is_dir())

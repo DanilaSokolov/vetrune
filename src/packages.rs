@@ -14,6 +14,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     io::{self, Read},
+    path::Path,
     process::{Command, ExitStatus, Stdio},
     thread,
     time::{Duration, Instant},
@@ -25,6 +26,7 @@ const MAX_QUERY_CHARS: usize = 256;
 const MAX_PACKAGE_NAME_CHARS: usize = 128;
 const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(8);
+const DNF_TIMEOUT: Duration = Duration::from_secs(30);
 const AUR_TIMEOUT: Duration = Duration::from_secs(12);
 
 const E_UNSUPPORTED: &str = "Package search is not supported on this distribution";
@@ -43,6 +45,7 @@ const E_AUR_RESPONSE: &str = "AUR returned an invalid response";
 pub enum Distro {
     Arch,
     Debian,
+    Fedora,
     Unsupported,
 }
 
@@ -67,8 +70,18 @@ pub fn detect() -> Distro {
     match id {
         Some("arch" | "archarm") => Distro::Arch,
         Some("debian") => Distro::Debian,
+        Some("fedora") => Distro::Fedora,
         _ => Distro::Unsupported,
     }
+}
+
+/// Select the DNF executable available on the host. Fedora currently ships
+/// both the DNF 4 compatibility binary and DNF5, depending on the release.
+/// Returning a fixed, trusted path keeps every caller shell-free.
+pub(crate) fn dnf_program() -> Option<&'static str> {
+    ["/usr/bin/dnf5", "/usr/bin/dnf"]
+        .into_iter()
+        .find(|path| Path::new(path).is_file())
 }
 
 /// Search installed/repository metadata. Run this blocking function from a
@@ -82,6 +95,7 @@ pub fn search(distro: Distro, query: &str, aur: bool) -> (Vec<Package>, Vec<Stri
     let mut packages = match distro {
         Distro::Arch => arch_search(&query, &mut errors),
         Distro::Debian => debian_search(&query, &mut errors),
+        Distro::Fedora => fedora_search(&query, &mut errors),
         Distro::Unsupported => {
             add_error(&mut errors, E_UNSUPPORTED);
             Vec::new()
@@ -107,7 +121,7 @@ pub fn search(distro: Distro, query: &str, aur: bool) -> (Vec<Package>, Vec<Stri
 ///
 /// Missing names are intentionally ignored. The input is expected to come
 /// from a static UI list; it is still validated before becoming an argument.
-/// This function never consults AUR or any network service.
+/// Never consults AUR. DNF may refresh metadata for enabled repositories.
 pub fn category(distro: Distro, names: &[&str]) -> (Vec<Package>, Vec<String>) {
     let mut errors = Vec::new();
     let names = unique_names(names, &mut errors);
@@ -118,6 +132,7 @@ pub fn category(distro: Distro, names: &[&str]) -> (Vec<Package>, Vec<String>) {
     match distro {
         Distro::Arch => arch_category(&names, &mut errors),
         Distro::Debian => debian_category(&names, &mut errors),
+        Distro::Fedora => fedora_category(&names, &mut errors),
         Distro::Unsupported => {
             add_error(&mut errors, E_UNSUPPORTED);
             (Vec::new(), errors)
@@ -250,6 +265,147 @@ fn command_text(
 
 fn rank(name: &str, q: &str) -> (bool, bool, usize) {
     (name != q, !name.starts_with(q), name.len())
+}
+
+fn fedora_search(query: &str, errors: &mut Vec<String>) -> Vec<Package> {
+    let Some(program) = dnf_program() else {
+        add_error(errors, E_COMMAND_UNAVAILABLE);
+        return Vec::new();
+    };
+    let Some(pattern) = fedora_query_pattern(query, errors) else {
+        return Vec::new();
+    };
+    let args = vec![
+        "-q".to_owned(),
+        "repoquery".to_owned(),
+        "--available".to_owned(),
+        "--latest-limit=1".to_owned(),
+        "--queryformat".to_owned(),
+        "%{name}|%{evr}|%{summary}\\n".to_owned(),
+        "--".to_owned(),
+        pattern,
+    ];
+    let Some(output) = command_text(
+        program,
+        &args,
+        DNF_TIMEOUT,
+        errors,
+        E_COMMAND_UNAVAILABLE,
+        E_COMMAND_TIMEOUT,
+    ) else {
+        return Vec::new();
+    };
+    if !output.status.is_some_and(|status| status.success()) {
+        add_error(errors, E_SEARCH_FAILED);
+        return Vec::new();
+    }
+    let mut packages = fedora_rows(&output.stdout, errors);
+    let q = query.to_lowercase();
+    packages.sort_by_key(|p| rank(&p.name.to_lowercase(), &q));
+    packages.dedup_by(|a, b| a.name == b.name);
+    let installed = rpm_installed(errors);
+    for package in &mut packages {
+        package.installed = installed.contains(&package.name);
+    }
+    packages.truncate(MAX_RESULTS);
+    packages
+}
+
+fn fedora_category(names: &[String], errors: &mut Vec<String>) -> (Vec<Package>, Vec<String>) {
+    let Some(program) = dnf_program() else {
+        add_error(errors, E_COMMAND_UNAVAILABLE);
+        return (Vec::new(), errors.clone());
+    };
+    let mut args = vec![
+        "-q".to_owned(),
+        "repoquery".to_owned(),
+        "--available".to_owned(),
+        "--latest-limit=1".to_owned(),
+        "--queryformat".to_owned(),
+        "%{name}|%{evr}|%{summary}\\n".to_owned(),
+        "--".to_owned(),
+    ];
+    args.extend(names.iter().cloned());
+    let Some(output) = command_text(
+        program,
+        &args,
+        DNF_TIMEOUT,
+        errors,
+        E_COMMAND_UNAVAILABLE,
+        E_COMMAND_TIMEOUT,
+    ) else {
+        return (Vec::new(), errors.clone());
+    };
+    if !output.status.is_some_and(|status| status.success()) {
+        add_error(errors, E_SEARCH_FAILED);
+        return (Vec::new(), errors.clone());
+    }
+    let installed = rpm_installed(errors);
+    let wanted = names.iter().collect::<HashSet<_>>();
+    let mut packages = fedora_rows(&output.stdout, errors)
+        .into_iter()
+        .filter(|package| wanted.contains(&package.name))
+        .collect::<Vec<_>>();
+    for package in &mut packages {
+        package.installed = installed.contains(&package.name);
+    }
+    packages.sort_by_key(|p| names.iter().position(|name| name == &p.name));
+    packages.truncate(MAX_RESULTS);
+    (packages, errors.clone())
+}
+
+fn fedora_rows(bytes: &[u8], errors: &mut Vec<String>) -> Vec<Package> {
+    let mut packages = Vec::new();
+    let mut seen = HashSet::new();
+    for line in String::from_utf8_lossy(bytes)
+        .split("\\n")
+        .flat_map(str::lines)
+    {
+        let mut fields = line.splitn(3, '|');
+        let Some(name) = fields.next().map(str::trim) else {
+            continue;
+        };
+        if !valid_fedora_package_name(name) || !seen.insert(name.to_owned()) {
+            continue;
+        }
+        let version = fields.next().map(str::trim).unwrap_or_default();
+        let summary = fields.next().map(str::trim).unwrap_or_default();
+        if version.len() > MAX_PACKAGE_NAME_CHARS * 2 || summary.chars().any(char::is_control) {
+            add_error(errors, E_SEARCH_FAILED);
+            continue;
+        }
+        packages.push(Package {
+            name: name.to_owned(),
+            version: version.to_owned(),
+            summary: summary.chars().take(512).collect(),
+            source: "DNF".to_owned(),
+            installed: false,
+        });
+    }
+    packages
+}
+
+pub(crate) fn valid_fedora_package_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_PACKAGE_NAME_CHARS
+        && !name.ends_with(".rpm")
+        && !name.contains("..")
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"+-._".contains(&byte))
+}
+
+fn fedora_query_pattern(query: &str, errors: &mut Vec<String>) -> Option<String> {
+    if query.is_empty()
+        || !query
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"+-._".contains(&byte))
+    {
+        add_error(errors, E_INVALID_QUERY);
+        return None;
+    }
+    Some(format!("*{query}*"))
 }
 
 fn debian_search(query: &str, errors: &mut Vec<String>) -> Vec<Package> {
@@ -393,6 +549,28 @@ fn dpkg_installed(names: &[String], errors: &mut Vec<String>) -> HashSet<String>
         }
     }
     installed
+}
+
+fn rpm_installed(errors: &mut Vec<String>) -> HashSet<String> {
+    let args = vec!["-qa".to_owned(), "--qf".to_owned(), "%{NAME}\\n".to_owned()];
+    let Some(output) = command_text(
+        "/usr/bin/rpm",
+        &args,
+        LOCAL_TIMEOUT,
+        errors,
+        E_COMMAND_UNAVAILABLE,
+        E_COMMAND_TIMEOUT,
+    ) else {
+        add_error(errors, E_INSTALLED_FAILED);
+        return HashSet::new();
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .split("\\n")
+        .flat_map(str::lines)
+        .map(str::trim)
+        .filter(|name| valid_fedora_package_name(name))
+        .map(str::to_owned)
+        .collect()
 }
 
 fn apt_stanzas(bytes: &[u8]) -> Vec<HashMap<String, String>> {
@@ -687,6 +865,7 @@ pub fn is_installed(distro: Distro, name: &str) -> bool {
     match distro {
         Distro::Debian => dpkg_installed(&[name.to_owned()], &mut errors).contains(name),
         Distro::Arch => pacman_installed(&mut errors).contains(name),
+        Distro::Fedora => rpm_installed(&mut errors).contains(name),
         Distro::Unsupported => false,
     }
 }

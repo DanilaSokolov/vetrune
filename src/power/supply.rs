@@ -4,10 +4,10 @@
 //! unsupported attributes are reported as `None`, so a machine without a
 //! battery remains a valid result instead of producing synthetic values.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Status {
     #[default]
     Unknown,
@@ -17,7 +17,7 @@ pub enum Status {
     Idle,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Supply {
     pub batteries: usize,
     /// Whether a non-battery power supply reports that it is online.

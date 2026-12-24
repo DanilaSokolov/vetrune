@@ -151,6 +151,9 @@ pub fn init_winit(
         let logical_size: Size<i32, smithay::utils::Physical> =
             (logical_width.max(1), logical_height.max(1)).into();
         let eco_glass = state.eco_glass();
+        if state.lock.is_some() {
+            state.cancel_teleport();
+        }
         if let Some(lock) = &mut state.lock {
             scene = None;
             logical_target = None;
@@ -173,6 +176,16 @@ pub fn init_winit(
             }
             state.force_redraw = false;
             return Ok(false);
+        }
+        if let Some(request) = state.take_teleport_request() {
+            let capture = crate::export::capture_teleport(
+                state,
+                backend.renderer(),
+                &request.id,
+                request.last_revision,
+            )
+            .unwrap_or(crate::export::TeleportCapture::Closed);
+            let _ = request.reply.send(capture);
         }
         let animating = if let Some(viewer) = &state.viewer {
             // Do not run the software shadow/glass passes behind the native viewer.

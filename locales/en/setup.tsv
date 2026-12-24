@@ -45,3 +45,20 @@ The distribution installer will show progress and the final result.	The distribu
 The installer has closed. Check its final message before restarting.	The installer has closed. Check its final message before restarting.
 Invalid package selection	Invalid package selection
 The installer must run in the Live user session.	The installer must run in the Live user session.
+Fedora 44	Fedora 44
+Anaconda	Anaconda
+The Live runtime directory is unavailable.	The Live runtime directory is unavailable.
+The Live runtime directory is not private.	The Live runtime directory is not private.
+The Fedora installer controls disk layout and account creation.	The Fedora installer controls disk layout and account creation.
+Keep the Live USB connected until the distribution installer finishes.	Keep the Live USB connected until the distribution installer finishes.
+The distribution installer is ready. Review the selected kernel, drivers and packages first.	The distribution installer is ready. Review the selected kernel, drivers and packages first.
+Selected Vetrune packages are applied during the final installer stage.	Selected Vetrune packages are applied during the final installer stage.
+Invalid Wi-Fi profile identifier	Invalid Wi-Fi profile identifier
+Selected Wi-Fi profile is unavailable	Selected Wi-Fi profile is unavailable
+Selected Wi-Fi profile changed during installation	Selected Wi-Fi profile changed during installation
+NetworkManager profile directory is unsafe	NetworkManager profile directory is unsafe
+Target etc directory is unsafe	Target etc directory is unsafe
+Target NetworkManager directory is unsafe	Target NetworkManager directory is unsafe
+Could not apply SELinux label to Wi-Fi profile	Could not apply SELinux label to Wi-Fi profile
+Finish preview	Finish preview
+Fedora preview finished. The real installer opens Anaconda for disk layout and account creation. No changes were made.	Fedora preview finished. The real installer opens Anaconda for disk layout and account creation. No changes were made.

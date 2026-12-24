@@ -218,7 +218,7 @@ impl Package {
         log(message("Installing Vetrune Desktop…"));
         let mut command = privileged_command(match self.manager.as_str() {
             "APT" => "/usr/bin/apt-get",
-            "DNF" => "/usr/bin/dnf",
+            "DNF" => crate::packages::dnf_program().ok_or_else(|| message("Package manager is unavailable"))?,
             _ => return Err(message("Vetrune package metadata is invalid")),
         });
         if self.manager == "APT" {
@@ -434,7 +434,12 @@ fn rpm_fields(path: &Path) -> Result<Vec<String>, String> {
             path,
         ],
     )?;
-    Ok(output.lines().map(str::trim).map(str::to_owned).collect())
+    Ok(output
+        .split("\\n")
+        .flat_map(str::lines)
+        .map(str::trim)
+        .map(str::to_owned)
+        .collect())
 }
 
 fn sha256sum(path: &Path) -> Result<String, String> {

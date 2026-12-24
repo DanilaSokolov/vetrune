@@ -71,6 +71,8 @@ impl Smallvil {
         ) else {
             return false;
         };
+        self.teleport_epoch.set_locked(true);
+        self.cancel_teleport();
         let keys = xkb::State::new(&map);
         if let Some(path) = preferences::lock_marker() {
             let epoch = self.start_time.elapsed().as_nanos().to_le_bytes();
@@ -157,6 +159,7 @@ impl Smallvil {
         let Some(lock) = &mut self.lock else { return };
         if lock.poll() {
             self.lock = None;
+            self.teleport_epoch.set_locked(false);
             self.force_redraw = true;
             self.pending_frame = true;
             self.focus_next_visible(None);

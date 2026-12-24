@@ -97,6 +97,8 @@ pub struct Mixer {
     snapshot: Option<Snapshot>,
     worker: Option<MixerWorker>,
     last_refresh: Option<Instant>,
+    #[cfg(target_os = "linux")]
+    events: Option<async_channel::Receiver<()>>,
     error: Option<String>,
     fallback: Option<crate::levels::Level>,
 }
@@ -104,22 +106,58 @@ pub struct Mixer {
 impl Mixer {
     pub fn hide(&mut self) {
         self.last_refresh = None;
+        #[cfg(target_os = "linux")]
+        self.events.take();
     }
 
     pub fn show(&mut self, ui: &mut Ui, compact: bool) {
         self.poll();
-        if self.pending == 0
-            && self
-                .last_refresh
-                .map_or(true, |time| time.elapsed() >= Duration::from_secs(2))
-        {
-            self.start(ui.ctx(), Operation::Refresh);
+        if self.pending == 0 {
+            self.refresh_if_needed(ui.ctx());
         }
-        ui.ctx().request_repaint_after(Duration::from_secs(2));
         if compact {
             self.compact(ui);
         } else {
             self.full(ui);
+        }
+    }
+
+    fn refresh_if_needed(&mut self, ctx: &egui::Context) {
+        let elapsed = self.last_refresh.map(|time| time.elapsed());
+        #[cfg(target_os = "linux")]
+        if let Some(events) = &self.events {
+            // Keep an event queued until the current edit has finished. A
+            // single volume gesture can generate many server notifications.
+            if events.is_closed() {
+                self.events = None;
+            } else if self.snapshot.is_some() {
+                if !events.is_empty() {
+                    let delay =
+                        Duration::from_millis(100).saturating_sub(elapsed.unwrap_or_default());
+                    if !delay.is_zero() {
+                        ctx.request_repaint_after(delay);
+                    } else if events.try_recv().is_ok() {
+                        self.start(ctx, Operation::Refresh);
+                    }
+                }
+                return;
+            }
+        }
+
+        // First display, unavailable subscription, or the simple volume backend.
+        // Retry at a bounded rate after a server failure, even if pactl exits
+        // immediately. No timer is armed during normal subscribed operation.
+        let delay = elapsed.map_or(Duration::ZERO, |age| {
+            Duration::from_secs(5).saturating_sub(age)
+        });
+        if delay.is_zero() {
+            #[cfg(target_os = "linux")]
+            if self.events.is_none() {
+                self.events = subscribe(ctx.clone());
+            }
+            self.start(ctx, Operation::Refresh);
+        } else {
+            ctx.request_repaint_after(delay);
         }
     }
 
@@ -201,7 +239,7 @@ impl Mixer {
                 if ui.button(crate::i18n::tr("mixer.refresh")).clicked() {
                     self.start(ui.ctx(), Operation::Refresh);
                 }
-                if self.pending != 0 {
+                if self.pending != 0 && self.snapshot.is_none() && self.fallback.is_none() {
                     ui.spinner();
                 }
             });
@@ -635,6 +673,74 @@ impl Mixer {
             }
         }
     }
+}
+
+// One subscription per visible mixer. Dropping the receiver interrupts a
+// blocked read and drops the child process, including on window close.
+#[cfg(target_os = "linux")]
+fn subscribe(ctx: egui::Context) -> Option<async_channel::Receiver<()>> {
+    use async_process::{Command, Stdio};
+    use futures_lite::{AsyncBufReadExt, StreamExt, future, io::BufReader};
+    use std::os::unix::process::CommandExt;
+
+    let (tx, rx) = async_channel::bounded(1);
+    thread::Builder::new()
+        .name("vetrune-audio-events".into())
+        .spawn(move || {
+            let listen = async {
+                let parent = std::process::id() as libc::pid_t;
+                let mut command = std::process::Command::new("pactl");
+                // Closing the entire app can end the subscription thread before
+                // its futures drop. Also cover a parent exit just before prctl.
+                // SAFETY: no allocation or locking between fork and exec.
+                unsafe {
+                    command.pre_exec(move || {
+                        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        if libc::getppid() != parent {
+                            return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                        }
+                        Ok(())
+                    });
+                }
+                let mut child = Command::from(command)
+                    .arg("subscribe")
+                    .env("LC_ALL", "C")
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .kill_on_drop(true)
+                    .spawn()?;
+                let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+                while let Some(line) = lines.next().await {
+                    // Ignore client events from our own pactl list/info commands.
+                    let line = line?;
+                    let facility = line
+                        .split_once(" on ")
+                        .and_then(|(_, rest)| rest.split_whitespace().next());
+                    if matches!(
+                        facility,
+                        Some(
+                            "sink" | "source" | "sink-input" | "source-output" | "server" | "card"
+                        )
+                    ) && tx.try_send(()).is_ok()
+                    {
+                        ctx.request_repaint_after(Duration::from_millis(80));
+                    }
+                }
+                Ok::<_, std::io::Error>(())
+            };
+            let _ = async_io::block_on(future::or(listen, async {
+                tx.closed().await;
+                Ok(())
+            }));
+            if tx.close() {
+                ctx.request_repaint();
+            }
+        })
+        .ok()?;
+    Some(rx)
 }
 
 // Drain pending edits even if the user closes the panel mid-drag.

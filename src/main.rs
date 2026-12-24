@@ -21,6 +21,8 @@ mod files;
 mod fingerprint;
 mod foldericons;
 mod gallery;
+#[cfg(target_os = "linux")]
+mod teleport;
 mod graphics;
 mod greeter;
 mod i18n;
@@ -375,6 +377,36 @@ fn main() -> eframe::Result {
     #[cfg(target_os = "linux")]
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|arg| arg == "--power-daemon")
+    {
+        if let Err(error) = power::serve() {
+            eprintln!("Vetrune Power: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--power-experimental")
+    {
+        let enabled = match std::env::args_os().skip(2).collect::<Vec<_>>().as_slice() {
+            [arg] if arg == "on" => true,
+            [arg] if arg == "off" => false,
+            _ => {
+                eprintln!("Usage: desktop --power-experimental on|off");
+                std::process::exit(2);
+            }
+        };
+        if let Err(error) = power::set_experimental(enabled) {
+            eprintln!("Vetrune Power: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|s| s == "--sync-xvfb")
     {
         if let Err(e) = display::xvfb::sync() {
@@ -412,7 +444,7 @@ fn main() -> eframe::Result {
             .unwrap_or_default();
         if let Err(error) = power::select_profile(mode) {
             eprintln!(
-                "Vetrune Power: {error}\nUsage: desktop --power-profile automatic|auto-boost|power-saver|balanced|performance"
+                "Vetrune Power: {error}\nUsage: desktop --power-profile automatic|auto-boost|adaptive|power-saver|balanced|performance"
             );
             std::process::exit(1)
         }
@@ -447,17 +479,26 @@ fn main() -> eframe::Result {
         let args: Vec<_> = std::env::args_os().skip(2).collect();
         let root = match args.as_slice() {
             [] => None,
+            #[cfg(target_os = "linux")]
+            [flag] if flag == "--wait-event" => {
+                if let Err(error) = power::wait_event() {
+                    eprintln!("Vetrune Power: {error}");
+                    std::process::exit(1);
+                }
+                None
+            }
             [flag, path] if flag == "--sysfs" && std::path::Path::new(path).is_dir() => {
                 Some(std::path::Path::new(path))
             }
             _ => {
-                eprintln!("Usage: desktop --power-json [--sysfs DIRECTORY]");
+                eprintln!("Usage: desktop --power-json [--sysfs DIRECTORY | --wait-event (Linux)]");
                 std::process::exit(2)
             }
         };
-        if let Err(err) =
-            serde_json::to_writer_pretty(std::io::stdout().lock(), &power::Sample::read(root))
-        {
+        if let Err(err) = serde_json::to_writer_pretty(
+            std::io::stdout().lock(),
+            &power::Sample::diagnostics(root),
+        ) {
             eprintln!("Vetrune Power: {err}");
             std::process::exit(1);
         }
@@ -502,6 +543,13 @@ fn main() -> eframe::Result {
     };
     match command {
         Some("--recovery-shell") => return recovery::run(),
+        #[cfg(target_os = "linux")]
+        Some("--teleport" | "vetrune-teleport") => {
+            if windows::activate_existing(teleport::ID) {
+                return Ok(());
+            }
+            return teleport::run();
+        }
         Some("--ui-gallery" | "vetrune-ui-gallery") => {
             if windows::activate_existing(gallery::ID) {
                 return Ok(());
@@ -550,6 +598,10 @@ fn main() -> eframe::Result {
         Some("--live-install") if !distro::is_arch() => {
             return distro_install::run_live();
         }
+        #[cfg(target_os = "linux")]
+        Some("--debian-install-preview") => return arch_install::preview_debian(),
+        #[cfg(target_os = "linux")]
+        Some("--fedora-install-preview") => return distro_install::preview_fedora(),
         Some("--arch-install-preview") => return arch_install::run(true),
         Some("--arch-install" | "--live-install") => return arch_install::run(false),
         Some("--store") => return store::run(),

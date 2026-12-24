@@ -122,18 +122,26 @@ pub struct Selection {
 }
 
 impl Selection {
-    pub fn new(debian: bool, live: bool, ctx: &Context) -> Self {
+    pub fn new(debian: bool, live: bool, preview: bool, ctx: &Context) -> Self {
         let os = if debian { crate::laptop::Os::Debian } else { crate::laptop::Os::Fedora };
-        let mut laptop = crate::laptop::Plan::new(os, false);
+        let mut laptop = crate::laptop::Plan::new(os, preview);
         if live {
             laptop.fresh_install(os);
         }
-        let gpus = detect_gpus();
+        let gpus = if preview {
+            vec![Gpu { vendor: GpuVendor::Amd, vendor_id: 0x1002, device_id: 0x1681 }]
+        } else {
+            detect_gpus()
+        };
         let drivers = automatic_drivers(debian, &gpus);
         let (tx, rx) = mpsc::channel();
         let repaint = ctx.clone();
         std::thread::spawn(move || {
-            let mut packages = query_repository(debian);
+            let mut packages = if preview {
+                recommended(debian).iter().map(|name| name.to_string()).collect()
+            } else {
+                query_repository(debian)
+            };
             let available = !packages.is_empty();
             if !available {
                 packages = recommended(debian)
@@ -494,13 +502,16 @@ fn query_repository(debian: bool) -> Vec<String> {
     let output = if debian {
         Command::new("/usr/bin/apt-cache").arg("pkgnames").output()
     } else {
-        Command::new("/usr/bin/dnf")
+        let Some(dnf) = crate::packages::dnf_program() else {
+            return Vec::new();
+        };
+        Command::new(dnf)
             .args([
                 "-q",
                 "repoquery",
                 "--available",
                 "--queryformat",
-                "%{name}\n",
+                "%{name}\\n",
             ])
             .output()
     };
@@ -511,7 +522,8 @@ fn query_repository(debian: bool) -> Vec<String> {
         return Vec::new();
     }
     String::from_utf8_lossy(&output.stdout)
-        .lines()
+        .split("\\n")
+        .flat_map(str::lines)
         .map(str::trim)
         .filter(|name| valid_package_name(name))
         .map(str::to_owned)

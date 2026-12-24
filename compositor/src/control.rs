@@ -11,9 +11,137 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::{UnixListener, UnixStream},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Arc,
+    },
     time::Duration,
 };
+
+/// The compositor is the only writer. The authenticated control listener must
+/// be able to revoke a stream even while a GPU readback is outstanding.
+#[derive(Clone, Default)]
+pub(crate) struct TeleportEpoch(Arc<AtomicU64>);
+
+impl TeleportEpoch {
+    pub(crate) fn set_locked(&self, locked: bool) {
+        // Odd generations are locked. Unlocking never revives a previous stream.
+        if (self.0.load(Ordering::Relaxed) & 1 != 0) != locked {
+            self.0.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    fn response(&self) -> String {
+        let generation = self.0.load(Ordering::Acquire);
+        if generation & 1 != 0 {
+            return "closed".into();
+        }
+        let epoch = format!("{}-{generation}", std::process::id());
+        serde_json::json!({"epoch": epoch}).to_string()
+    }
+}
+
+pub struct TeleportRequest {
+    pub(crate) id: String,
+    pub(crate) last_revision: Option<u64>,
+    pub(crate) reply: mpsc::Sender<crate::export::TeleportCapture>,
+}
+
+// Send the original readback on the control thread. The render thread never
+// serializes pixels or waits for a socket. A zero revision means unchanged.
+fn write_capture(stream: &mut UnixStream, capture: crate::export::TeleportCapture) -> std::io::Result<()> {
+    use crate::export::TeleportCapture::*;
+    match capture {
+        Closed => Ok(()),
+        Same => stream.write_all(&0u64.to_be_bytes()),
+        Frame(frame) => {
+            stream.write_all(&frame.revision.to_be_bytes())?;
+            stream.write_all(&frame.width.to_be_bytes())?;
+            stream.write_all(&frame.height.to_be_bytes())?;
+            stream.write_all(&frame.rgba)
+        }
+    }
+}
+
+/// The compositor control socket is also used by non-sensitive window
+/// management commands. Teleport is different: it returns application pixels,
+/// so only the Vetrune `desktop` client from the same login UID may use it.
+/// Checking `/proc/<pid>/exe` rather than a path supplied by the client keeps
+/// this valid for both `/usr/lib/vetrune/bin/desktop` and debug copies such as
+/// `/tmp/desktop` without allowing an arbitrary socket client.
+fn teleport_peer_allowed(stream: &UnixStream) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::{
+            fs,
+            os::{fd::AsRawFd, unix::fs::MetadataExt},
+            path::{Path, PathBuf},
+        };
+        let mut cred = libc::ucred {
+            pid: 0,
+            uid: 0,
+            gid: 0,
+        };
+        let mut length = std::mem::size_of_val(&cred) as libc::socklen_t;
+        let ok = unsafe {
+            libc::getsockopt(
+                stream.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                (&mut cred as *mut libc::ucred).cast(),
+                &mut length,
+            )
+        } == 0;
+        if !ok || cred.uid != unsafe { libc::geteuid() } || cred.pid <= 0 {
+            return false;
+        }
+        let peer_exe = PathBuf::from(format!("/proc/{}/exe", cred.pid));
+        let Ok(peer_meta) = fs::metadata(&peer_exe) else {
+            return false;
+        };
+        let Some(compositor_exe) = fs::read_link("/proc/self/exe").ok() else {
+            return false;
+        };
+        let Some(bin_dir) = compositor_exe.parent() else {
+            return false;
+        };
+        let mut desktop_paths = vec![bin_dir.join("desktop")];
+        // The workspace keeps the compositor in `compositor/target/*`, while
+        // the desktop binary is in the workspace-level `target/*` directory.
+        // Keep this explicit rather than accepting every file named desktop.
+        if bin_dir
+            .file_name()
+            .is_some_and(|name| name == "debug" || name == "release")
+            && bin_dir
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|name| name == "target")
+            && bin_dir
+                .parent()
+                .and_then(Path::parent)
+                .and_then(Path::file_name)
+                .is_some_and(|name| name == "compositor")
+        {
+            if let Some(root) = bin_dir.parent().and_then(Path::parent).and_then(Path::parent) {
+                desktop_paths.push(
+                    root.join("target")
+                        .join(bin_dir.file_name().expect("checked above"))
+                        .join("desktop"),
+                );
+            }
+        }
+        desktop_paths.into_iter().any(|path| {
+            fs::metadata(path).is_ok_and(|meta| {
+                meta.dev() == peer_meta.dev() && meta.ino() == peer_meta.ino()
+            })
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = stream;
+        false
+    }
+}
 
 pub(crate) fn is_fullscreen(top: &smithay::wayland::shell::xdg::ToplevelSurface) -> bool {
     top.current_state()
@@ -98,14 +226,80 @@ pub(crate) fn x11_title_and_class(window: &Window) -> Option<(String, String)> {
     ))
 }
 
+pub(crate) fn window_title(window: &Window) -> String {
+    window
+        .toplevel()
+        .and_then(|top| {
+            with_states(top.wl_surface(), |states| {
+                let data = states.data_map.get::<XdgToplevelSurfaceData>()?;
+                let attrs = data.lock().ok()?;
+                attrs.title.clone()
+            })
+        })
+        .or_else(|| x11_title_and_class(window).map(|(_, title)| title))
+        .filter(|title| !title.is_empty())
+        .unwrap_or_else(|| "Untitled window".into())
+}
+
+pub(crate) fn window_app_id(window: &Window) -> Option<String> {
+    window
+        .toplevel()
+        .and_then(|top| {
+            with_states(top.wl_surface(), |states| {
+                let data = states.data_map.get::<XdgToplevelSurfaceData>()?;
+                let attrs = data.lock().ok()?;
+                attrs.app_id.clone()
+            })
+        })
+        .or_else(|| x11_title_and_class(window).map(|(class, _)| class))
+}
+
 pub enum Request {
+    Capture(String, mpsc::Sender<crate::export::TeleportCapture>),
     Command(String, mpsc::Sender<String>),
     Subscribe(UnixStream),
     Viewer(Option<crate::bridge::Sink>),
 }
 
-pub fn listen(tx: channel::Sender<Request>) -> std::io::Result<()> {
+pub fn listen(tx: channel::Sender<Request>, epoch: TeleportEpoch) -> std::io::Result<()> {
     let listener = UnixListener::bind(std::env::var_os("VETRUNE_SOCKET").unwrap())?;
+    // A slow render or a large pixel transfer must not block lock requests,
+    // epoch checks or unrelated desktop commands. Bound both work and memory.
+    let (capture_tx, captures) = mpsc::sync_channel::<(String, UnixStream)>(1);
+    let render = tx.clone();
+    std::thread::spawn(move || {
+        for (line, mut stream) in captures {
+            if line.trim() == "teleport-list" {
+                let (reply, answer) = mpsc::channel();
+                if render.send(Request::Command(line, reply)).is_err() {
+                    break;
+                }
+                let list = match answer.recv_timeout(Duration::from_secs(4)) {
+                    Ok(list) => list,
+                    Err(mpsc::RecvTimeoutError::Timeout) => "busy".into(),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                };
+                let _ = stream.write_all(list.as_bytes());
+                continue;
+            }
+            let (reply, answer) = mpsc::channel();
+            if render.send(Request::Capture(line, reply)).is_err() {
+                break;
+            }
+            match answer.recv_timeout(Duration::from_secs(8)) {
+                Ok(capture) => {
+                    stream.set_write_timeout(Some(Duration::from_secs(3))).ok();
+                    if let Err(err) = write_capture(&mut stream, capture) {
+                        eprintln!("Teleport frame transfer failed: {err}");
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    eprintln!("Teleport frame timed out in compositor");
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => {}
+            }
+        }
+    });
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let timeout = Duration::from_millis(500);
@@ -128,8 +322,29 @@ pub fn listen(tx: channel::Sender<Request>) -> std::io::Result<()> {
                 }
                 continue;
             }
+            if line.trim_start().starts_with("teleport-") && !teleport_peer_allowed(&stream) {
+                // Do not disclose whether a compositor has windows or expose
+                // an error oracle to arbitrary users of the socket.
+                continue;
+            }
+            if line.trim() == "teleport-epoch" {
+                let _ = stream.write_all(epoch.response().as_bytes());
+                continue;
+            }
+            if line.trim_start().starts_with("teleport-frame") || line.trim() == "teleport-list" {
+                match capture_tx.try_send((line, stream)) {
+                    Ok(()) => {}
+                    Err(mpsc::TrySendError::Full((line, mut stream)))
+                        if line.trim() == "teleport-list" =>
+                    {
+                        let _ = stream.write_all(b"busy");
+                    }
+                    Err(_) => eprintln!("Teleport capture worker unavailable"),
+                }
+                continue;
+            }
             let (reply, answer) = mpsc::channel::<String>();
-            let timeout = if line.starts_with("displays ") {
+            let timeout = if line.starts_with("displays ") || line.starts_with("teleport-") {
                 Duration::from_secs(4)
             } else {
                 timeout
@@ -208,6 +423,106 @@ fn rectangle_distance(a: Rectangle<i32, Logical>, b: Rectangle<i32, Logical>) ->
 }
 
 impl Smallvil {
+    fn teleport_candidate(&self, window: &Window) -> bool {
+        let app = window_app_id(window).unwrap_or_default();
+        let app_lower = app.to_ascii_lowercase();
+        is_managed_window(window)
+            && self.is_visible_window(window)
+            && !self.is_shell_window(window)
+            && !self.is_dock_window(window)
+            && !self.is_menubar_window(window)
+            // Teleport is intentionally Wayland-only. XWayland frames are
+            // excluded until their explicit-sync path is independently
+            // authorized and tested.
+            && window.toplevel().is_some()
+            && !app_lower.contains("polkit")
+            && !matches!(
+                app_lower.as_str(),
+                "vetrune-teleport"
+                    | "vetrune-greeter"
+                    | "vetrune-lock"
+                    | "vetrune-portal"
+                    | "vetrune-portal-modal"
+                    | "vetrune-install"
+                    | "vetrune-setup"
+            )
+    }
+
+    fn teleport_id(&mut self, window: &Window) -> String {
+        if let Some(id) = self.teleport_ids.get(window) {
+            return id.clone();
+        }
+        let id = format!("tw{:x}", self.teleport_next);
+        self.teleport_next = self.teleport_next.saturating_add(1).max(1);
+        self.teleport_ids.insert(window.clone(), id.clone());
+        id
+    }
+
+    pub(crate) fn teleport_list(&mut self) -> String {
+        let mut items = Vec::new();
+        let windows: Vec<_> = self.space.elements().cloned().collect();
+        for window in windows {
+            if !self.teleport_candidate(&window) {
+                continue;
+            }
+            let id = self.teleport_id(&window);
+            items.push(serde_json::json!({
+                "id": id,
+                "title": window_title(&window),
+                "app": window_app_id(&window).unwrap_or_default(),
+            }));
+        }
+        serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+    }
+
+    pub(crate) fn teleport_window(&self, id: &str) -> Option<Window> {
+        self.teleport_ids.iter().find_map(|(window, candidate)| {
+            (candidate == id && self.teleport_candidate(window)).then(|| window.clone())
+        })
+    }
+
+    pub(crate) fn teleport_request(
+        &mut self,
+        line: &str,
+        reply: mpsc::Sender<crate::export::TeleportCapture>,
+    ) -> Result<(), &'static str> {
+        if self.lock.is_some() {
+            return Err("closed");
+        }
+        let args: Vec<_> = line.split_whitespace().collect();
+        if !(args.len() == 2 || args.len() == 3) || args[0] != "teleport-frame" {
+            return Err("invalid");
+        }
+        let Some(id) = args.get(1).copied().filter(|id| id.len() <= 128 && id.is_ascii()) else {
+            return Err("invalid");
+        };
+        let last_revision = args
+            .get(2)
+            .map(|value| value.parse().map_err(|_| "invalid"))
+            .transpose()?;
+        if self.teleport_window(id).is_none() {
+            return Err("closed");
+        }
+        if self.teleport_pending.is_some() {
+            return Err("busy");
+        }
+        self.teleport_pending = Some(TeleportRequest {
+            id: id.to_owned(),
+            last_revision,
+            reply,
+        });
+        self.pending_frame = true;
+        Ok(())
+    }
+
+    pub(crate) fn take_teleport_request(&mut self) -> Option<TeleportRequest> {
+        self.teleport_pending.take()
+    }
+
+    pub(crate) fn cancel_teleport(&mut self) {
+        self.teleport_pending.take();
+    }
+
     pub(crate) fn is_dock_window(&self, window: &Window) -> bool {
         self.dock_surface.as_ref().is_some_and(|dock| {
             window

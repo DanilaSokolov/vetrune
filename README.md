@@ -1,5 +1,23 @@
 # Vetrune Desktop
 
+**Show one live window on another computer. Keep your notes, messages and desktop to yourself.**
+
+[![Vetrune Teleport receiving a live UI Gallery window in a second Vetrune session](docs/screenshots/teleport.png)](docs/window-handoff.md)
+
+*Vetrune Teleport · Four snapshots from the receiving desktop as the presenter changes tabs. Experimental, available in this source tree. The animation plays at a reduced pace.*
+
+## Try Vetrune Teleport
+
+Open your slides on a laptop and put just that window on a classroom display. You can keep editing your notes while the audience sees the slides. Try it with **UI Gallery** first.
+
+1. Run the [current desktop and compositor](#native-linux-build) on two Linux computers on the same trusted Wi-Fi or Ethernet network. Open **Window → Vetrune Teleport** on both, or search for **Teleport** in Applications.
+2. On the presenter, click **Share a window** and select **Vetrune UI Gallery**. Check the local preview. On the second computer, click **Receive** and choose the presenter.
+3. Compare the six digits on both screens. Confirm on both devices only if the codes match. Switch tabs in Gallery, cover it with another window, then close Gallery. The viewer should follow the tabs and disconnect when Gallery closes.
+
+One Wayland window, one viewer, TLS 1.3 over a direct IPv4 link. The app keeps running on the presenter. Viewing is read-only, with no audio, clipboard, remote input or cloud relay. Content drawn *inside* the shared window remains visible. [Network requirements and limitations](docs/window-handoff.md) · [Report what happened](https://github.com/DanilaSokolov/vetrune/issues/new)
+
+## The desktop
+
 [![Vetrune on Debian with Files, Terminal and the Dock](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)
 
 **Vetrune is an experimental Linux desktop environment written in Rust.** Its Wayland compositor uses Smithay for window management and input. The desktop includes a Dock, file manager, terminal, text editor and system monitor.
@@ -8,7 +26,7 @@
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
-**Vetrune 0.9.0** adds a [per-application audio mixer, Bluetooth pairing and network settings](#audio-and-connections), including WireGuard, OpenVPN and manual proxies.
+**New in the 0.10.0 source tree** · [Teleport](docs/window-handoff.md) shares a single window across your LAN. The [audio mixer](#audio-and-connections) now follows sound server events, and Vetrune Power adds opt-in laptop controls.
 
 **Have ten minutes on a Linux laptop?** Try two-finger scrolling after suspend, move an X11 window to an external display, or unplug a charger on a 120–180 Hz panel. [Report one result](https://github.com/DanilaSokolov/vetrune/issues/new?template=hardware-report.yml), including what worked. See [how to test without replacing your desktop](CONTRIBUTING.md#test-on-linux-hardware).
 
@@ -48,9 +66,13 @@ In **Notes**, click **+** or press **Ctrl+N** to start a note. **Aa** previews i
 
 ### Laptop setup
 
-The Live installer identifies ThinkPad, ASUS ROG and Zephyrus, Dell XPS 13, 15 and 16, Dell G Series and Ninkear S14 Pro / S14 machines. It proposes packages based on detected devices and the distribution catalog. Review them on the driver page. Auto Boost requests Performance on external power and Power Saver when discharging. Existing profile choices are preserved.
+The Live installer identifies ThinkPad, ASUS ROG and Zephyrus, Dell XPS 13, 15 and 16, Dell G Series, Ninkear S14 Pro / S14 and SDEVICES SDNB-M16iA machines. It proposes packages based on detected devices and the distribution catalog. Review them on the driver page. Auto Boost requests Performance on external power and Power Saver when discharging. Existing profile choices are preserved.
 
 Run `desktop --hardware-json` for the detected hardware and candidate packages, or `desktop --power-json` to inspect the current power plan. See [laptop setup and hardware validation](docs/laptops.md) for limits and the release checklist.
+
+**Experimental Vetrune Power** is off by default. Enable it in **Settings → Power** to start the Vetrune-only session helper, inspect CPU and firmware capabilities and choose **Adaptive**. The switch takes effect without signing out. [Power profiles and rollback](docs/laptops.md#experimental-vetrune-power) describes the policy and its limits. The optional [Linux kernel module](linux/vetrune_power/README.md) wakes the sampler on power supply and resume events.
+
+The [hardware controls](docs/laptops.md#manual-hardware-controls) panel detects CPU frequency policies, battery charging thresholds, firmware profiles and fan speeds. Supported ThinkPads also offer a 30-second cooling boost. Manual changes require administrator approval through Polkit. Record the original values before changing them. Turning off the experiment does not undo hardware changes.
 
 ### X11 applications
 
@@ -66,7 +88,7 @@ Run `vetrune-compositor --xwayland-info` from Vetrune Terminal to inspect the X1
 
 ### Vetrune UI Gallery
 
-Open **Applications → Development → Vetrune UI Gallery**, or run `cargo run --locked -- --ui-gallery` from the checkout. Explore controls, 33 icons, dialogs and animations. Changes to the preview palette, style and zoom stay inside the gallery.
+Open **Applications → Development → Vetrune UI Gallery**, or run `cargo run --locked -- --ui-gallery` from the checkout. Explore controls, dialogs and animations. Search 108 vector icons by key or by English or Russian name, adjust the preview size and copy a key for use in Vetrune UI. Changes to the preview palette, style and zoom stay inside the gallery.
 
 [![Vetrune UI Gallery overview](docs/screenshots/ui-gallery.png)](docs/platform.md)
 
@@ -130,7 +152,7 @@ Connect a USB flash drive or external USB SSD while signed in. Open **Files → 
 
 ### Update Center
 
-Use **App Store → Update Center** to check available upgrades on Arch Linux, Debian and Fedora. Debian users can refresh APT indexes separately. Fedora opens the update view directly. See [platform details and firmware updates](docs/release-0.8.md#update-center).
+Use **App Store → Update Center** to check available upgrades on Arch Linux, Debian and Fedora. Debian users can refresh APT indexes separately. Fedora uses DNF5 for package search, installation and updates, and RPM to check installed versions. See [platform details and firmware updates](docs/release-0.8.md#update-center).
 
 #### Arch Linux updates
 
@@ -173,7 +195,7 @@ The installer appears in Applications and starts automatically on the Vetrune Ar
 - **Terminal** — Drag any edge or corner to resize the terminal. Use `Ctrl+,` to adjust fonts, colors, the cursor, scrollback and shell. Appearance changes apply to open windows. Start a new window to pick up a different shell or scrollback capacity.
 - **System Monitor and Power** — Inspect processes and resource use, switch between aggregate and per-core CPU charts, and choose Automatic, Auto Boost, Power Saver, Balanced or Performance.
 - **System Settings** — Change themes, wallpaper and display modes. In a nested Wayland session, applying a resolution resizes the desktop immediately while the host display keeps its physical mode. In a direct session, configure individual outputs, positions and refresh rates.
-- **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT or Arch pacman metadata. In narrow windows, **Categories** opens a menu with package sources and categories. The catalog, Arch update list and process table draw only visible rows. Arch users can opt into AUR search. The [Popular page](docs/platform.md#popular-applications) ranks available applications using public distribution statistics and caches results for 24 hours.
+- **Applications** — Calendar, Notes, Mail and notifications are built in. The app store reads Debian APT, Fedora DNF or Arch pacman metadata. In narrow windows, **Categories** opens a menu with package sources and categories. The catalog, Arch update list and process table draw only visible rows. Arch users can opt into AUR search. The [Popular page](docs/platform.md#popular-applications) ranks available applications using public distribution statistics and caches results for 24 hours.
 - **Language and input** — Choose English or Russian in Settings. In **Settings → Keyboard**, select the US or Russian layout, change the Caps Lock action, adjust key repeat or turn it off, and reassign or disable system shortcuts. Choose **Apply** to save your profile in `~/.config/vetrune/keyboard.json` and update the Vetrune Wayland session. The Help menu lists active shortcuts. The defaults include `Ctrl+Space` for layout switching and `Super+,` for Settings.
 
 **Multi-GPU displays** — In a native `--drm` session, move windows between monitors connected to different GPUs, mirror the main display, or request variable refresh on supported outputs in **Settings → Displays**. Cross-GPU composition uses system memory. See the [graphics guide](GPU.md) for driver requirements and limitations.
@@ -229,8 +251,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.9.0 1 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.9.0 1 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.10.0 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.10.0 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -258,24 +280,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.9.0-1`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.10.0-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.9.0-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.10.0-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.9.0-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.10.0-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.9.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.10.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -284,7 +306,7 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.9.0-1-x86_64.run
+installer=./Vetrune-Debian-0.10.0-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
@@ -299,6 +321,18 @@ Save your work and sign out. In the login screen's session menu, choose **Vetrun
 See the [Debian and Fedora packaging guide](linux/packages/README.md) and [Arch Linux instructions](arch/README.md) for details.
 
 ### Install an entire operating system
+
+| [Debian 13 Live](linux/live/debian/README.md) | [Fedora 44 Live](linux/live/fedora/README.md) |
+| --- | --- |
+| [![Debian kernel choices](docs/screenshots/debian-kernel.png)](docs/screenshots/debian-kernel.png) | [![Fedora kernel choices](docs/screenshots/fedora-kernel.png)](docs/screenshots/fedora-kernel.png) |
+| Choose the standard or real-time kernel. The Vetrune wizard handles disk layout and account creation. | Choose the standard or debug kernel. Vetrune hands disk layout and account creation to Anaconda. |
+
+**Walk through the installer without a USB stick.** These screenshots come from the read-only previews. Run either command in a Linux graphical session after building the current source. The previews simulate Wi-Fi, hardware and package choices. Debian uses a simulated 64 GiB disk. Fedora stops before launching Anaconda.
+
+```sh
+target/release/desktop --debian-install-preview
+target/release/desktop --fedora-install-preview
+```
 
 The [live installation guides](linux/live/README.md) cover installing an entire operating system from bootable media. The package workflows above do not build ISOs. Use a disposable virtual disk for a first installation. Partitioning can erase existing data.
 
@@ -320,7 +354,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.9.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.9.0 -m "Vetrune 0.9.0"` followed by `git push origin v0.9.0`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.10.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.10.0 -m "Vetrune 0.10.0"` followed by `git push origin v0.10.0`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 
@@ -352,6 +386,18 @@ cargo check --locked --manifest-path viewer/Cargo.toml
 When reporting a graphics issue, include the launch mode, distribution, GPU, driver and display resolution. Remove identifying details from logs. The [Russian manual](README.ru.md) covers application settings, keyboard shortcuts, fingerprint authentication and known limitations in more detail.
 
 ## TODO
+
+See the [desktop usability checklist](TODO.md) for the proposed milestones. The version numbers describe a working plan and may change after testing.
+
+- [ ] **v0.10.0** — simplify Settings, improve network diagnostics and reduce idle audio mixer CPU usage.
+- [ ] **v0.11.0** — connect shared folders, print documents and scan to PDF.
+- [ ] **v0.12.0** — discover nearby devices and transfer files with the recipient's consent.
+- [ ] **v0.13.0** — present to a projector or share a screen or window with a class.
+- [ ] **v0.14.0** — switch between home, school and office settings and integrate SSH with Files.
+- [ ] **v0.15.0** — sync selected preferences through Git and launch isolated apps with a chosen network policy.
+- [ ] **v1.0.0** — verify accessibility, security, everyday tasks and battery use on physical hardware.
+
+### Distribution and wallpapers
 
 - [ ] Verify clean installs of both packages with yay and paru, then publish the [reviewed AUR recipes](arch/REPOSITORY.md) for `vetrune-desktop-git` and `vetrune-desktop-bin`.
 

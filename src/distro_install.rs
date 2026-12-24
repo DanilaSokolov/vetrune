@@ -47,6 +47,9 @@ pub fn bundled() -> bool {
 pub fn run() -> eframe::Result {
     open(None)
 }
+pub fn preview_fedora() -> eframe::Result {
+    wizard(Some(live::System::Fedora), true)
+}
 pub fn run_live() -> eframe::Result {
     if std::path::Path::new("/run/live/medium/live/filesystem.squashfs").is_file()
         && std::fs::read_to_string("/etc/os-release")
@@ -57,6 +60,9 @@ pub fn run_live() -> eframe::Result {
     live::run()
 }
 fn open(system: Option<live::System>) -> eframe::Result {
+    wizard(system, false)
+}
+fn wizard(system: Option<live::System>, preview: bool) -> eframe::Result {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--check")) {
         match Package::inspect() {
             Ok(p) => println!(
@@ -86,6 +92,7 @@ fn open(system: Option<live::System>) -> eframe::Result {
             crate::theme::init(&cc.egui_ctx);
             Ok(Box::new(Wizard {
                 system,
+                preview,
                 ..Default::default()
             }))
         }),
@@ -110,6 +117,7 @@ enum Event {
 }
 #[derive(Default)]
 struct Wizard {
+    preview: bool,
     output_watch: crate::watch::Watch,
     page: usize,
     package: Option<Arc<Package>>,
@@ -152,12 +160,22 @@ impl Wizard {
         self.accepted = false;
         self.error = None;
         self.logs.clear();
+        // A preview has no path to Package::install or the Live installer.
+        if self.preview {
+            if install {
+                self.page = 8;
+            } else {
+                self.wifi = Some(Wifi::fedora(true));
+                self.page = 1;
+            }
+            return;
+        }
         if !install {
             self.choice = None;
         }
         if !install && self.system.is_some() {
             self.page = 1;
-            self.wifi = Some(Wifi::new(false));
+            self.wifi = Some(Wifi::fedora(false));
             return;
         }
         let extras = self.packages();
@@ -178,10 +196,15 @@ impl Wizard {
         let ctx = ctx.clone();
         let system = self.system.filter(|_| install);
         let boost = self.choice.as_ref().is_some_and(|choice| choice.laptop.boost);
+        let wifi_uuid = self
+            .wifi
+            .as_ref()
+            .and_then(Wifi::profile)
+            .map(str::to_owned);
         let ru = i18n::ru();
         thread::spawn(move || {
             let event = if let Some(system) = system {
-                Event::Finished(system.launch(ru, &extras, boost))
+                Event::Finished(system.launch(ru, &extras, boost, wifi_uuid.as_deref()))
             } else if let Some(pkg) = package {
                 Event::Finished(pkg.install(&extras, |line| {
                     let _ = tx.send(Event::Line(line));
@@ -309,6 +332,9 @@ impl Wizard {
 
     fn content(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 14.;
+        if self.preview {
+            ui.colored_label(rgb(0x975517), tr("Preview mode: no disk can be changed."));
+        }
         let heading = if self.error.is_some() {
             "Setup could not finish"
         } else {
@@ -402,7 +428,7 @@ impl Wizard {
                     let live = self.system.is_some();
                     let choice = self
                         .choice
-                        .get_or_insert_with(|| Selection::new(debian, live, ui.ctx()));
+                        .get_or_insert_with(|| Selection::new(debian, live, self.preview, ui.ctx()));
                     match self.page {
                         2 => choice.kernel(ui),
                         3 => {
@@ -421,6 +447,7 @@ impl Wizard {
                         system.title(),
                         system.engine()
                     ));
+                    ui.label(tr("The distribution installer is ready. Review the selected kernel, drivers and packages first."));
                     if let Some(choice) = &self.choice {
                         choice.summary(ui);
                         if choice.laptop.boost {
@@ -430,9 +457,15 @@ impl Wizard {
                     if self.fingerprint {
                         ui.strong(tr("Fingerprint support"));
                     }
-                    ui.label(tr(
-                        "Choose the language, storage and user settings in the installer.",
-                    ));
+                    ui.label(tr("The Fedora installer controls disk layout and account creation."));
+                    if self.preview {
+                        return;
+                    }
+                    if let Some(wifi) = self.wifi.as_ref().filter(|wifi| wifi.profile().is_some()) {
+                        ui.label(format!("{} · {}", tr("Transfer active Wi-Fi profile to the installation"), wifi.ssid().unwrap_or("Wi-Fi")));
+                    }
+                    ui.label(tr("Selected Vetrune packages are applied during the final installer stage."));
+                    ui.label(tr("Keep the Live USB connected until the distribution installer finishes."));
                     ui.colored_label(rgb(0x9c4819),tr("Back up your files. Review the disk and partition changes before confirming installation."));
                     ui.checkbox(
                         &mut self.accepted,
@@ -507,10 +540,14 @@ impl Wizard {
                         ));
                     });
                 }
+                8 if self.preview => {
+                    ui.label(tr("Fedora preview finished. The real installer opens Anaconda for disk layout and account creation. No changes were made."));
+                }
                 8 if self.system.is_some() => {
                     ui.label(tr(
                         "The installer has closed. Check its final message before restarting.",
                     ));
+                    ui.label(tr("Selected Vetrune packages are applied during the final installer stage."));
                 }
                 8 => {
                     ui.label(tr("Save your work and sign out. Choose Vetrune Desktop from the session menu on the login screen."));
@@ -544,6 +581,7 @@ impl Wizard {
                 match self.page {
                     0 if self.system.is_some() => "Continue",
                     0 => "Check system",
+                    6 if self.preview => "Finish preview",
                     6 if self.system.is_some() => "Open installer",
                     6 => "Install",
                     8 => "Close",
@@ -552,7 +590,7 @@ impl Wizard {
             };
             if ui
                 .add_enabled(
-                    (self.page != 6 || self.accepted)
+                    (self.page != 6 || self.preview || self.accepted)
                         && !self.wifi.as_ref().is_some_and(Wifi::busy),
                     theme::palette().primary(RichText::new(tr(action)).size(15.)).min_size(vec2(155.,38.)),
                 )

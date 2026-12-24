@@ -54,7 +54,7 @@ need_command() {
 link_apps() {
     app_bin_dir=$1
     ln -s "$DESKTOP_BIN" "$app_bin_dir/desktop"
-    for app in vetrune-files vetrune-settings vetrune-terminal vetrune-apps vetrune-store vetrune-editor vetrune-monitor vetrune-calendar vetrune-notes vetrune-mail; do
+    for app in vetrune-files vetrune-settings vetrune-terminal vetrune-apps vetrune-store vetrune-editor vetrune-monitor vetrune-calendar vetrune-notes vetrune-mail vetrune-teleport; do
         ln -s "$DESKTOP_BIN" "$app_bin_dir/$app"
     done
 }

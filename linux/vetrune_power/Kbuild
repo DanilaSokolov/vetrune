@@ -1,0 +1,1 @@
+obj-m := vetrune_power.o

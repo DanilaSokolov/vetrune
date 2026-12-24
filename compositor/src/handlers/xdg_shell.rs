@@ -361,6 +361,9 @@ impl XdgShellHandler for Smallvil {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.teleport_ids.retain(|window, _| {
+            window.toplevel().is_some_and(|top| top.wl_surface() != surface.wl_surface())
+        });
         let had_credentials = self.client_pid(surface.wl_surface()).is_some();
         self.forget_output_file_for_surface(surface.wl_surface());
         if !had_credentials {

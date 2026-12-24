@@ -1,5 +1,5 @@
 //! One minute per point, retained only in the private runtime directory.
-//! The shell is the sole writer. Readers never observe a partial update.
+//! The session's active sampler is the sole writer. Readers never observe a partial update.
 use super::{Status, Supply, now};
 use std::{
     fs,

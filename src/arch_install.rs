@@ -128,6 +128,11 @@ pub fn run(preview: bool) -> eframe::Result {
 }
 
 #[cfg(target_os = "linux")]
+pub fn preview_debian() -> eframe::Result {
+    open(true, true)
+}
+
+#[cfg(target_os = "linux")]
 pub fn debian() -> eframe::Result {
     if !std::path::Path::new(HELPER).is_file() || unsafe { libc::geteuid() } == 0 {
         eprintln!(
@@ -166,7 +171,7 @@ fn open(preview: bool, debian: bool) -> eframe::Result {
                 fingerprint: false,
                 #[cfg(target_os = "linux")]
                 choice: debian
-                    .then(|| crate::distro_install::selection::Selection::new(true, true, &cc.egui_ctx)),
+                    .then(|| crate::distro_install::selection::Selection::new(true, true, preview, &cc.egui_ctx)),
                 preview,
                 disks: Vec::new(),
                 selected: None,

@@ -5,13 +5,16 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            element::{AsRenderElements, Element, RenderElement},
+            element::{
+                surface::render_elements_from_surface_tree, AsRenderElements, Element, Kind,
+                RenderElement,
+            },
             gles::{GlesError, GlesRenderer, GlesTexture},
             Bind, ExportMem, Frame, Offscreen, Renderer, Texture,
         },
     },
     desktop::Window,
-    utils::{Buffer as BufferCoord, Physical, Rectangle, Size},
+    utils::{Buffer as BufferCoord, Physical, Point, Rectangle, Scale, Size},
     wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
 };
 use std::{
@@ -50,6 +53,87 @@ pub struct Exporter {
     menubar_target: Option<GlesTexture>,
     #[cfg(all(target_os = "linux", feature = "drm"))]
     pub(crate) device: Option<wgpu::Device>,
+}
+
+pub(crate) struct TeleportFrame {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) revision: u64,
+    pub(crate) rgba: Vec<u8>,
+}
+
+pub(crate) enum TeleportCapture {
+    Closed,
+    Same,
+    Frame(TeleportFrame),
+}
+
+/// Capture only the selected visible toplevel.  This path deliberately does
+/// not visit the desktop, Dock, panels, lock surface, or any other window.
+pub(crate) fn capture_teleport(
+    state: &Smallvil,
+    renderer: &mut GlesRenderer,
+    id: &str,
+    last_revision: Option<u64>,
+) -> Result<TeleportCapture, GlesError> {
+    if state.lock.is_some() {
+        return Ok(TeleportCapture::Closed);
+    }
+    let Some(window) = state.teleport_window(id) else {
+        return Ok(TeleportCapture::Closed);
+    };
+    let geometry = window.geometry();
+    // A peer can request arbitrarily large dimensions through a stale or
+    // malicious window state. Keep the readback bounded before allocating a
+    // target or producing a response.
+    const MAX_DIMENSION: i32 = 8192;
+    const MAX_AREA: i64 = 16_000_000;
+    if geometry.size.is_empty()
+        || geometry.size.w > MAX_DIMENSION
+        || geometry.size.h > MAX_DIMENSION
+        || i64::from(geometry.size.w.max(0)) * i64::from(geometry.size.h.max(0)) > MAX_AREA
+    {
+        return Ok(TeleportCapture::Closed);
+    }
+    let offset: Point<i32, Physical> = (-geometry.loc.x, -geometry.loc.y).into();
+    let scale: Scale<f64> = 1.0.into();
+    // `Window::render_elements` prepends popup surfaces. Teleport is a
+    // toplevel-only protocol, so deliberately render only the Wayland
+    // toplevel tree. X11 surfaces are excluded by `teleport_candidate`.
+    let Some(top) = window.toplevel() else {
+        return Ok(TeleportCapture::Closed);
+    };
+    let parts: Vec<Surface> = render_elements_from_surface_tree(
+        renderer,
+        top.wl_surface(),
+        offset,
+        scale,
+        1.0,
+        Kind::Unspecified,
+    );
+    if parts.is_empty() {
+        return Ok(TeleportCapture::Closed);
+    }
+    let commits: Vec<_> = parts
+        .iter()
+        .map(|part| (part.id().clone(), part.current_commit(), part.geometry(1.0.into())))
+        .collect();
+    let mut hasher = DefaultHasher::new();
+    format!("{commits:?}").hash(&mut hasher);
+    geometry.size.w.hash(&mut hasher);
+    geometry.size.h.hash(&mut hasher);
+    let revision = hasher.finish().max(1);
+    if last_revision == Some(revision) {
+        return Ok(TeleportCapture::Same);
+    }
+    let size = Size::new(geometry.size.w.max(1), geometry.size.h.max(1));
+    let rgba = render_window(renderer, &parts, size, &mut None)?;
+    Ok(TeleportCapture::Frame(TeleportFrame {
+        width: size.w as u32,
+        height: size.h as u32,
+        revision,
+        rgba,
+    }))
 }
 
 impl Exporter {

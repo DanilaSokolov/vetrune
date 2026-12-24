@@ -50,6 +50,7 @@ impl Monitor {
         match distro {
             Distro::Debian => apt(line),
             Distro::Arch => self.pacman(line.trim_start_matches(":: ")),
+            Distro::Fedora => dnf(line),
             Distro::Unsupported => None,
         }
     }
@@ -104,6 +105,65 @@ impl Monitor {
         }
         None
     }
+}
+
+// DNF writes human-readable progress to stdout when attached to the PTY/pipe.
+// Keep this deliberately tolerant across DNF4 and DNF5 translations: the
+// transaction remains authoritative, while these events only drive the UI.
+fn dnf(line: &str) -> Option<Progress> {
+    let line = line.trim();
+    if line.is_empty() {
+        return None;
+    }
+    if line.eq_ignore_ascii_case("complete!") || line.starts_with("Complete!") {
+        return Some(Progress::phase(Phase::Verifying));
+    }
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("download") || lower.contains("downloading") {
+        return Some(Progress {
+            phase: Phase::Download,
+            percent: percentage(line),
+            detail: detail(line),
+        });
+    }
+    if lower.contains("installing")
+        || lower.contains("upgrading")
+        || lower.contains("reinstalling")
+        || lower.contains("removing")
+    {
+        return Some(Progress {
+            phase: Phase::Install,
+            percent: percentage(line),
+            detail: detail(line),
+        });
+    }
+    if lower.contains("check") || lower.contains("verif") {
+        return Some(Progress {
+            phase: Phase::Checking,
+            percent: percentage(line),
+            detail: detail(line),
+        });
+    }
+    percentage(line).map(|percent| Progress {
+        phase: Phase::Download,
+        percent: Some(percent),
+        detail: detail(line),
+    })
+}
+
+fn percentage(line: &str) -> Option<u8> {
+    line.split_whitespace().find_map(|word| {
+        let number = word.strip_suffix('%')?.parse::<u8>().ok()?;
+        (number <= 100).then_some(number)
+    })
+}
+
+fn detail(line: &str) -> String {
+    line.trim_matches([' ', '\r', '\n', '|', '-', '='])
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(128)
+        .collect()
 }
 
 // APT::Status-Fd emits kind:target:percent:message. The target can have

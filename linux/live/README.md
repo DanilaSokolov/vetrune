@@ -8,6 +8,8 @@
 
 ## Установка из Live-среды
 
+В графическом сеансе Linux можно предварительно пройти мастер без Live USB и записи на диск. В текущей сборке используйте `desktop --debian-install-preview` или `desktop --fedora-install-preview`. В этих режимах видеокарта, сеть и каталог пакетов имитируются. Fedora завершает просмотр до запуска Anaconda.
+
 Запустите Live-образ соответствующего дистрибутива. В нём мастер запускается автоматически. Повторный запуск доступен через `/usr/lib/vetrune/bin/desktop --live-install`. Для Arch Linux также работает `--arch-install`.
 
 1. Выберите русский или английский язык. Подключите сеть для загрузки дополнительных пакетов.
@@ -27,19 +29,19 @@
 
 ```sh
 cargo build --release --locked --manifest-path arch/live/installer/Cargo.toml
-sudo linux/live/build.sh arch ../vetrune-desktop-0.8.1-1-x86_64.pkg.tar.zst ../iso
+sudo linux/live/build.sh arch ../vetrune-desktop-0.10.0-1-x86_64.pkg.tar.zst ../iso
 ```
 
 **Debian 13**
 
 ```sh
-sudo linux/live/build.sh debian ../vetrune-desktop_0.8.1-1_amd64.deb ../iso
+sudo linux/live/build.sh debian ../vetrune-desktop_0.10.0-1_amd64.deb ../iso
 ```
 
 **Fedora 44**
 
 ```sh
-sudo linux/live/build.sh fedora ../vetrune-desktop-0.8.1-1.x86_64.rpm ../iso
+sudo linux/live/build.sh fedora ../vetrune-desktop-0.10.0-1.x86_64.rpm ../iso
 ```
 
 Для готовой ОС см. [инструкцию по установке Vetrune](../../README.md). В режиме .run доступен выбор ядра, драйверов и дополнительных пакетов. Диск не размечается. Флаг `--check` проверяет совместимость и встроенный пакет без установки.

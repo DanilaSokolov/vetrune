@@ -68,7 +68,7 @@ The shell owns the panel, tray, launcher and permission windows. It uses Linux s
 
 ## Device controls
 
-Vetrune 0.9.0 includes the following Settings pages. Use the installed `vetrune-settings` command with one option to open a page directly.
+Vetrune 0.10.0 includes the following Settings pages. Use the installed `vetrune-settings` command with one option to open a page directly.
 
 | Option | What to check | Linux service |
 | --- | --- | --- |

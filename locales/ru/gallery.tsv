@@ -47,6 +47,10 @@ Maximize	Развернуть
 Restore	Восстановить
 glyph.battery	Батарея
 glyph.keyboard	Клавиатура
+glyph.touchpad	Тачпад
+glyph.shield	Защита
+glyph.network	Сеть
+glyph.eject	Извлечь
 glyph.fingerprint	Отпечаток пальца
 glyph.wifi	Wi-Fi
 glyph.bluetooth	Bluetooth
@@ -78,3 +82,34 @@ glyph.cloud	Облако
 glyph.copy	Копировать
 glyph.folder	Папка
 glyph.file	Файл
+glyph.cpu	Процессор
+glyph.fan	Вентилятор
+glyph.thermometer	Температура
+glyph.printer	Принтер
+glyph.charging	Зарядка
+glyph.gpu	Графический процессор
+glyph.mouse	Мышь
+glyph.usb	USB
+glyph.monitor	Дисплей
+glyph.camera	Камера
+glyph.microphone	Микрофон
+glyph.headphones	Наушники
+glyph.ethernet	Ethernet
+glyph.router	Маршрутизатор
+glyph.disk	Диск
+glyph.power	Питание
+glyph.lock	Заблокировано
+glyph.unlock	Разблокировано
+glyph.refresh	Обновить
+glyph.settings	Настройки
+glyph.check	Подтвердить
+glyph.close	Закрыть
+glyph.play	Воспроизвести
+glyph.pause	Пауза
+glyph.stop	Остановить
+glyph.terminal	Терминал
+glyph.code	Код
+glyph.package	Пакет
+glyph.info	Информация
+glyph.warning	Предупреждение
+glyph.error	Ошибка

@@ -17,6 +17,7 @@ pkgbase = vetrune-desktop-bin
 	depends = cage
 	depends = dbus
 	depends = systemd
+	depends = udisks2
 	depends = at-spi2-core
 	depends = xdg-desktop-portal
 	depends = libdrm

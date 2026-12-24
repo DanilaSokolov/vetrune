@@ -1,0 +1,34 @@
+teleport.share	Показать окно
+teleport.receive	Принять
+teleport.lan	Только локальная сеть
+teleport.pick	Какое окно показать?
+teleport.pickhint	Выберите одно окно. Всё остальное останется на этом компьютере.
+teleport.empty	Откройте приложение Wayland на этом рабочем столе.
+teleport.search	Устройства рядом
+teleport.searchhint	Откройте Teleport на другом компьютере и выберите окно.
+teleport.searching	Ищем приглашения в сети Wi-Fi или Ethernet…
+teleport.network	Подключите компьютеры к одной локальной сети. Убедитесь, что они видят друг друга.
+teleport.connecting	Подключаемся…
+teleport.invite	Ожидаем зрителя
+teleport.invitehint	На другом устройстве откройте Teleport, нажмите «Принять» и выберите
+teleport.preview	Предпросмотр · Окно пока никто не видит
+teleport.pair	Коды совпадают?
+teleport.pairhint	Сравните оба экрана. Подтвердите только при совпадении кода на доверенном устройстве.
+teleport.accept	Коды совпадают
+teleport.waiting	Ждём подтверждения на другом устройстве…
+teleport.live	В эфире
+teleport.view	Только просмотр
+teleport.sharing	Идёт показ окна
+teleport.private	Видно только это окно. Можно продолжать работу в других приложениях.
+teleport.stop	Завершить показ
+teleport.leave	Отключиться
+teleport.back	Назад
+teleport.cancel	Отменить
+teleport.ended	Соединение закрыто
+teleport.timeout	Приглашение истекло. Выберите окно ещё раз.
+teleport.closed	Окно больше недоступно.
+teleport.render	Окно слишком долго не отвечало. Попробуйте показать его ещё раз.
+teleport.compositor	Запустите Teleport в обновлённом сеансе Vetrune Wayland.
+teleport.firewall	Нет приглашений? Проверьте изоляцию клиентов Wi-Fi и порты UDP 39741 и TCP 39742.
+teleport.fullscreen	На весь экран
+teleport.stopHint	Закрытие этого окна завершит соединение.

@@ -140,7 +140,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let (tx, requests) = channel::channel();
-    control::listen(tx.clone())?;
+    control::listen(tx.clone(), data.state.teleport_epoch.clone())?;
     if !direct {
         bridge::listen(tx.clone())?;
     }
@@ -215,9 +215,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .insert_source(requests, move |event, _, data| {
             use control::Request::*;
             match event {
+                channel::Event::Msg(Capture(line, reply)) => {
+                    if !data.state.stopped {
+                        // On denial the sender drops and the client receives EOF.
+                        let _ = data.state.teleport_request(&line, reply);
+                    }
+                }
                 channel::Event::Msg(Command(line, reply)) => {
                     if data.state.stopped {
                         let _ = reply.send(String::new());
+                        return;
+                    }
+                    if line.trim() == "teleport-list" {
+                        let response = if data.state.lock.is_some() {
+                            "closed".to_owned()
+                        } else {
+                            data.state.teleport_list()
+                        };
+                        let _ = reply.send(response);
                         return;
                     }
                     if line.trim() == "lock" {
@@ -473,6 +488,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         data.display_handle.flush_clients()?;
     }
+    data.state.teleport_epoch.set_locked(true);
+    data.state.cancel_teleport();
     if data.logout_requested {
         session::finish_logout(&mut event_loop, &mut data)?;
     }

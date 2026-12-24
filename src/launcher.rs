@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone)]
 enum LaunchTarget {
+    #[cfg(target_os = "linux")]
+    Teleport,
     Gallery,
     Tour,
     Command(&'static str),
@@ -138,6 +140,8 @@ impl AppEntry {
         match &self.target {
             LaunchTarget::Command(cmd) => cmd.to_string(),
             LaunchTarget::Gallery => crate::gallery::ID.into(),
+            #[cfg(target_os = "linux")]
+            LaunchTarget::Teleport => crate::teleport::ID.into(),
             LaunchTarget::Tour => "vetrune-tour".into(),
             LaunchTarget::DesktopFile(path) => format!(
                 "xdg:{}",
@@ -149,6 +153,16 @@ impl AppEntry {
 
 fn catalog() -> Vec<AppEntry> {
     let mut apps = builtin_apps();
+    #[cfg(target_os = "linux")]
+    apps.push(AppEntry {
+        startup_class: Some(crate::teleport::ID.into()),
+        name: crate::teleport::TITLE.into(),
+        detail: tr("teleport.share").into(),
+        icon: "teleport".into(),
+        category: Category::Utilities,
+        search: "vetrune teleport share window present receive показать окно телепорт трансляция".into(),
+        target: LaunchTarget::Teleport,
+    });
     apps.push(AppEntry {
         startup_class: None,
         name: tr("Desktop Tour").into(),
@@ -856,6 +870,8 @@ fn launch_target(target: &LaunchTarget) -> Result<(), String> {
             .map(|_| ())
             .map_err(|error| format!("{} {command} — {error}", tr("Unable to open"))),
         LaunchTarget::Gallery => crate::gallery::launch().map_err(|e| e.to_string()),
+        #[cfg(target_os = "linux")]
+        LaunchTarget::Teleport => crate::teleport::launch().map_err(|e| e.to_string()),
         LaunchTarget::Tour => crate::tour::launch(false).map_err(|e| e.to_string()),
         LaunchTarget::DesktopFile(path) => {
             if parse_desktop_file(path).is_none() {

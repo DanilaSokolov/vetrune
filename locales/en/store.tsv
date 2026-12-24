@@ -15,6 +15,7 @@ Include AUR	Include AUR
 AUR sends searches to aur.archlinux.org. Community recipes are not verified.	AUR sends searches to aur.archlinux.org. Community recipes are not verified.
 Cannot save preference	Cannot save preference
 Local package index	Local package index
+Fedora package repositories	Fedora package repositories
 Unsupported distribution	Unsupported distribution
 Search all packages	Search all packages
 Clear search	Clear search
@@ -136,7 +137,7 @@ updates.install_devices	Update device firmware…
 updates.devices.warn	Connect AC power first. Review firmware changes and reboot requirements in Terminal before confirming.
 updates.scope.apt	The list uses local APT indexes. Refresh indexes before checking for new versions. Held packages may be omitted.
 updates.apt.empty	APT indexes are missing. Select Refresh APT indexes to download them.
-updates.scope.dnf	Updates from enabled Fedora repositories, checked with DNF5.
+updates.scope.dnf	Updates from enabled Fedora repositories, checked with DNF.
 updates.review	Review the transaction in Terminal and confirm the changes. Keep the computer powered on until it finishes.
 updates.history	Recent operations
 updates.success	Completed

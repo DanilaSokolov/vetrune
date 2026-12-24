@@ -51,7 +51,7 @@ The caller owns `enabled` and handles saving. The toggle also reports
 | `layout::virtual_list` | Build only visible rows of a fixed-height list and clip each row separately |
 | `frames` | Cards, context menus, grouped toolbar controls and dialogs |
 | `window` | Title dragging, close, minimize, maximize and resize handles for undecorated windows |
-| [`glyph::draw`](src/glyph.rs) | Vector icons by key, including `search`, `folder`, `wifi` and `keyboard` |
+| [`glyph::draw`](src/glyph.rs) | 108 scalable vector icons. Browse `glyph::KEYS` or copy a key such as `cpu`, `fan`, `printer`, `undo` or `zoom_in` from Vetrune UI Gallery. |
 
 Call `window::resizable_frame(ui)` once in the root panel of an undecorated window.
 It handles edge resizing and lets users drag empty space in the top 46 logical

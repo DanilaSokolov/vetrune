@@ -115,6 +115,12 @@ pub struct Smallvil {
     pub panel_menu: bool,
     /// Modal transient windows and the toplevel they block while open.
     pub(crate) modal_parents: HashMap<Window, Window>,
+    /// Session-unique opaque IDs exposed by the one-window Teleport API.
+    /// IDs increase monotonically. Closing a window releases its entry.
+    pub(crate) teleport_ids: HashMap<Window, String>,
+    pub(crate) teleport_next: u64,
+    pub(crate) teleport_epoch: crate::control::TeleportEpoch,
+    pub(crate) teleport_pending: Option<crate::control::TeleportRequest>,
     pub seat_state: SeatState<Smallvil>,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
@@ -243,6 +249,10 @@ impl Smallvil {
             menubar_surface: None,
             panel_menu: false,
             modal_parents: HashMap::new(),
+            teleport_ids: HashMap::new(),
+            teleport_next: 1,
+            teleport_epoch: Default::default(),
+            teleport_pending: None,
             start_time,
             display_handle: dh.clone(),
 

@@ -2,7 +2,7 @@ pkgname=vetrune-desktop-git
 url='https://github.com/DanilaSokolov/vetrune'
 provides=('vetrune-desktop')
 conflicts=('vetrune-desktop')
-pkgver=0.9.0
+pkgver=0.10.0
 pkgrel=1
 backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
@@ -108,6 +108,9 @@ package() {
     cd "${srcdir:?}/vetrune-desktop"
     install -Dm755 target/release/fingerprint-login "$pkgdir/usr/lib/vetrune/fingerprint-login"
     install -Dm755 target/release/lock-auth "$pkgdir/usr/lib/vetrune/lock-auth"
+    install -Dm755 target/release/vetrune-power-helper "$pkgdir/usr/lib/vetrune/vetrune-power-helper"
+    install -Dm644 linux/org.vetrune.power.manage.policy \
+        "$pkgdir/usr/share/polkit-1/actions/org.vetrune.power.manage.policy"
     install -Dm644 -t "$pkgdir/etc/pam.d/" linux/pam/arch/*
     install -Dm755 target/release/desktop "$pkgdir/usr/lib/vetrune/bin/desktop"
     install -Dm755 target/release/vetrune-compositor "$pkgdir/usr/lib/vetrune/bin/vetrune-compositor"

@@ -332,6 +332,7 @@ pub fn run() -> eframe::Result {
                     Some("--wifi") => Page::Device(crate::controls::Kind::Wifi),
                     Some("--vpn") => Page::Vpn,
                     Some("--proxy") => Page::Proxy,
+                    Some("--power") => Page::Power,
                     Some("--bluetooth") => Page::Device(crate::controls::Kind::Bluetooth),
                     Some("--sound") => Page::Device(crate::controls::Kind::Volume),
                     _ => Page::Appearance,

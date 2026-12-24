@@ -1,5 +1,7 @@
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind};
 
+mod actions;
+
 /// Available icon keys in gallery order.
 pub const KEYS: &[&str] = &[
     "battery",
@@ -39,6 +41,79 @@ pub const KEYS: &[&str] = &[
     "copy",
     "folder",
     "file",
+    // Hardware and connectivity gallery.
+    "cpu",
+    "fan",
+    "thermometer",
+    "printer",
+    "charging",
+    "gpu",
+    "mouse",
+    "usb",
+    "monitor",
+    "camera",
+    "microphone",
+    "headphones",
+    "ethernet",
+    "router",
+    "disk",
+    "power",
+    "lock",
+    "unlock",
+    "refresh",
+    "settings",
+    "check",
+    "close",
+    "play",
+    "pause",
+    "stop",
+    "terminal",
+    "code",
+    "package",
+    "info",
+    "warning",
+    "error",
+    // Action and application glyphs from the companion module.
+    "cut",
+    "paste",
+    "edit",
+    "undo",
+    "redo",
+    "save",
+    "bell",
+    "mail",
+    "calendar",
+    "send",
+    "print",
+    "zoom_in",
+    "zoom_out",
+    "fullscreen",
+    "minimize",
+    "maximize",
+    "open_in_new",
+    "link",
+    "filter",
+    "sort",
+    "menu",
+    "select_all",
+    "duplicate",
+    "add",
+    "remove",
+    "record",
+    "skip_back",
+    "skip_forward",
+    "next",
+    "previous",
+    "mute",
+    "repeat",
+    "shuffle",
+    "bookmark",
+    "help",
+    "browser",
+    "calculator",
+    "notes",
+    "store",
+    "text_editor",
 ];
 
 /// Draw one of the small Vetrune glyphs in a square `size` box.
@@ -429,12 +504,502 @@ pub fn draw(p: &Painter, c: Pos2, size: f32, key: &str, color: Color32) {
         }
         "folder" => draw_folder(p, c, s),
         "file" => draw_file(p, c, s),
-        _ => {}
+        "cpu" => draw_cpu(p, c, s, stroke, color),
+        "fan" => draw_fan(p, c, s, stroke, color),
+        "thermometer" => draw_thermometer(p, c, s, stroke, color),
+        "printer" => draw_printer(p, c, s, stroke),
+        "charging" => draw_charging(p, c, s, stroke, color),
+        "gpu" => draw_gpu(p, c, s, stroke),
+        "mouse" => draw_mouse(p, c, s, stroke),
+        "usb" => draw_usb(p, c, s, stroke),
+        "monitor" => draw_monitor(p, c, s, stroke),
+        "camera" => draw_camera(p, c, s, stroke),
+        "microphone" => draw_microphone(p, c, s, stroke),
+        "headphones" => draw_headphones(p, c, s, stroke),
+        "ethernet" => draw_ethernet(p, c, s, stroke),
+        "router" => draw_router(p, c, s, stroke),
+        "disk" => draw_disk(p, c, s, stroke),
+        "power" => draw_power(p, c, s, stroke),
+        "lock" => draw_lock(p, c, s, stroke, true),
+        "unlock" => draw_lock(p, c, s, stroke, false),
+        "refresh" => draw_refresh(p, c, s, stroke),
+        "settings" => draw_settings(p, c, s, stroke, color),
+        "check" => draw_check(p, c, s, stroke),
+        "close" => draw_close(p, c, s, stroke),
+        "error" => {
+            p.circle_stroke(c, 10. * s, stroke);
+            draw_close(p, c, 0.6 * s, stroke);
+        }
+        "play" => draw_play(p, c, s, color),
+        "pause" => draw_pause(p, c, s, color),
+        "stop" => draw_stop(p, c, s, color),
+        "terminal" => draw_terminal(p, c, s, stroke),
+        "code" => draw_code(p, c, s, stroke),
+        "package" => draw_package(p, c, s, stroke),
+        "info" => draw_info(p, c, s, stroke, color),
+        "warning" => draw_warning(p, c, s, stroke),
+        _ => actions::draw(p, c, size, key, color),
     }
 }
 
 fn point(c: Pos2, s: f32, x: f32, y: f32) -> Pos2 {
     Pos2::new(c.x + (x - 12.0) * s, c.y + (y - 12.0) * s)
+}
+
+fn draw_cpu(p: &Painter, c: Pos2, s: f32, stroke: Stroke, color: Color32) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    let body = Rect::from_min_max(q(5., 5.), q(19., 19.));
+    p.rect_stroke(body, 2.2 * s, stroke, StrokeKind::Inside);
+    p.rect_filled(Rect::from_min_max(q(9., 9.), q(15., 15.)), 1.1 * s, color);
+    for x in [7., 12., 17.] {
+        line(p, q(x, 2.5), q(x, 5.), stroke);
+        line(p, q(x, 19.), q(x, 21.5), stroke);
+    }
+    for y in [7., 12., 17.] {
+        line(p, q(2.5, y), q(5., y), stroke);
+        line(p, q(19., y), q(21.5, y), stroke);
+    }
+}
+
+fn draw_fan(p: &Painter, c: Pos2, s: f32, stroke: Stroke, color: Color32) {
+    p.circle_stroke(c, 9.7 * s, stroke);
+    p.circle_filled(c, 1.45 * s, color);
+    for i in 0..5 {
+        let a = i as f32 * std::f32::consts::TAU / 5.;
+        let radial = egui::vec2(a.cos(), a.sin()) * s;
+        let tangent = radial.rot90();
+        let blade = |x, y| c + radial * x + tangent * y;
+        p.add(Shape::convex_polygon(
+            vec![
+                blade(2., 0.),
+                blade(5., -2.2),
+                blade(7., -2.),
+                blade(7.8, 0.),
+                blade(7., 2.5),
+                blade(4., 1.2),
+            ],
+            color,
+            Stroke::NONE,
+        ));
+    }
+}
+
+fn draw_thermometer(p: &Painter, c: Pos2, s: f32, stroke: Stroke, color: Color32) {
+    p.circle_filled(qpoint(c, s, 12., 18.), 4.1 * s, color);
+    p.rect_stroke(
+        Rect::from_min_max(qpoint(c, s, 9.4, 4.), qpoint(c, s, 14.6, 18.)),
+        2.6 * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.line_segment([qpoint(c, s, 12., 8.), qpoint(c, s, 12., 18.)], stroke);
+    for y in [7., 10., 13.] {
+        line(p, qpoint(c, s, 16., y), qpoint(c, s, 18., y), stroke);
+    }
+}
+
+fn draw_printer(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(4., 8.), q(20., 17.)),
+        2. * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.rect_stroke(
+        Rect::from_min_max(q(7., 3.), q(17., 10.)),
+        1.4 * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.rect_stroke(
+        Rect::from_min_max(q(7., 14.), q(17., 21.)),
+        1.4 * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.circle_filled(q(17., 12.), 1. * s, stroke.color);
+}
+
+fn draw_charging(p: &Painter, c: Pos2, s: f32, stroke: Stroke, color: Color32) {
+    p.rect_stroke(
+        Rect::from_min_max(qpoint(c, s, 2., 6.), qpoint(c, s, 20., 18.)),
+        2.5 * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    line(p, qpoint(c, s, 22., 10.), qpoint(c, s, 22., 14.), stroke);
+    p.add(Shape::convex_polygon(
+        vec![
+            qpoint(c, s, 13., 3.),
+            qpoint(c, s, 7.5, 13.),
+            qpoint(c, s, 11.5, 13.),
+            qpoint(c, s, 9., 21.),
+            qpoint(c, s, 17., 10.),
+            qpoint(c, s, 13., 10.),
+        ],
+        color,
+        Stroke::NONE,
+    ));
+}
+
+fn draw_gpu(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(3., 4.), q(19., 20.)),
+        2. * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.rect_stroke(
+        Rect::from_min_max(q(7., 8.), q(15., 16.)),
+        1.2 * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    for y in [7., 17.] {
+        line(p, q(20., y), q(22., y), stroke);
+    }
+    for x in [7., 17.] {
+        line(p, q(x, 2.), q(x, 4.), stroke);
+    }
+    line(p, q(3., 12.), q(1.5, 12.), stroke);
+}
+
+fn draw_mouse(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.add(Shape::closed_line(
+        vec![
+            q(12., 3.),
+            q(18., 8.),
+            q(18., 16.),
+            q(14., 21.),
+            q(10., 21.),
+            q(6., 16.),
+            q(6., 8.),
+            q(12., 3.),
+        ],
+        stroke,
+    ));
+    line(p, q(12., 4.), q(12., 11.), stroke);
+    p.circle_filled(q(12., 7.), 1.2 * s, stroke.color);
+}
+
+fn draw_usb(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    line(p, q(12., 20.), q(12., 5.), stroke);
+    line(p, q(12., 9.), q(6., 14.), stroke);
+    line(p, q(12., 12.), q(18., 17.), stroke);
+    p.add(Shape::convex_polygon(
+        vec![q(12., 2.), q(10., 6.), q(14., 6.)],
+        stroke.color,
+        Stroke::NONE,
+    ));
+    p.circle_filled(q(6., 15.), 2. * s, stroke.color);
+    p.rect_filled(
+        Rect::from_min_max(q(17., 16.), q(20., 19.)),
+        0.6 * s,
+        stroke.color,
+    );
+}
+
+fn draw_monitor(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(2., 4.), q(22., 17.)),
+        2. * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    line(p, q(8., 21.), q(16., 21.), stroke);
+    line(p, q(12., 17.), q(12., 21.), stroke);
+    p.rect_filled(
+        Rect::from_min_max(q(5., 7.), q(19., 14.)),
+        1. * s,
+        stroke.color.gamma_multiply(0.35),
+    );
+}
+
+fn draw_camera(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(3., 7.), q(21., 19.)),
+        2. * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.rect_filled(
+        Rect::from_min_max(q(7., 4.), q(12., 7.)),
+        1. * s,
+        stroke.color,
+    );
+    p.circle_stroke(q(13., 13.), 4. * s, stroke);
+    p.circle_filled(q(13., 13.), 1.2 * s, stroke.color);
+}
+
+fn draw_microphone(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(8., 3.), q(16., 15.)),
+        4. * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.add(Shape::line(
+        vec![
+            q(5., 11.),
+            q(5., 15.),
+            q(8., 19.),
+            q(12., 20.),
+            q(16., 19.),
+            q(19., 15.),
+            q(19., 11.),
+        ],
+        stroke,
+    ));
+    line(p, q(12., 20.), q(12., 22.), stroke);
+    line(p, q(8., 22.), q(16., 22.), stroke);
+}
+
+fn draw_headphones(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.add(Shape::line(
+        (0..=18)
+            .map(|i| {
+                let a = std::f32::consts::PI + std::f32::consts::PI * i as f32 / 18.;
+                q(12. + 8. * a.cos(), 12. + 8. * a.sin())
+            })
+            .collect(),
+        stroke,
+    ));
+    p.rect_stroke(
+        Rect::from_min_max(q(3., 13.), q(7., 20.)),
+        1.5 * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.rect_stroke(
+        Rect::from_min_max(q(17., 13.), q(21., 20.)),
+        1.5 * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+}
+
+fn draw_ethernet(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(5., 3.), q(19., 14.)),
+        1.8 * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    for x in [8., 12., 16.] {
+        line(p, q(x, 14.), q(x, 18.), stroke);
+    }
+    line(p, q(8., 18.), q(16., 18.), stroke);
+    line(p, q(12., 18.), q(12., 21.), stroke);
+}
+
+fn draw_router(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(3., 12.), q(21., 19.)),
+        2. * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    for x in [7., 12., 17.] {
+        p.circle_filled(q(x, 15.5), 1.1 * s, stroke.color);
+    }
+    line(p, q(12., 12.), q(12., 5.), stroke);
+    p.add(Shape::line(
+        (0..=10)
+            .map(|i| {
+                let a = std::f32::consts::PI + std::f32::consts::PI * i as f32 / 10.;
+                q(12. + 6. * a.cos(), 7. + 4. * a.sin())
+            })
+            .collect(),
+        stroke,
+    ));
+}
+
+fn draw_disk(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(3., 4.), q(21., 20.)),
+        2. * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.circle_stroke(q(12., 11.), 4. * s, stroke);
+    p.circle_filled(q(12., 11.), 1.2 * s, stroke.color);
+    line(p, q(6., 17.), q(18., 17.), stroke);
+}
+
+fn draw_power(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    p.add(Shape::line(
+        (0..=24)
+            .map(|i| {
+                let a = std::f32::consts::PI * (-0.25 + 1.5 * i as f32 / 24.);
+                point(c, s, 12. + 8. * a.cos(), 12. + 8. * a.sin())
+            })
+            .collect(),
+        stroke,
+    ));
+    line(p, point(c, s, 12., 2.5), point(c, s, 12., 12.), stroke);
+}
+
+fn draw_lock(p: &Painter, c: Pos2, s: f32, stroke: Stroke, locked: bool) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(5., 10.), q(19., 21.)),
+        2. * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    p.add(Shape::line(
+        (0..=14)
+            .map(|i| {
+                let t = std::f32::consts::PI * i as f32 / 14.;
+                q(12. + 4. * t.cos(), 7. - 4. * t.sin())
+            })
+            .collect(),
+        stroke,
+    ));
+    line(p, q(8., 7.), q(8., 10.), stroke);
+    if locked {
+        line(p, q(16., 7.), q(16., 10.), stroke);
+    }
+    line(p, q(12., 14.), q(12., 17.), stroke);
+}
+
+fn draw_refresh(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.add(Shape::line(
+        (0..=16)
+            .map(|i| {
+                let a = -0.4 + 4.8 * i as f32 / 16.;
+                q(12. + 8. * a.cos(), 12. + 8. * a.sin())
+            })
+            .collect(),
+        stroke,
+    ));
+    p.add(Shape::convex_polygon(
+        vec![q(18., 3.), q(20.5, 8.), q(15.5, 7.)],
+        stroke.color,
+        Stroke::NONE,
+    ));
+}
+
+fn draw_settings(p: &Painter, c: Pos2, s: f32, stroke: Stroke, color: Color32) {
+    for (y, offset) in [(7., 3.), (12., -2.), (17., 3.)] {
+        line(p, point(c, s, 4., y), point(c, s, 20., y), stroke);
+        p.circle_filled(point(c, s, 12. + offset, y), 2. * s, color);
+    }
+}
+
+fn draw_check(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    line(p, point(c, s, 4., 12.), point(c, s, 10., 18.), stroke);
+    line(p, point(c, s, 10., 18.), point(c, s, 20., 6.), stroke);
+}
+
+fn draw_close(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    line(p, point(c, s, 5., 5.), point(c, s, 19., 19.), stroke);
+    line(p, point(c, s, 19., 5.), point(c, s, 5., 19.), stroke);
+}
+
+fn draw_play(p: &Painter, c: Pos2, s: f32, color: Color32) {
+    p.add(Shape::convex_polygon(
+        vec![
+            point(c, s, 7., 4.),
+            point(c, s, 20., 12.),
+            point(c, s, 7., 20.),
+        ],
+        color,
+        Stroke::NONE,
+    ));
+}
+
+fn draw_pause(p: &Painter, c: Pos2, s: f32, color: Color32) {
+    p.rect_filled(
+        Rect::from_min_max(point(c, s, 6., 4.), point(c, s, 10.5, 20.)),
+        1. * s,
+        color,
+    );
+    p.rect_filled(
+        Rect::from_min_max(point(c, s, 13.5, 4.), point(c, s, 18., 20.)),
+        1. * s,
+        color,
+    );
+}
+
+fn draw_stop(p: &Painter, c: Pos2, s: f32, color: Color32) {
+    p.rect_filled(
+        Rect::from_min_max(point(c, s, 5., 5.), point(c, s, 19., 19.)),
+        2. * s,
+        color,
+    );
+}
+
+fn draw_terminal(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.rect_stroke(
+        Rect::from_min_max(q(2., 4.), q(22., 20.)),
+        2. * s,
+        stroke,
+        StrokeKind::Inside,
+    );
+    line(p, q(6., 9.), q(10., 12.), stroke);
+    line(p, q(10., 12.), q(6., 15.), stroke);
+    line(p, q(13., 16.), q(18., 16.), stroke);
+}
+
+fn draw_code(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    line(p, point(c, s, 9., 5.), point(c, s, 4., 12.), stroke);
+    line(p, point(c, s, 4., 12.), point(c, s, 9., 19.), stroke);
+    line(p, point(c, s, 15., 5.), point(c, s, 20., 12.), stroke);
+    line(p, point(c, s, 20., 12.), point(c, s, 15., 19.), stroke);
+    line(p, point(c, s, 13., 4.), point(c, s, 11., 20.), stroke);
+}
+
+fn draw_package(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.add(Shape::closed_line(
+        vec![
+            q(4., 8.),
+            q(12., 3.),
+            q(20., 8.),
+            q(20., 18.),
+            q(12., 22.),
+            q(4., 18.),
+            q(4., 8.),
+        ],
+        stroke,
+    ));
+    line(p, q(4., 8.), q(12., 13.), stroke);
+    line(p, q(20., 8.), q(12., 13.), stroke);
+    line(p, q(12., 13.), q(12., 22.), stroke);
+}
+
+fn draw_info(p: &Painter, c: Pos2, s: f32, stroke: Stroke, color: Color32) {
+    p.circle_stroke(c, 9. * s, stroke);
+    p.circle_filled(point(c, s, 12., 8.), 1.2 * s, color);
+    line(p, point(c, s, 12., 11.), point(c, s, 12., 17.), stroke);
+}
+
+fn draw_warning(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
+    let q = |x: f32, y: f32| point(c, s, x, y);
+    p.add(Shape::closed_line(
+        vec![q(12., 3.), q(21., 20.), q(3., 20.), q(12., 3.)],
+        stroke,
+    ));
+    line(p, q(12., 8.), q(12., 14.), stroke);
+    p.circle_filled(q(12., 17.), 1.1 * s, stroke.color);
+}
+
+fn qpoint(c: Pos2, s: f32, x: f32, y: f32) -> Pos2 {
+    point(c, s, x, y)
 }
 
 fn line(p: &Painter, a: Pos2, b: Pos2, stroke: Stroke) {

@@ -1,0 +1,469 @@
+//! A one-window, one-viewer presentation over a directly connected LAN.
+mod lan;
+mod session;
+mod tls;
+
+use crate::{appicons, display, i18n::tr};
+use eframe::egui::*;
+use session::{Event, Job, Session, Window};
+use vetrune_ui::{rgb, window};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub const ID: &str = "vetrune-teleport";
+pub const TITLE: &str = "Vetrune Teleport";
+
+pub fn launch() -> std::io::Result<()> {
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .arg("--teleport")
+        .spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+pub fn run() -> eframe::Result {
+    let viewport = ViewportBuilder::default()
+        .with_app_id(ID)
+        .with_title(TITLE)
+        .with_icon(crate::brand::icon())
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_inner_size(display::window([802., 566.]))
+        .with_min_inner_size(display::minimum([550., 435.]));
+    eframe::run_native(
+        ID,
+        eframe::NativeOptions {
+            viewport,
+            ..Default::default()
+        },
+        Box::new(|cc| {
+            crate::theme::init(&cc.egui_ctx);
+            Ok(Box::new(Teleport::new(&cc.egui_ctx, Job::List)))
+        }),
+    )
+}
+
+enum Page {
+    Choose,
+    Connecting,
+    Invite(String),
+    Pair(String, bool),
+    Live,
+    End(&'static str),
+}
+struct Teleport {
+    session: Session,
+    page: Page,
+    viewing: bool,
+    windows: Vec<Window>,
+    lans: Vec<lan::Lan>,
+    selected: usize,
+    peers: Vec<lan::Peer>,
+    texture: Option<TextureHandle>,
+    source: String,
+    peer: String,
+}
+fn button(ui: &mut Ui, label: &str, fill: u32) -> bool {
+    ui.add(
+        Button::new(
+            RichText::new(tr(label))
+                .strong()
+                .size(15.)
+                .color(Color32::WHITE),
+        )
+        .fill(rgb(fill))
+        .corner_radius(10)
+        .stroke(Stroke::NONE)
+        .min_size(vec2(94., 34.)),
+    )
+    .clicked()
+}
+fn heading(ui: &mut Ui, label: &str, description: &str) {
+    ui.add_space(16.);
+    ui.label(RichText::new(tr(label)).size(25.).strong());
+    ui.add_space(4.);
+    ui.label(
+        RichText::new(tr(description))
+            .size(15.)
+            .color(rgb(0x50617d)),
+    );
+    ui.add_space(16.);
+}
+impl Teleport {
+    fn new(ctx: &Context, job: Job) -> Self {
+        let viewing = matches!(job, Job::Browse | Job::Receive(_));
+        let page = if matches!(job, Job::Browse | Job::List) {
+            Page::Choose
+        } else {
+            Page::Connecting
+        };
+        let source = match &job {
+            Job::Share(w, _) => w.title.clone(),
+            Job::Receive(p) => p.name.clone(),
+            _ => String::new(),
+        };
+        Self {
+            session: Session::start(ctx, job),
+            page,
+            viewing,
+            windows: vec![],
+            lans: vec![],
+            selected: 0,
+            peers: vec![],
+            texture: None,
+            source,
+            peer: String::new(),
+        }
+    }
+    fn poll(&mut self, ctx: &Context) {
+        while let Ok(event) = self.session.events.try_recv() {
+            match event {
+                Event::Windows(w, l) => {
+                    self.windows = w;
+                    if self.lans != l {
+                        self.selected = 0;
+                        self.lans = l;
+                    }
+                }
+                Event::Nearby(peers) => self.peers = peers,
+                Event::Invite(name) => self.page = Page::Invite(name),
+                Event::Pair(code, ip) => {
+                    self.page = Page::Pair(code, false);
+                    self.peer = ip;
+                    self.texture = None;
+                    if !self.viewing {
+                        self.session.frame.lock().unwrap().take();
+                    }
+                }
+                Event::Live => {
+                    self.page = Page::Live;
+                    if !self.viewing {
+                        self.texture = None;
+                    }
+                }
+                Event::End(key) => {
+                    self.page = Page::End(key);
+                    self.session.frame.lock().unwrap().take();
+                    self.texture = None;
+                    ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
+                }
+            }
+        }
+        if (matches!(self.page, Page::Invite(_))
+            || (self.viewing && matches!(self.page, Page::Live)))
+            && let Some(image) = self.session.frame.lock().unwrap().take()
+        {
+            if let Some(tex) = &mut self.texture {
+                tex.set(image, TextureOptions::LINEAR)
+            } else {
+                self.texture = Some(ctx.load_texture("teleport", image, TextureOptions::LINEAR))
+            }
+        }
+    }
+    fn picture(&self, ui: &mut Ui, size: Vec2) {
+        let (r, _) = ui.allocate_exact_size(size.max(Vec2::splat(1.)), Sense::hover());
+        ui.painter().rect_filled(r, 10, rgb(0x141c30));
+        if let Some(tex) = &self.texture {
+            let ratio = r.size() / tex.size_vec2();
+            let target = Rect::from_center_size(r.center(), tex.size_vec2() * ratio.x.min(ratio.y));
+            ui.painter().image(
+                tex.id(),
+                target,
+                Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                Color32::WHITE,
+            );
+        }
+    }
+    fn choose(&mut self, ui: &mut Ui) -> Option<Job> {
+        let mut next = None;
+        ui.horizontal(|ui| {
+            for (view, label) in [(false, "teleport.share"), (true, "teleport.receive")] {
+                let active = view == self.viewing;
+                if ui
+                    .add(
+                        Button::new(RichText::new(tr(label)).size(15.).color(if active {
+                            Color32::WHITE
+                        } else {
+                            rgb(0x354b71)
+                        }))
+                        .stroke(Stroke::NONE)
+                        .fill(rgb(if active { 0x395ae3 } else { 0xe5ebf7 }))
+                        .corner_radius(10)
+                        .min_size(vec2(142., 36.)),
+                    )
+                    .clicked()
+                    && !active
+                {
+                    next = Some(if view { Job::Browse } else { Job::List });
+                }
+            }
+        });
+        if self.viewing {
+            heading(ui, "teleport.search", "teleport.searchhint");
+        } else {
+            heading(ui, "teleport.pick", "teleport.pickhint");
+            if self.lans.len() > 1 {
+                ComboBox::from_id_salt("lan")
+                    .selected_text(&self.lans[self.selected].name)
+                    .show_ui(ui, |ui| {
+                        for (idx, lan) in self.lans.iter().enumerate() {
+                            ui.selectable_value(
+                                &mut self.selected,
+                                idx,
+                                format!("{} · {}", lan.name, lan.ip),
+                            );
+                        }
+                    });
+            }
+        }
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if self.viewing {
+                    if self.peers.is_empty() {
+                        ui.add_space(20.);
+                        ui.label(tr("teleport.searching"));
+                        ui.add_space(12.);
+                        ui.label(
+                            RichText::new(tr("teleport.firewall"))
+                                .color(rgb(0x62718a))
+                                .size(14.),
+                        );
+                    }
+                    for p in &self.peers {
+                        if row(
+                            ui,
+                            &p.name,
+                            &format!("{}    ·    {}", p.addr.ip(), p.lan.name),
+                            "teleport",
+                        ) {
+                            next = Some(Job::Receive(p.clone()));
+                        }
+                    }
+                } else if let Some(lan) = self.lans.get(self.selected) {
+                    if self.windows.is_empty() {
+                        ui.label(tr("teleport.empty"));
+                    }
+                    for w in &self.windows {
+                        let icon = w.app.strip_prefix("vetrune-").unwrap_or("teleport");
+                        if row(
+                            ui,
+                            if w.title.is_empty() { &w.app } else { &w.title },
+                            &w.app,
+                            icon,
+                        ) {
+                            next = Some(Job::Share(w.clone(), lan.clone()));
+                        }
+                    }
+                } else {
+                    ui.label(tr("teleport.network"));
+                }
+            });
+        next
+    }
+    fn body(&mut self, ui: &mut Ui) -> Option<Job> {
+        if matches!(self.page, Page::Choose) {
+            return self.choose(ui);
+        }
+        let mut back = false;
+        let return_job = if self.viewing { Job::Browse } else { Job::List };
+        if self.viewing && matches!(self.page, Page::Live) {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "{}  ·  {}",
+                        tr("teleport.live"),
+                        tr("teleport.view")
+                    ))
+                    .strong()
+                    .color(rgb(0x007966))
+                    .size(16.),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    back = button(ui, "teleport.leave", 0x993451);
+                    if button(ui, "teleport.fullscreen", 0x395ae3) {
+                        ui.ctx()
+                            .send_viewport_cmd(ViewportCommand::Fullscreen(true));
+                    }
+                });
+            });
+            ui.add_space(10.);
+            self.picture(ui, ui.available_size());
+        } else {
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        let mut action = "teleport.cancel";
+                        match &mut self.page {
+                            Page::Connecting => {
+                                ui.add_space(50.);
+                                ui.label(tr("teleport.connecting"));
+                            }
+                            Page::Invite(name) => {
+                                heading(ui, "teleport.invite", "teleport.invitehint");
+                                ui.label(
+                                    RichText::new(name.as_str())
+                                        .strong()
+                                        .size(21.)
+                                        .color(rgb(0x385de8)),
+                                );
+                                ui.add_space(8.);
+                                ui.label(tr("teleport.preview"));
+                                ui.add_space(8.);
+                                self.picture(
+                                    ui,
+                                    vec2(
+                                        ui.available_width().min(430.),
+                                        (ui.available_height() - 68.).clamp(100., 240.),
+                                    ),
+                                );
+                            }
+                            Page::Pair(code, accepted) => {
+                                ui.add_space(20.);
+                                heading(ui, "teleport.pair", "teleport.pairhint");
+                                ui.label(RichText::new(&self.peer).color(rgb(0x546385)));
+                                ui.add_space(12.);
+                                ui.label(
+                                    RichText::new(format!("{}  {}", &code[..3], &code[3..]))
+                                        .monospace()
+                                        .size(56.)
+                                        .strong()
+                                        .color(rgb(0x395ae3)),
+                                );
+                                ui.add_space(20.);
+                                if *accepted {
+                                    ui.label(tr("teleport.waiting"));
+                                } else if button(ui, "teleport.accept", 0x395ae3) {
+                                    *accepted = true;
+                                    let _ = self.session.accept.send(());
+                                }
+                            }
+                            Page::Live => {
+                                ui.add_space(32.);
+                                let (r, _) = ui.allocate_exact_size(vec2(90., 90.), Sense::hover());
+                                appicons::draw(ui.painter(), r, "teleport");
+                                heading(ui, "teleport.sharing", "teleport.private");
+                                ui.label(RichText::new(&self.source).size(22.).strong());
+                                ui.label(format!("{}   ·   {}", self.peer, tr("teleport.view")));
+                                ui.small(tr("teleport.stopHint"));
+                                action = "teleport.stop";
+                            }
+                            Page::End(key) => {
+                                ui.add_space(54.);
+                                ui.label(RichText::new(tr(key)).size(22.).strong());
+                                action = "teleport.back";
+                            }
+                            Page::Choose => {}
+                        }
+                        ui.add_space(16.);
+                        back = button(
+                            ui,
+                            action,
+                            if action == "teleport.stop" {
+                                0x993451
+                            } else {
+                                0x455678
+                            },
+                        );
+                    })
+                });
+        }
+        back.then_some(return_job)
+    }
+}
+fn row(ui: &mut Ui, title: &str, detail: &str, icon: &str) -> bool {
+    let size = vec2(ui.available_width(), 70.);
+    let (r, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, title));
+    ui.painter().rect_filled(
+        r,
+        14,
+        if response.hovered() {
+            rgb(0xe2ecff)
+        } else {
+            Color32::WHITE
+        },
+    );
+    appicons::draw(
+        ui.painter(),
+        Rect::from_center_size(r.left_center() + vec2(40., 0.), vec2(46., 46.)),
+        icon,
+    );
+    let p = ui
+        .painter()
+        .with_clip_rect(r.intersect(ui.clip_rect()).shrink2(vec2(50., 0.)));
+    for (text, dy, size, color) in [(title, -11., 17., 0x203052), (detail, 12., 13., 0x657790)] {
+        p.text(
+            r.left_center() + vec2(80., dy),
+            Align2::LEFT_CENTER,
+            text,
+            FontId::proportional(size),
+            rgb(color),
+        );
+    }
+    ui.painter().arrow(
+        r.right_center() - vec2(36., 0.),
+        vec2(16., 0.),
+        Stroke::new(2.0_f32, rgb(0x395ae3)),
+    );
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+impl eframe::App for Teleport {
+    fn clear_color(&self, _: &Visuals) -> [f32; 4] {
+        [0.; 4]
+    }
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.poll(ctx);
+        let full = ctx.input(|i| i.viewport().fullscreen == Some(true));
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            if full && self.viewing && matches!(self.page, Page::Live) {
+                self.picture(ui, ui.available_size());
+                if ctx.input(|i| i.key_pressed(Key::Escape) || i.pointer.primary_clicked()) {
+                    ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
+                }
+                return;
+            }
+            let area = ui.max_rect().shrink(6.);
+            ui.painter().rect_filled(area, 20, rgb(0xf2f5fc));
+            window::resizable_frame(ui);
+            let header = Rect::from_min_size(area.min, vec2(area.width(), 62.));
+            let drag = Rect::from_min_max(header.min + vec2(100., 6.), header.max - vec2(8., 0.));
+            window::title_bar(&ui.interact(drag, ui.id().with("title"), Sense::click_and_drag()));
+            crate::accessibility::window_controls(ui, header.left_center() + vec2(23., 0.));
+            appicons::draw(
+                ui.painter(),
+                Rect::from_center_size(header.left_center() + vec2(121., 0.), vec2(36., 36.)),
+                "teleport",
+            );
+            ui.painter().text(
+                header.left_center() + vec2(145., 0.),
+                Align2::LEFT_CENTER,
+                TITLE,
+                FontId::proportional(18.),
+                rgb(0x162448),
+            );
+            ui.painter().text(
+                header.right_center() - vec2(24., 0.),
+                Align2::RIGHT_CENTER,
+                tr("teleport.lan"),
+                FontId::proportional(14.),
+                rgb(0x167562),
+            );
+            ui.painter().hline(
+                header.x_range(),
+                header.bottom(),
+                Stroke::new(1.0_f32, rgb(0xdce3f1)),
+            );
+            let content = Rect::from_min_max(
+                header.left_bottom() + vec2(24., 18.),
+                area.max - vec2(24., 20.),
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
+                ui.spacing_mut().button_padding = vec2(15., 8.);
+                ui.spacing_mut().item_spacing = vec2(8., 8.);
+                ui.visuals_mut().override_text_color = Some(rgb(0x182a4e));
+                if let Some(next) = self.body(ui) {
+                    *self = Self::new(ctx, next);
+                }
+            });
+        });
+    }
+}

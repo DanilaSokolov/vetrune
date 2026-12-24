@@ -73,3 +73,44 @@ power.action_sent	Команда питания передана systemd-logind.
 power.operation_failed	Не удалось выполнить действие питания.
 Power actions are available only in a native DRM session	Действия питания доступны только в нативном DRM-сеансе.
 power.saved	Настройки автоблокировки сохранены.
+power.capabilities_heading	Аппаратные возможности питания
+power.cpu_driver	Драйвер управления частотой CPU
+power.epp	Приоритет энергопотребления CPU (EPP)
+power.epp_available	Доступные значения EPP
+power.platform_profile	Профиль платформы
+power.platform_profile_available	Доступные профили платформы
+power.charge_thresholds	Пороги заряда батареи
+power.supported	Поддерживается
+power.not_detected	Не обнаружено
+power.experimental	Экспериментальный Vetrune Power
+power.experimental.help	Добавляет адаптивный профиль, службу сеанса и ручные настройки оборудования. При отключении адаптивный профиль сменится автоматическим.
+power.invalid_cpu	Минимальная частота не может быть выше максимальной.
+power.daemon.active	Служба Vetrune Power работает
+power.daemon.fallback	Служба недоступна. Работает обычное управление питанием. Для повтора выключите и включите экспериментальный режим.
+power.adaptive	Адаптивный
+power.adaptive.help	От сети — по нагрузке CPU, при разряде — экономия
+power.kernel.active	Уведомления ядра Vetrune Power подключены
+power.kernel.fallback	Уведомления ядра недоступны. Используются стандартные источники Linux.
+power.frequency	Пределы частоты CPU
+power.min	Минимум
+power.max	Максимум
+power.charge_start	Начало зарядки
+power.charge_end	Окончание зарядки
+power.fans	Вентиляторы
+power.rpm	об/мин
+power.boost	Усилить на 30 с
+power.restore_auto	Вернуть авторежим
+power.platform_help	Профиль прошивки влияет на охлаждение и производительность. Системные службы могут его изменить.
+power.manual_help	Применяйте изменения по одному с подтверждением администратора. Обновление сбросит правки. Пороги зарядки могут сохраниться после перезагрузки.
+power.no_helper	Только просмотр. Для изменений нужны vetrune-power-helper и pkexec.
+power.read_only	Только просмотр. Поддерживаемые настройки не найдены.
+power.applying	Ожидание подтверждения администратора и ответа драйвера…
+power.boost_pending	После подтверждения охлаждение усилится на 30 секунд, затем включится авторежим…
+power.applied	Изменения проверены. Показаны текущие значения.
+power.unsupported_control	Устройство или настройка больше недоступны.
+power.stale	Параметр изменился. Проверьте новые значения и повторите попытку.
+power.invalid_range	Проверьте диапазон. Начало зарядки должно быть ниже порога окончания.
+power.partial	Не удалось подтвердить возврат исходных значений. Проверьте устройство и его настройки.
+power.busy	Уже выполняется другая операция с оборудованием.
+power.auth	Нет подтверждения. Проверьте, запущен ли агент Polkit.
+power.write_failed	Драйвер не подтвердил новые значения. Проверьте текущие настройки.

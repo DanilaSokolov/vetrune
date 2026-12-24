@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Build distribution packages from already-linked target binaries.
 # Usage from the repository root:
-#   linux/packages/build.sh /tmp/bin /tmp/dist 0.9.0 1 [deb|rpm|both]
+#   linux/packages/build.sh /tmp/bin /tmp/dist 0.10.0 1 [deb|rpm|both]
 # This script only creates packages and standalone installers. It never invokes a package manager,
 # enables a display manager, edits host PAM policy, or strips executables.
 
@@ -31,9 +31,13 @@ case "$format" in
 esac
 mkdir -p "$dist_dir"
 
-for executable in desktop vetrune-compositor vetrune-viewer lock-auth; do
+for executable in desktop vetrune-compositor vetrune-viewer lock-auth vetrune-power-helper; do
     [[ -x "$bin_dir/$executable" ]] || { echo "missing executable: $bin_dir/$executable" >&2; exit 2; }
 done
+[[ -f "$root/linux/org.vetrune.power.manage.policy" ]] || {
+    echo "missing Polkit policy: linux/org.vetrune.power.manage.policy" >&2
+    exit 2
+}
 
 pam_file() {
     local family=$1 name=$2 candidate
@@ -62,6 +66,9 @@ install_runtime() {
     install -m 0755 "$bin_dir/vetrune-compositor" "$staging/usr/lib/vetrune/bin/vetrune-compositor"
     install -m 0755 "$bin_dir/vetrune-viewer" "$staging/usr/lib/vetrune/bin/vetrune-viewer"
     install -m 0755 "$bin_dir/lock-auth" "$staging/usr/lib/vetrune/lock-auth"
+    install -m 0755 "$bin_dir/vetrune-power-helper" "$staging/usr/lib/vetrune/vetrune-power-helper"
+    install -Dm 0644 "$root/linux/org.vetrune.power.manage.policy" \
+        "$staging/usr/share/polkit-1/actions/org.vetrune.power.manage.policy"
     install -m 0755 "$root/linux-native.sh" "$staging/usr/lib/vetrune/linux-native.sh"
     install -m 0755 "$root/linux/session" "$staging/usr/lib/vetrune/session"
     install -m 0644 "$root/themes/Iris/theme.json" "$staging/usr/lib/vetrune/themes/Iris/theme.json"
@@ -106,7 +113,7 @@ LAUNCHER
     chmod 0755 "$staging/usr/bin/vetrune-desktop"
 
     for app in vetrune-files vetrune-settings vetrune-terminal vetrune-apps vetrune-store \
-        vetrune-editor vetrune-monitor vetrune-calendar vetrune-notes vetrune-mail; do
+        vetrune-editor vetrune-monitor vetrune-calendar vetrune-notes vetrune-mail vetrune-teleport; do
         ln -s ../lib/vetrune/bin/desktop "$staging/usr/bin/$app"
     done
 }
@@ -125,9 +132,9 @@ Section: x11
 Priority: optional
 Architecture: amd64
 Maintainer: Vetrune Desktop contributors
-Depends: coreutils, sudo, apt, curl, ca-certificates, dbus-daemon, dbus-bin, at-spi2-core, udisks2, xdg-desktop-portal, cage, libdrm2, libinput10, libseat1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6, xkb-data, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xauth, xdotool, xserver-xorg-core, xvfb, fonts-dejavu-core, util-linux, libglib2.0-0t64, libpam0g, libpam-modules, libpam-modules-bin, polkitd, pkexec, libpolkit-agent-1-0
-Recommends: xdg-desktop-portal-wlr, pipewire, pipewire-pulse, pulseaudio-utils, wireplumber, bluez, libspa-0.2-bluetooth, network-manager, network-manager-openvpn, grim, slurp
-Suggests: fwupd, mesa-utils, wayland-utils, x11-utils, fonts-noto-cjk, fonts-symbola, xwayland, orca, fprintd, libpam-fprintd, upower, power-profiles-daemon
+Depends: coreutils, sudo, apt, curl, ca-certificates, dbus-daemon, dbus-bin, at-spi2-core, udisks2, xdg-desktop-portal, xdg-desktop-portal-wlr, cage, libdrm2, libinput10, libseat1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6, xkb-data, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xauth, xdotool, xserver-xorg-core, xvfb, fonts-dejavu-core, util-linux, libglib2.0-0t64, libpam0g, libpam-modules, libpam-modules-bin, polkitd, pkexec, libpolkit-agent-1-0, xwayland, bluez, libspa-0.2-bluetooth, network-manager, network-manager-openvpn
+Recommends: pulseaudio-utils, upower, grim, slurp
+Suggests: pipewire, pipewire-pulse, wireplumber, pulseaudio, cups, cups-client, cups-filters, power-profiles-daemon, brightnessctl, fwupd, mesa-utils, wayland-utils, x11-utils, fonts-noto-cjk, fonts-symbola, orca, fprintd, libpam-fprintd
 Description: Vetrune native Linux desktop session
  A Rust-based Wayland desktop session with a DRM/KMS compositor,
  native applications and selectable monitor configuration.
@@ -164,31 +171,15 @@ AutoReqProv:    no
 Source0:        vetrune-runtime.tar.gz
 
 Requires:       coreutils
+Requires:       sudo
+Requires:       dnf5
 Requires:       dbus-daemon
 Requires:       at-spi2-core
 Requires:       udisks2
 Requires:       xdg-desktop-portal
+Requires:       xdg-desktop-portal-wlr
 Requires:       polkit
 Requires:       polkit-libs
-Requires:       /usr/bin/sudo
-Requires:       /usr/bin/dnf5
-Suggests:       fwupd
-Recommends:     xdg-desktop-portal-wlr
-Recommends:     pipewire
-Recommends:     pipewire-pulseaudio
-Recommends:     pulseaudio-utils
-Recommends:     wireplumber
-Recommends:     bluez
-Recommends:     NetworkManager
-Recommends:     NetworkManager-openvpn
-Recommends:     grim
-Recommends:     slurp
-Suggests:       wayland-utils
-Suggests:       glx-utils
-Suggests:       xdpyinfo
-Suggests:       xwayland-satellite
-Suggests:       xorg-x11-server-Xwayland
-Suggests:       orca
 Requires:       cage
 Requires:       libdrm
 Requires:       libinput
@@ -220,10 +211,32 @@ Requires:       util-linux
 Requires:       glib2
 Requires:       pam
 Requires:       libpam.so.0()(64bit)
+Requires:       xorg-x11-server-Xwayland
+Requires:       bluez
+Requires:       NetworkManager
+Requires:       NetworkManager-wifi
+Requires:       NetworkManager-openvpn
+Recommends:     pulseaudio-utils
+Recommends:     upower
 Suggests:       fprintd
 Suggests:       fprintd-pam
-Suggests:       upower
+Suggests:       fwupd
+Suggests:       pipewire
+Suggests:       pipewire-pulseaudio
+Suggests:       wireplumber
+Suggests:       pulseaudio
+Suggests:       cups
+Suggests:       cups-client
+Suggests:       cups-filters
+Suggests:       power-profiles-daemon
 Suggests:       tuned-ppd
+Suggests:       grim
+Suggests:       slurp
+Suggests:       wayland-utils
+Suggests:       glx-utils
+Suggests:       xdpyinfo
+Suggests:       xwayland-satellite
+Suggests:       orca
 
 %description
 Vetrune is a Rust-based Wayland desktop session with a DRM/KMS compositor,
@@ -247,6 +260,7 @@ cp -a payload/. %{buildroot}/
 /usr/lib/vetrune
 /usr/share/applications/*
 /usr/share/wayland-sessions/vetrune.desktop
+/usr/share/polkit-1/actions/org.vetrune.power.manage.policy
 %config(noreplace) /etc/xdg/xdg-desktop-portal-wlr/Vetrune
 /usr/share/xdg-desktop-portal/Vetrune
 /usr/share/xdg-desktop-portal/portals/vetrune.portal

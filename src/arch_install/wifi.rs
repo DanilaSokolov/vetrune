@@ -113,6 +113,13 @@ impl Wifi {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn fedora(preview: bool) -> Self {
+        let mut wifi = Self::new(preview);
+        wifi.transfer_profile = false;
+        wifi
+    }
+
     pub(crate) fn show(&mut self, ui: &mut Ui) {
         self.controls(ui, true)
     }
@@ -133,9 +140,7 @@ impl Wifi {
         }));
         ui.add_space(10.);
         ui.heading(crate::i18n::tr("Wi-Fi"));
-        if (arch || std::path::Path::new("/run/live/medium/live/filesystem.squashfs").is_file())
-            && self.active_uuid.is_some()
-        {
+        if self.active_uuid.is_some() {
             ui.checkbox(
                 &mut self.transfer_profile,
                 crate::i18n::tr("Transfer active Wi-Fi profile to the installation"),
@@ -544,7 +549,7 @@ fn valid_ssid(ssid: &str) -> bool {
     !ssid.is_empty() && ssid.len() <= 32 && !ssid.chars().any(char::is_control)
 }
 
-fn valid_uuid(uuid: &str) -> bool {
+pub(crate) fn valid_uuid(uuid: &str) -> bool {
     uuid.len() == 36
         && uuid.bytes().enumerate().all(|(index, byte)| {
             if [8, 13, 18, 23].contains(&index) {

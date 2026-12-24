@@ -514,6 +514,7 @@ impl Gallery {
                     ui.ctx().copy_text(self.demo.icon.to_owned());
                     self.notify(ui, "gallery.copied");
                 }
+                ui.weak(format!("{} · {}", tr("gallery.icons"), glyph::KEYS.len()));
             });
         });
         let query = self.query.trim().to_lowercase();
@@ -521,8 +522,14 @@ impl Gallery {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::splat(8.);
             for &key in glyph::KEYS {
-                let name = tr(&format!("glyph.{key}")).to_owned();
-                if !key.contains(&query) && !name.to_lowercase().contains(&query) {
+                let id = format!("glyph.{key}");
+                let name = tr(&id);
+                if !key.contains(&query)
+                    && !name.to_lowercase().contains(&query)
+                    && !crate::i18n::for_language(&id, !crate::i18n::ru())
+                        .to_lowercase()
+                        .contains(&query)
+                {
                     continue;
                 }
                 found = true;
@@ -532,8 +539,11 @@ impl Gallery {
                 }
                 let on = key == self.demo.icon;
                 h.widget_info(|| {
-                    WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), on, &name)
+                    WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), on, name)
                 });
+                if !ui.is_rect_visible(r) {
+                    continue;
+                }
                 ui.painter().rect_filled(
                     r,
                     12,
@@ -555,7 +565,7 @@ impl Gallery {
                     r.center_bottom() - vec2(0., 13.),
                     Align2::CENTER_CENTER,
                     key,
-                    FontId::proportional(12.),
+                    FontId::proportional(if key.len() > 10 { 10. } else { 12. }),
                     rgb(0x4b5d77),
                 );
                 h.on_hover_text(name);

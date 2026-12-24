@@ -21,16 +21,8 @@ pub fn backend() -> Option<Backend> {
     *PLATFORM.get_or_init(|| match packages::detect() {
         Distro::Arch => Some(Backend::Pacman),
         Distro::Debian => Some(Backend::Apt),
-        Distro::Unsupported => {
-            let fedora = std::fs::read_to_string("/etc/os-release")
-                .unwrap_or_default()
-                .lines()
-                .any(|line| {
-                    line.strip_prefix("ID=")
-                        .is_some_and(|id| id.trim_matches(['"', '\'']) == "fedora")
-                });
-            fedora.then_some(Backend::Dnf)
-        }
+        Distro::Fedora => Some(Backend::Dnf),
+        Distro::Unsupported => None,
     })
 }
 
@@ -39,7 +31,7 @@ impl Backend {
         match self {
             Self::Pacman => "Arch Linux · pacman",
             Self::Apt => "Debian · APT",
-            Self::Dnf => "Fedora · DNF5",
+            Self::Dnf => "Fedora · DNF",
         }
     }
     pub fn file(self) -> &'static str {
@@ -55,7 +47,7 @@ impl Backend {
             (Self::Pacman, false) => Some(["/usr/bin/pacman", "-Syu"]),
             (Self::Apt, false) => Some(["/usr/bin/apt-get", "upgrade"]),
             (Self::Apt, true) => Some(["/usr/bin/apt-get", "update"]),
-            (Self::Dnf, false) => Some(["/usr/bin/dnf5", "upgrade"]),
+            (Self::Dnf, false) => Some([packages::dnf_program()?, "upgrade"]),
             _ => None,
         }
     }
@@ -127,11 +119,15 @@ pub(super) fn plan(backend: Backend) -> Result<Vec<Update>, &'static str> {
                 &["-qa", "--qf", "%{NAME}.%{ARCH} %{VERSION}-%{RELEASE}\\n"],
             )?;
             let versions: HashMap<_, _> = installed
-                .lines()
+                .split("\\n")
+                .flat_map(str::lines)
                 .filter_map(|l| l.split_once(' '))
                 .collect();
+            let Some(dnf) = packages::dnf_program() else {
+                return Err("Package manager is unavailable");
+            };
             let text = output(
-                "/usr/bin/dnf5",
+                dnf,
                 &[
                     "--quiet",
                     "--refresh",
@@ -141,7 +137,11 @@ pub(super) fn plan(backend: Backend) -> Result<Vec<Update>, &'static str> {
                     "--queryformat=%{name}.%{arch} %{version}-%{release}\\n",
                 ],
             )?;
-            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+            for line in text
+                .split("\\n")
+                .flat_map(str::lines)
+                .filter(|l| !l.trim().is_empty())
+            {
                 let (name, new) = line.split_once(' ').ok_or("updates.invalid_response")?;
                 let old = versions.get(name).copied().unwrap_or("—");
                 let base = name.rsplit_once('.').map_or(name, |(base, _)| base);

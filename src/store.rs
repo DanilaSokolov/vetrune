@@ -578,12 +578,6 @@ impl Store {
     }
 
     fn navigation(&mut self, ui: &mut Ui, popup: bool) {
-        if self.distro == Distro::Unsupported && self.updates.is_some() {
-            ui.strong(tr("updates.title"));
-            ui.label("Fedora · DNF5");
-            ui.small(tr("updates.scope.dnf"));
-            return;
-        }
         ScrollArea::vertical()
             .id_salt("store-navigation")
             .auto_shrink([false, true])
@@ -671,6 +665,10 @@ impl Store {
                     Distro::Debian => {
                         ui.label("Debian · APT");
                         ui.small(tr("Local package index"));
+                    }
+                    Distro::Fedora => {
+                        ui.label("Fedora · DNF");
+                        ui.small(tr("Fedora package repositories"));
                     }
                     Distro::Unsupported => {
                         ui.label(tr("Unsupported distribution"));
@@ -802,10 +800,11 @@ impl Store {
                     format!(
                         "{} · {}",
                         tr("Popular"),
-                        if self.distro == Distro::Arch {
-                            "Arch Pkgstats"
-                        } else {
-                            "Debian Popcon"
+                        match self.distro {
+                            Distro::Arch => "Arch Pkgstats",
+                            Distro::Debian => "Debian Popcon",
+                            Distro::Fedora => "Fedora catalog",
+                            Distro::Unsupported => "",
                         }
                     )
                 } else if self.group == 0 {

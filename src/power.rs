@@ -1,4 +1,14 @@
-//! Vetrune Power. Only the session shell applies profiles. Sampling is read-only.
+//! Vetrune Power. The session owns one profile controller at a time.
+mod adaptive;
+mod capabilities;
+mod controls;
+mod hardware;
+#[cfg(target_os = "linux")]
+mod daemon;
+#[cfg(target_os = "linux")]
+pub(crate) use daemon::serve;
+#[cfg(target_os = "linux")]
+pub(crate) use profile::set_experimental;
 pub(crate) mod idle;
 #[cfg(target_os = "linux")]
 mod ppd;
@@ -6,6 +16,11 @@ mod profile;
 pub use profile::{ProfilePanel, select_profile};
 mod history;
 mod indicator;
+#[cfg(target_os = "linux")]
+mod kernel;
+#[cfg(target_os = "linux")]
+pub(crate) use kernel::wait_event;
+mod sampler;
 pub(crate) mod sensors;
 mod supply;
 #[cfg(target_os = "linux")]
@@ -78,6 +93,33 @@ fn battery(root: &Path, live: bool) -> (Supply, &'static str) {
 }
 
 impl Sample {
+    pub fn diagnostics(sysfs: Option<&Path>) -> impl serde::Serialize {
+        #[derive(serde::Serialize)]
+        struct Diagnostics {
+            #[serde(flatten)]
+            sample: Sample,
+            laptop_family: Option<&'static str>,
+            capabilities: capabilities::Capabilities,
+            experimental: bool,
+            #[cfg(target_os = "linux")]
+            kernel_module: Option<kernel::Info>,
+            last_session_report: Option<profile::Report>,
+        }
+        Diagnostics {
+            sample: Self::read(sysfs),
+            laptop_family: crate::laptop::identify(sysfs.unwrap_or(Path::new("/sys"))).1,
+            capabilities: capabilities::read(sysfs.unwrap_or(Path::new("/sys"))),
+            experimental: profile::experimental(),
+            #[cfg(target_os = "linux")]
+            kernel_module: kernel::info(sysfs.unwrap_or(Path::new("/sys"))),
+            last_session_report: if sysfs.is_none() {
+                profile::last_report()
+            } else {
+                None
+            },
+        }
+    }
+
     pub fn read(sysfs: Option<&Path>) -> Self {
         let root = sysfs.unwrap_or(Path::new("/sys"));
         let (supply, source) = battery(root, sysfs.is_none());

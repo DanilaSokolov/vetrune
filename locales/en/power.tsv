@@ -73,3 +73,44 @@ power.action_sent	Power action sent to systemd-logind.
 power.operation_failed	The power action failed.
 Power actions are available only in a native DRM session	Power actions are available only in a native DRM session
 power.saved	Idle lock settings saved.
+power.capabilities_heading	Hardware power capabilities
+power.cpu_driver	CPU scaling driver
+power.epp	Energy preference
+power.epp_available	Available energy preferences
+power.platform_profile	Platform profile
+power.platform_profile_available	Available platform profiles
+power.charge_thresholds	Battery charge thresholds
+power.supported	Supported
+power.not_detected	Not detected
+power.experimental	Experimental Vetrune Power
+power.experimental.help	Enables a session service, the Adaptive profile and manual hardware controls. Turning it off switches Adaptive back to Automatic.
+power.invalid_cpu	The minimum frequency cannot exceed the maximum.
+power.daemon.active	Vetrune Power service is running
+power.daemon.fallback	Service unavailable. Standard power management is active. Toggle experimental mode off and on to retry.
+power.adaptive	Adaptive
+power.adaptive.help	Responds to CPU load on AC, saves power when discharging
+power.kernel.active	Vetrune Power kernel events connected
+power.kernel.fallback	Kernel events unavailable. Using standard Linux power sources.
+power.frequency	CPU frequency limits
+power.min	Minimum
+power.max	Maximum
+power.charge_start	Start charging
+power.charge_end	Stop charging
+power.fans	Fans
+power.rpm	RPM
+power.boost	High cooling for 30 s
+power.restore_auto	Automatic control
+power.platform_help	This firmware profile can affect cooling and system performance. Other power services may change it.
+power.manual_help	Apply one change at a time with administrator approval. Refresh discards edits. Battery limits may persist after reboot.
+power.no_helper	Read only. Install the Vetrune power helper and pkexec to apply changes.
+power.read_only	Monitoring only. No supported controls detected.
+power.applying	Waiting for authorization and driver confirmation…
+power.boost_pending	Waiting for approval, then 30 seconds of cooling and a return to automatic control…
+power.applied	Applied and verified. Current values shown.
+power.unsupported_control	The device or setting is no longer available.
+power.stale	The setting changed. Review the refreshed values and try again.
+power.invalid_range	Check the limits. Charging must start below the stop threshold.
+power.partial	Could not confirm restoration. Check the device and its current settings.
+power.busy	Another hardware operation is in progress.
+power.auth	No authorization. Check that a Polkit agent is running.
+power.write_failed	The driver did not confirm the requested values. Review the current settings.

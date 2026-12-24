@@ -66,7 +66,9 @@ else
 fi
 
 for path in usr/lib/vetrune/bin/{desktop,vetrune-compositor,vetrune-viewer} \
-    usr/lib/vetrune/lock-auth usr/share/wayland-sessions/vetrune.desktop \
+    usr/lib/vetrune/lock-auth usr/lib/vetrune/vetrune-power-helper \
+    usr/share/polkit-1/actions/org.vetrune.power.manage.policy \
+    usr/share/wayland-sessions/vetrune.desktop \
     usr/lib/systemd/user/vetrune-session.target usr/lib/vetrune/share/vetrune/session-bus.sh \
     usr/share/licenses/vetrune-desktop/{LICENSE,LICENSE-Smithay.txt}; do
     grep -F "$path" /build/files >/dev/null || { echo "Missing package file: $path" >&2; exit 1; }

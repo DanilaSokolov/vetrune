@@ -27,12 +27,18 @@ pub enum Method {
 
 const PACMAN: &str = "/usr/bin/pacman";
 const PKEXEC: &str = "/usr/bin/pkexec";
+
+fn dnf_program() -> Option<&'static str> {
+    crate::packages::dnf_program()
+}
+
 // The system PAM policy chooses the available credentials. A password-only
 // setup is just as valid as one with an enrolled fingerprint.
 pub fn pkexec_available(distro: Distro) -> bool {
     let manager = match distro {
         Distro::Arch => PACMAN,
         Distro::Debian => "/usr/bin/apt-get",
+        Distro::Fedora => dnf_program().unwrap_or("/usr/bin/dnf"),
         _ => return false,
     };
     Path::new(manager).is_file()
@@ -254,6 +260,35 @@ fn install(
                 command.arg(package);
                 stdin = Stdio::piped();
             }
+        }
+        (Distro::Fedora, Method::Sudo | Method::Pkexec)
+            if pkg.source == "DNF" && crate::packages::valid_fedora_package_name(name) =>
+        {
+            let Some(manager) = dnf_program() else {
+                return Err(("Package manager unavailable", String::new()));
+            };
+            if method == Method::Pkexec {
+                if !pkexec_available(distro) {
+                    return Err(("Polkit agent unavailable", String::new()));
+                }
+                command = Command::new(PKEXEC);
+                command.arg("--disable-internal-agent");
+                stdin = Stdio::null();
+            } else {
+                command = Command::new("/usr/bin/sudo");
+                command.args(["-k", "-S", "-p", "vetrune-store-auth\n", "--"]);
+                stdin = Stdio::piped();
+            }
+            command.args([
+                manager,
+                "-y",
+                "--refresh",
+                "--setopt=install_weak_deps=False",
+                "--setopt=clean_requirements_on_remove=False",
+                "install",
+                "--",
+                name,
+            ]);
         }
         _ => return Err(invalid()),
     }

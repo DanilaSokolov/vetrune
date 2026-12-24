@@ -348,6 +348,11 @@ fn draw(
                 });
 
                 menu_button(ui, tr("Window"), false, |menu| {
+                    #[cfg(target_os = "linux")]
+                    if windows::wayland() && menu.button("Vetrune Teleport…").clicked() {
+                        let _ = crate::teleport::launch();
+                        menu.close();
+                    }
                     if windows::wayland() {
                         workspace_menu(menu, status.workspace, keyboard, current.is_some());
                     }
@@ -798,6 +803,8 @@ pub(crate) fn application_name(client: &crate::windows::WindowInfo) -> String {
     match class {
         "vetrune-portal" => return tr("portal.title").into(),
         crate::gallery::ID => return crate::gallery::TITLE.into(),
+        #[cfg(target_os = "linux")]
+        crate::teleport::ID => return crate::teleport::TITLE.into(),
         "vetrune-tour" => return tr("Desktop Tour").into(),
         "vetrune-install" => return short_title(client.display_title()),
         "firefox-esr" | "firefox" | "Firefox" => return "Firefox".into(),
