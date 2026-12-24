@@ -2,6 +2,10 @@
 
 [![The second screen follows a UI Gallery tab change](screenshots/teleport.png)](../README.md#try-vetrune-teleport)
 
+Teleport runs on demand. Opening the window list queries the compositor and local interfaces. **Receive** listens for invitations. Selecting a window for one peer starts a two-minute invitation. Video starts after both peers confirm. Stop sharing to disconnect, or close Teleport to exit its process. Minimizing the window keeps the session running.
+
+For a class using browsers, see [Classroom setup and controls](teleport-classroom.md). The following instructions describe the paired Vetrune mode.
+
 ## Try it with two computers
 
 Use the current source build on both computers. In a Vetrune Wayland session, open **Window → Vetrune Teleport** or run the session's `desktop --teleport`. A desktop from another checkout may fail the compositor’s executable check.

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vetrune Classroom Teleport</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,-apple-system,sans-serif;background:#071126;color:#f7f9ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:28px;background:radial-gradient(circle at 20% 5%,#284caa,#071126 55%)}
+main{width:min(960px,100%);background:#101d3bdf;border:1px solid #ffffff24;border-radius:24px;padding:clamp(22px,4vw,48px);box-shadow:0 24px 80px #020714aa;backdrop-filter:blur(18px)}
+h1{margin:0 0 8px;font-size:clamp(25px,5vw,43px);letter-spacing:-.04em}p{color:#afbdd9;line-height:1.5}.muted{font-size:13px}
+form{display:flex;gap:10px;flex-wrap:wrap;margin:22px 0}input,button{border-radius:11px;border:1px solid #ffffff2b;padding:12px 15px;font:inherit}input{flex:1;min-width:190px;background:#071126;color:#fff;letter-spacing:.2em}button{background:#5f73ff;color:#fff;cursor:pointer}button:disabled{opacity:.45;cursor:default}button.secondary{background:#22345f}
+#state{min-height:28px;color:#89e4d0;font-weight:600}#stage{margin-top:22px;min-height:min(62vh,560px);display:grid;place-items:center;background:#050a17;border-radius:16px;overflow:hidden}[hidden]{display:none!important}#picture{display:block;max-width:100%;max-height:65vh;object-fit:contain}#placeholder{padding:38px;text-align:center;color:#8c9ec1}.row{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;margin-top:18px}.danger{color:#ffb4b4}
+#stage:fullscreen #picture{width:100vw;height:100vh;max-height:100vh}#stage:fullscreen{margin:0;border-radius:0}
+body{padding:clamp(10px,2vh,22px);grid-template-columns:minmax(0,1fr)}
+main{padding:clamp(16px,3vh,32px)}
+form:not([hidden])~#stage,form:not([hidden])~.row{display:none}
+main:has(form[hidden]) h1{font-size:22px}
+main:has(form[hidden]) p{display:none}
+#stage:not(:fullscreen){margin-top:8px;height:max(150px,calc(90dvh - 165px));min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+#stage:not(:fullscreen) #picture{max-height:100%}
+</style>
+</head>
+<body>
+<main>
+<h1>Vetrune Classroom</h1>
+<p class="muted" id="intro">View one window on your local network. No control, audio or clipboard.</p>
+<form id="form" autocomplete="off">
+<input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="8-digit code" aria-label="8-digit code" required>
+<button id="join" type="submit">Connect</button>
+</form>
+<div id="state" role="status">Enter the code from Vetrune</div>
+<div id="stage"><div id="placeholder">View only</div><img id="picture" alt="Vetrune shared window" hidden></div>
+<div class="row"><span class="muted" id="limits">No control, audio or clipboard</span><button id="full" class="secondary" type="button" disabled>Full screen</button></div>
+</main>
+<script>
+(() => {
+  const form=document.querySelector('#form'), code=document.querySelector('#code'), join=document.querySelector('#join');
+  const state=document.querySelector('#state'), stage=document.querySelector('#stage'), picture=document.querySelector('#picture'), placeholder=document.querySelector('#placeholder'), full=document.querySelector('#full');
+  let socket=null, lastUrl=null, idle=null;
+  const ru=navigator.language.toLowerCase().startsWith('ru');
+  const text=ru
+    ? {connecting:'Подключение…',ok:'Подключено',denied:'Код отклонён',full:'Мест больше нет',closed:'Вход закрыт',ended:'Показ завершён',paused:'Показ приостановлен',timeout:'Связь потеряна',wait:'Ожидание изображения…'}
+    : {connecting:'Connecting…',ok:'Connected',denied:'Code denied',full:'Viewer limit reached',closed:'Admission closed',ended:'Session ended',paused:'Sharing paused',timeout:'Connection lost',wait:'Waiting for the first frame…'};
+  if(ru){
+    document.documentElement.lang='ru';
+    document.querySelector('#intro').textContent='Показ одного окна в локальной сети. Без управления, звука и буфера обмена.';
+    document.querySelector('#limits').textContent='Без управления, звука и буфера обмена';
+    code.placeholder='Код из 8 цифр';
+    code.setAttribute('aria-label',code.placeholder);
+    picture.alt='Окно преподавателя';
+    join.textContent='Подключиться';
+    full.textContent='На весь экран';
+    state.textContent='Введите код с экрана преподавателя';
+  }
+  full.hidden=!document.fullscreenEnabled;
+  placeholder.textContent=text.wait;
+  const setState=(key)=>{state.textContent=text[key]||key};
+  const clear=()=>{if(lastUrl){URL.revokeObjectURL(lastUrl);lastUrl=null}picture.removeAttribute('src');picture.hidden=true;placeholder.textContent=text.wait;placeholder.hidden=false;full.disabled=true};
+  function stop(key) {
+    clearTimeout(idle);
+    const previous=socket;
+    socket=null;
+    if(previous)previous.close();
+    clear();
+    setState(key);
+    form.hidden=false;
+    join.disabled=false;
+    if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  }
+  const resetIdle=()=>{clearTimeout(idle);idle=setTimeout(()=>stop('timeout'),15000)};
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    if(socket || location.protocol!=='https:')return;
+    const pin=code.value.trim();
+    if(!/^[0-9]{8}$/.test(pin))return;
+    code.value='';
+    join.disabled=true;
+    setState('connecting');
+    const ws=new WebSocket('wss://'+location.host+'/watch');
+    socket=ws;
+    resetIdle();
+    ws.onopen=()=>{if(socket===ws)ws.send(pin)};
+    ws.onmessage=async event=>{
+      if(socket!==ws)return;
+      resetIdle();
+      if(typeof event.data==='string'){
+        if(event.data==='ok'){setState('ok');form.hidden=true;return}
+        if(event.data==='paused'){clear();setState('paused');placeholder.textContent=text.paused}
+        else if(event.data!=='alive'){stop(['full','denied'].includes(event.data)?event.data:'closed');return}
+      } else {
+        const url=URL.createObjectURL(event.data);
+        if(lastUrl)URL.revokeObjectURL(lastUrl);
+        lastUrl=url;
+        picture.src=url;
+        try{await picture.decode()}catch{if(socket===ws)stop('ended');return}
+        if(socket!==ws)return;
+        picture.hidden=false;
+        placeholder.hidden=true;
+        full.disabled=false;
+        setState('ok');
+      }
+      if(ws.readyState===WebSocket.OPEN)ws.send('ack');
+    };
+    ws.onerror=ws.onclose=()=>{if(socket===ws)stop('ended')};
+  });
+  full.addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen();else stage.requestFullscreen?.()});
+  addEventListener('pagehide',()=>stop('ended'));
+})();
+</script>
+</body>
+</html>

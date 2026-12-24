@@ -3,6 +3,9 @@ use super::{
     lan::{self, Lan, Peer, SESSION_PORT},
     tls,
 };
+#[path = "classroom.rs"]
+mod classroom;
+pub(super) const CLASS_CAPACITY: usize = 30;
 use eframe::egui::{ColorImage, Context};
 use image::{
     ImageDecoder,
@@ -40,9 +43,22 @@ pub(super) enum Job {
     List,
     Browse,
     Share(Window, Lan),
+    Classroom(Window, Lan),
     Receive(Peer),
 }
+pub(super) enum ClassCommand {
+    Pause(bool),
+    Admission(bool),
+}
 pub(super) enum Event {
+    ClassPreview,
+    Classroom {
+        url: String,
+        code: String,
+        viewers: usize,
+        open: bool,
+        paused: bool,
+    },
     Windows(Vec<Window>, Vec<Lan>),
     Nearby(Vec<Peer>),
     Invite(String),
@@ -51,6 +67,7 @@ pub(super) enum Event {
     End(&'static str),
 }
 pub(super) struct Session {
+    pub class: Sender<ClassCommand>,
     pub events: Receiver<Event>,
     pub accept: Sender<()>,
     pub frame: Arc<Mutex<Option<ColorImage>>>,
@@ -66,6 +83,7 @@ impl Drop for Session {
     }
 }
 struct Worker {
+    class: Receiver<ClassCommand>,
     ctx: Context,
     events: Sender<Event>,
     accept: Receiver<()>,
@@ -78,7 +96,9 @@ impl Session {
     pub fn start(ctx: &Context, job: Job) -> Self {
         let (tx, events) = mpsc::channel();
         let (accept, rx) = mpsc::channel();
+        let (class, commands) = mpsc::channel();
         let session = Self {
+            class,
             events,
             accept,
             frame: Default::default(),
@@ -86,6 +106,7 @@ impl Session {
             socket: Default::default(),
         };
         let mut worker = Worker {
+            class: commands,
             ctx: ctx.clone(),
             events: tx,
             accept: rx,
@@ -102,6 +123,8 @@ impl Session {
                 if !worker.cancelled.load(Ordering::Acquire) {
                     eprintln!("Vetrune Teleport: {e}");
                     let key = match e.to_string().as_str() {
+                        "class-cert" => "teleport.classCert",
+                        "class-bind" => "teleport.classBind",
                         "timeout" => "teleport.timeout",
                         "compositor" => "teleport.compositor",
                         "render" => "teleport.render",
@@ -333,6 +356,7 @@ impl Worker {
                 }
             }
             Job::Share(window, lan) => self.share(window, lan),
+            Job::Classroom(window, lan) => self.classroom(window, lan),
             Job::Receive(peer) => self.receive(peer),
         }
     }

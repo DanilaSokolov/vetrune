@@ -33,6 +33,7 @@ webpki-roots = "1"
 [target.'cfg(target_os = "linux")'.dependencies]
 ring = "0.17"
 socket2 = { version = "0.6", features = ["all"] }
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 x11rb = { version = "0.13", features = ["xtest", "randr"] }
 libloading = "0.8"
 secret-service = { version = "5.2", features = ["rt-async-io-crypto-rust"] }

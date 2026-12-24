@@ -1,11 +1,11 @@
-//! A one-window, one-viewer presentation over a directly connected LAN.
+//! Share one window with a paired Vetrune peer or a local browser audience.
 mod lan;
 mod session;
 mod tls;
 
 use crate::{appicons, display, i18n::tr};
 use eframe::egui::*;
-use session::{Event, Job, Session, Window};
+use session::{ClassCommand, Event, Job, Session, Window};
 use vetrune_ui::{rgb, window};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub const ID: &str = "vetrune-teleport";
@@ -44,8 +44,10 @@ enum Page {
     Choose,
     Connecting,
     Invite(String),
+    ClassPreview,
     Pair(String, bool),
     Live,
+    Classroom,
     End(&'static str),
 }
 struct Teleport {
@@ -59,6 +61,12 @@ struct Teleport {
     texture: Option<TextureHandle>,
     source: String,
     peer: String,
+    classroom: bool,
+    classroom_url: String,
+    classroom_code: String,
+    classroom_viewers: usize,
+    classroom_open: bool,
+    classroom_paused: bool,
 }
 fn button(ui: &mut Ui, label: &str, fill: u32) -> bool {
     ui.add(
@@ -89,13 +97,14 @@ fn heading(ui: &mut Ui, label: &str, description: &str) {
 impl Teleport {
     fn new(ctx: &Context, job: Job) -> Self {
         let viewing = matches!(job, Job::Browse | Job::Receive(_));
+        let classroom = matches!(job, Job::Classroom(_, _));
         let page = if matches!(job, Job::Browse | Job::List) {
             Page::Choose
         } else {
             Page::Connecting
         };
         let source = match &job {
-            Job::Share(w, _) => w.title.clone(),
+            Job::Share(w, _) | Job::Classroom(w, _) => w.title.clone(),
             Job::Receive(p) => p.name.clone(),
             _ => String::new(),
         };
@@ -110,7 +119,32 @@ impl Teleport {
             texture: None,
             source,
             peer: String::new(),
+            classroom,
+            classroom_url: String::new(),
+            classroom_code: String::new(),
+            classroom_viewers: 0,
+            classroom_open: false,
+            classroom_paused: false,
         }
+    }
+    fn set_mode(&mut self, ctx: &Context, classroom: bool, viewing: bool) {
+        let job = if viewing { Job::Browse } else { Job::List };
+        self.session = Session::start(ctx, job);
+        self.page = Page::Choose;
+        self.viewing = viewing;
+        self.classroom = classroom;
+        self.windows.clear();
+        self.lans.clear();
+        self.peers.clear();
+        self.selected = 0;
+        self.texture = None;
+        self.source.clear();
+        self.peer.clear();
+        self.classroom_url.clear();
+        self.classroom_code.clear();
+        self.classroom_viewers = 0;
+        self.classroom_open = false;
+        self.classroom_paused = false;
     }
     fn poll(&mut self, ctx: &Context) {
         while let Ok(event) = self.session.events.try_recv() {
@@ -124,6 +158,10 @@ impl Teleport {
                 }
                 Event::Nearby(peers) => self.peers = peers,
                 Event::Invite(name) => self.page = Page::Invite(name),
+                Event::ClassPreview => {
+                    self.page = Page::ClassPreview;
+                    self.texture = None;
+                }
                 Event::Pair(code, ip) => {
                     self.page = Page::Pair(code, false);
                     self.peer = ip;
@@ -138,6 +176,20 @@ impl Teleport {
                         self.texture = None;
                     }
                 }
+                Event::Classroom {
+                    url,
+                    code,
+                    viewers,
+                    open,
+                    paused,
+                } => {
+                    self.page = Page::Classroom;
+                    self.classroom_url = url;
+                    self.classroom_code = code;
+                    self.classroom_viewers = viewers;
+                    self.classroom_open = open;
+                    self.classroom_paused = paused;
+                }
                 Event::End(key) => {
                     self.page = Page::End(key);
                     self.session.frame.lock().unwrap().take();
@@ -147,6 +199,7 @@ impl Teleport {
             }
         }
         if (matches!(self.page, Page::Invite(_))
+            || matches!(self.page, Page::ClassPreview)
             || (self.viewing && matches!(self.page, Page::Live)))
             && let Some(image) = self.session.frame.lock().unwrap().take()
         {
@@ -171,11 +224,20 @@ impl Teleport {
             );
         }
     }
-    fn choose(&mut self, ui: &mut Ui) -> Option<Job> {
+    fn choose(&mut self, ctx: &Context, ui: &mut Ui) -> Option<Job> {
         let mut next = None;
+        let mut switch = None;
         ui.horizontal(|ui| {
-            for (view, label) in [(false, "teleport.share"), (true, "teleport.receive")] {
-                let active = view == self.viewing;
+            for (mode, label) in [
+                (0_u8, "teleport.share"),
+                (1, "teleport.receive"),
+                (2, "teleport.class"),
+            ] {
+                let active = match mode {
+                    1 => self.viewing,
+                    2 => self.classroom,
+                    _ => !self.viewing && !self.classroom,
+                };
                 if ui
                     .add(
                         Button::new(RichText::new(tr(label)).size(15.).color(if active {
@@ -191,27 +253,33 @@ impl Teleport {
                     .clicked()
                     && !active
                 {
-                    next = Some(if view { Job::Browse } else { Job::List });
+                    switch = Some(mode);
                 }
             }
         });
+        if let Some(mode) = switch {
+            self.set_mode(ctx, mode == 2, mode == 1);
+            return None;
+        }
         if self.viewing {
             heading(ui, "teleport.search", "teleport.searchhint");
+        } else if self.classroom {
+            heading(ui, "teleport.classPick", "teleport.classPickHint");
         } else {
             heading(ui, "teleport.pick", "teleport.pickhint");
-            if self.lans.len() > 1 {
-                ComboBox::from_id_salt("lan")
-                    .selected_text(&self.lans[self.selected].name)
-                    .show_ui(ui, |ui| {
-                        for (idx, lan) in self.lans.iter().enumerate() {
-                            ui.selectable_value(
-                                &mut self.selected,
-                                idx,
-                                format!("{} · {}", lan.name, lan.ip),
-                            );
-                        }
-                    });
-            }
+        }
+        if !self.viewing && self.lans.len() > 1 {
+            ComboBox::from_id_salt("lan")
+                .selected_text(&self.lans[self.selected].name)
+                .show_ui(ui, |ui| {
+                    for (idx, lan) in self.lans.iter().enumerate() {
+                        ui.selectable_value(
+                            &mut self.selected,
+                            idx,
+                            format!("{} · {}", lan.name, lan.ip),
+                        );
+                    }
+                });
         }
         ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -249,7 +317,11 @@ impl Teleport {
                             &w.app,
                             icon,
                         ) {
-                            next = Some(Job::Share(w.clone(), lan.clone()));
+                            next = Some(if self.classroom {
+                                Job::Classroom(w.clone(), lan.clone())
+                            } else {
+                                Job::Share(w.clone(), lan.clone())
+                            });
                         }
                     }
                 } else {
@@ -258,13 +330,97 @@ impl Teleport {
             });
         next
     }
-    fn body(&mut self, ui: &mut Ui) -> Option<Job> {
+    fn body(&mut self, ctx: &Context, ui: &mut Ui) -> Option<Job> {
         if matches!(self.page, Page::Choose) {
-            return self.choose(ui);
+            return self.choose(ctx, ui);
         }
         let mut back = false;
         let return_job = if self.viewing { Job::Browse } else { Job::List };
-        if self.viewing && matches!(self.page, Page::Live) {
+        let mut class_start = false;
+        let mut class_action = None;
+        if self.classroom && matches!(self.page, Page::Classroom) {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(tr(if self.classroom_paused {
+                        "teleport.classPaused"
+                    } else {
+                        "teleport.classLive"
+                    }))
+                    .strong()
+                    .color(rgb(0x007966))
+                    .size(16.),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if button(
+                        ui,
+                        if self.classroom_paused {
+                            "teleport.classResume"
+                        } else {
+                            "teleport.classPause"
+                        },
+                        0x395ae3,
+                    ) {
+                        class_action = Some(ClassCommand::Pause(!self.classroom_paused));
+                    }
+                    if button(ui, "teleport.stop", 0x993451) {
+                        back = true;
+                    }
+                });
+            });
+            ui.add_space(10.);
+            ui.vertical_centered(|ui| {
+                heading(
+                    ui,
+                    if self.classroom_paused {
+                        "teleport.classPaused"
+                    } else {
+                        "teleport.classTitle"
+                    },
+                    "teleport.classHint",
+                );
+                ui.label(RichText::new(&self.source).strong());
+                ui.label(format!(
+                    "{} / {}",
+                    self.classroom_viewers,
+                    session::CLASS_CAPACITY
+                ));
+                ui.add_space(8.);
+                ui.horizontal(|ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut self.classroom_url)
+                            .desired_width((ui.available_width() - 185.).clamp(100., 510.))
+                            .interactive(false),
+                    );
+                    if ui.button(tr("teleport.classCopy")).clicked() {
+                        ui.ctx().copy_text(self.classroom_url.clone());
+                    }
+                });
+                if self.classroom_open {
+                    ui.add_space(12.);
+                    ui.label(
+                        RichText::new(&self.classroom_code)
+                            .monospace()
+                            .size(38.)
+                            .strong(),
+                    );
+                    ui.small(tr("teleport.classCodeHint"));
+                    ui.add_space(12.);
+                    if button(ui, "teleport.classClose", 0x455678) {
+                        class_action = Some(ClassCommand::Admission(false));
+                    }
+                } else if self.classroom_viewers < session::CLASS_CAPACITY
+                    && button(ui, "teleport.classReopen", 0x395ae3)
+                {
+                    class_action = Some(ClassCommand::Admission(true));
+                }
+            });
+            if let Some(command) = class_action {
+                let _ = self.session.class.send(command);
+            }
+            if back {
+                return Some(Job::List);
+            }
+        } else if self.viewing && matches!(self.page, Page::Live) {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!(
@@ -316,6 +472,22 @@ impl Teleport {
                                     ),
                                 );
                             }
+                            Page::ClassPreview => {
+                                heading(ui, "teleport.classPreview", "teleport.classPreviewHint");
+                                ui.label(RichText::new(&self.source).size(22.).strong());
+                                ui.add_space(8.);
+                                self.picture(
+                                    ui,
+                                    vec2(
+                                        ui.available_width().min(430.),
+                                        (ui.available_height() - 110.).clamp(100., 240.),
+                                    ),
+                                );
+                                ui.add_space(14.);
+                                if button(ui, "teleport.classStart", 0x395ae3) {
+                                    class_start = true;
+                                }
+                            }
                             Page::Pair(code, accepted) => {
                                 ui.add_space(20.);
                                 heading(ui, "teleport.pair", "teleport.pairhint");
@@ -346,6 +518,7 @@ impl Teleport {
                                 ui.small(tr("teleport.stopHint"));
                                 action = "teleport.stop";
                             }
+                            Page::Classroom => {}
                             Page::End(key) => {
                                 ui.add_space(54.);
                                 ui.label(RichText::new(tr(key)).size(22.).strong());
@@ -365,6 +538,11 @@ impl Teleport {
                         );
                     })
                 });
+        }
+        if class_start {
+            let _ = self.session.accept.send(());
+            self.texture = None;
+            self.page = Page::Connecting;
         }
         back.then_some(return_job)
     }
@@ -460,8 +638,10 @@ impl eframe::App for Teleport {
                 ui.spacing_mut().button_padding = vec2(15., 8.);
                 ui.spacing_mut().item_spacing = vec2(8., 8.);
                 ui.visuals_mut().override_text_color = Some(rgb(0x182a4e));
-                if let Some(next) = self.body(ui) {
+                if let Some(next) = self.body(ctx, ui) {
+                    let classroom = self.classroom;
                     *self = Self::new(ctx, next);
+                    self.classroom = classroom;
                 }
             });
         });

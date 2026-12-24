@@ -16,7 +16,7 @@ use rustls::{
 use std::{net::TcpStream, sync::Arc};
 
 // Keep the same provider as Mail. This provider supports classical TLS 1.3 only.
-fn default_provider() -> rustls::crypto::CryptoProvider {
+pub(super) fn default_provider() -> rustls::crypto::CryptoProvider {
     #[allow(deprecated)]
     rustls::crypto::ring::default_provider()
 }

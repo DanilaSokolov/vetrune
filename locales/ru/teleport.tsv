@@ -1,5 +1,6 @@
 teleport.share	Показать окно
 teleport.receive	Принять
+teleport.class	Класс
 teleport.lan	Только локальная сеть
 teleport.pick	Какое окно показать?
 teleport.pickhint	Выберите одно окно. Всё остальное останется на этом компьютере.
@@ -32,3 +33,20 @@ teleport.compositor	Запустите Teleport в обновлённом сеа
 teleport.firewall	Нет приглашений? Проверьте изоляцию клиентов Wi-Fi и порты UDP 39741 и TCP 39742.
 teleport.fullscreen	На весь экран
 teleport.stopHint	Закрытие этого окна завершит соединение.
+teleport.classPick	Что показать классу?
+teleport.classPickHint	Выберите окно Wayland. В этой локальной сети смогут подключиться до 30 зрителей.
+teleport.classPreview	Готово к началу урока
+teleport.classPreviewHint	Проверьте предпросмотр до того, как окно станет доступно зрителям.
+teleport.classStart	Начать урок
+teleport.classLive	Урок идёт
+teleport.classTitle	Окно класса доступно
+teleport.classHint	Передайте эту локальную ссылку ученикам. Они видят только выбранное окно.
+teleport.classCopy	Скопировать ссылку
+teleport.classCodeHint	Откройте ссылку и введите код в течение 5 минут.
+teleport.classPause	Пауза
+teleport.classResume	Продолжить
+teleport.classPaused	Показ приостановлен
+teleport.classClose	Закрыть вход
+teleport.classReopen	Открыть с новым кодом
+teleport.classCert	Попросите администратора проверить classroom.crt и classroom.key для выбранного адреса.
+teleport.classBind	Не удалось открыть локальный HTTPS-порт для показа классу.

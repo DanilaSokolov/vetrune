@@ -16,6 +16,8 @@ Open your slides on a laptop and put just that window on a classroom display. Yo
 
 One Wayland window, one viewer, TLS 1.3 over a direct IPv4 link. The app keeps running on the presenter. Viewing is read-only, with no audio, clipboard, remote input or cloud relay. Content drawn *inside* the shared window remains visible. [Network requirements and limitations](docs/window-handoff.md) · [Report what happened](https://github.com/DanilaSokolov/vetrune/issues/new)
 
+**Teaching a class?** In this experimental [Classroom mode](docs/teleport-classroom.md), up to 30 browsers can watch the same window. Your school first needs to configure a trusted certificate. Choose **Classroom → Start class** after previewing the window. The local server runs only for that lesson.
+
 ## The desktop
 
 [![Vetrune on Debian with Files, Terminal and the Dock](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)

@@ -1,5 +1,6 @@
 teleport.share	Share a window
 teleport.receive	Receive
+teleport.class	Classroom
 teleport.lan	Local network only
 teleport.pick	What would you like to show?
 teleport.pickhint	Choose one open window. Everything else stays on this device.
@@ -32,3 +33,20 @@ teleport.compositor	Start Teleport in an updated Vetrune Wayland session.
 teleport.firewall	No invitations? Check Wi-Fi client isolation and firewall ports UDP 39741 and TCP 39742.
 teleport.fullscreen	Full screen
 teleport.stopHint	Closing this window ends the connection.
+teleport.classPick	What would you like to show to the class?
+teleport.classPickHint	Choose one Wayland window. Up to 30 viewers can join from this local network.
+teleport.classPreview	Ready to start the class
+teleport.classPreviewHint	Review the preview before making the window available to viewers.
+teleport.classStart	Start class
+teleport.classLive	Classroom live
+teleport.classTitle	Your class window is live
+teleport.classHint	Share this local link with your students. They only see the selected window.
+teleport.classCopy	Copy link
+teleport.classCodeHint	Open the link and enter this code within 5 minutes.
+teleport.classPause	Pause
+teleport.classResume	Resume
+teleport.classPaused	Sharing paused
+teleport.classClose	Close admission
+teleport.classReopen	Reopen with a new code
+teleport.classCert	Ask your administrator to check classroom.crt and classroom.key for this address.
+teleport.classBind	Classroom sharing could not bind its local HTTPS port.
