@@ -28,12 +28,57 @@ jobs:
     if: github.event_name == 'push' && !github.event.deleted
     uses: ./.github/workflows/arch.yml
 
+  bench:
+    if: github.event_name == 'push' && !github.event.deleted
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            binary: vetrune-power-bench
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            binary: vetrune-power-bench.exe
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            binary: vetrune-power-bench
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/power-bench
+      - name: Build and launch Power Bench
+        working-directory: tools/power-bench
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BINARY: ${{ matrix.binary }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          cargo +stable build --locked --release --target "$TARGET" --target-dir target
+          program="./target/$TARGET/release/$BINARY"
+          version=$(awk -F'"' '/^version = / {print $2}' Cargo.toml)
+          [[ -n $version && $("$program" --version | tr -d '\r') == "$version" ]]
+          "$program" --help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-${{ matrix.target }}
+          path: tools/power-bench/target/${{ matrix.target }}/release/${{ matrix.binary }}
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
   prepare:
-    needs: [debian, fedora, arch]
+    needs: [debian, fedora, arch, bench]
     if: >-
       !cancelled() && (
         (github.event_name == 'push' && needs.debian.result == 'success' &&
-         needs.fedora.result == 'success' && needs.arch.result == 'success') ||
+         needs.fedora.result == 'success' && needs.arch.result == 'success' &&
+         needs.bench.result == 'success') ||
         (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
          github.event.workflow_run.head_repository.full_name == github.repository &&
          github.event.workflow_run.head_branch == 'main' &&
@@ -52,7 +97,11 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
-          sparse-checkout: arch/PKGBUILD
+          sparse-checkout: |
+            /arch/PKGBUILD
+            /LICENSE
+            /tools/power-bench/Cargo.toml
+            /tools/power-bench/README*.md
           sparse-checkout-cone-mode: false
       - name: Verify package versions and checksums for one commit
         id: collect
@@ -105,6 +154,26 @@ jobs:
               done
             )
           done
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            tool_version=$(awk -F'"' '/^version = / {print $2}' tools/power-bench/Cargo.toml)
+            [[ $tool_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            kit="Vetrune-Power-Bench-$tool_version"
+            mkdir "$kit"
+            for target in x86_64-unknown-linux-musl x86_64-pc-windows-msvc aarch64-apple-darwin; do
+              gh run download "$GITHUB_RUN_ID" -n "bench-$target" -D "$target"
+              case "$target" in
+                x86_64-unknown-linux-musl) src=vetrune-power-bench; dest=$src ;;
+                x86_64-pc-windows-msvc)    src=vetrune-power-bench.exe; dest=$src ;;
+                aarch64-apple-darwin)      src=vetrune-power-bench; dest=$src-macos-arm64 ;;
+              esac
+              [[ -s "$target/$src" && -f "$target/$src" && ! -L "$target/$src" ]]
+              install -m755 "$target/$src" "$kit/$dest"
+            done
+            cp LICENSE tools/power-bench/{README.md,README.ru.md} "$kit/"
+            (cd "$kit" && sha256sum ./* > SHA256SUMS && sha256sum -c SHA256SUMS)
+            zip -qr "release/$kit.zip" "$kit"
+            unzip -tq "release/$kit.zip"
+          fi
           (cd release && sha256sum ./* > SHA256SUMS && sha256sum -c SHA256SUMS)
           printf 'sha=%s\nversion=%s\nready=true\n' "$sha" "$build" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -2,7 +2,7 @@
 
 **A Rust and Wayland desktop for Linux. Show your slides to the whole class while keeping your notes in a separate window.**
 
-[Download v0.11.0](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.11.0) · [Install on Linux](#install-on-linux) · [Try in Docker](#try-vetrune) · [Русский](README.ru.md)
+[Download v0.11.1](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.11.1) · [Install on Linux](#install-on-linux) · [Try in Docker](#try-vetrune) · [Русский](README.ru.md)
 
 [![A Vetrune Teleport viewer following tab changes in UI Gallery](docs/screenshots/teleport.png)](docs/window-handoff.md)
 
@@ -10,7 +10,7 @@
 
 ## Try Vetrune Teleport
 
-**v0.11.0** offers two experimental ways to share one Wayland window. Open **Window → Vetrune Teleport** or search for Teleport in Applications. Devices must be able to reach each other on the same trusted IPv4 network over Wi-Fi or Ethernet.
+**v0.11.1** offers two experimental ways to share one Wayland window. Open **Window → Vetrune Teleport** or search for Teleport in Applications. Devices must be able to reach each other on the same trusted IPv4 network over Wi-Fi or Ethernet.
 
 | Audience | What viewers need | How to join |
 | --- | --- | --- |
@@ -90,6 +90,10 @@ Built-in apps follow the display that contains the largest part of their window.
 In **Notes**, click **+** or press **Ctrl+N** to start a note. **Aa** previews installed fonts with Cyrillic and Latin glyphs and sets the size for all notes. The choice is saved separately from note content.
 
 ### Laptop setup
+
+[Vetrune Power Bench](tools/power-bench/README.md) measures battery discharge on the same laptop under Vetrune, Windows 10 and Windows 11. Record fixed-duration workloads or time a charge window such as 80% to 20%. Compare repeated runs in a local HTML report.
+
+[Download Power Bench 0.1.0](https://github.com/DanilaSokolov/vetrune/releases/download/v0.11.1/Vetrune-Power-Bench-0.1.0.zip) separately from the desktop packages. The ZIP includes Linux x86_64 and Windows x64 recorders and an Apple Silicon build for offline comparisons.
 
 The Live installer identifies ThinkPad, ASUS ROG and Zephyrus, Dell XPS 13, 15 and 16, Dell G Series, Ninkear S14 Pro / S14 and SDEVICES SDNB-M16iA machines. It proposes packages based on detected devices and the distribution catalog. Review them on the driver page. Auto Boost requests Performance on external power and Power Saver when discharging. Existing profile choices are preserved.
 
@@ -280,8 +284,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.0 1 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.0 1 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.1 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.1 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -309,24 +313,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.11.0-1`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.11.1-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.11.0-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.11.1-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.11.0-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.11.1-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.11.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.11.1-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -335,7 +339,7 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.11.0-1-x86_64.run
+installer=./Vetrune-Debian-0.11.1-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
@@ -383,7 +387,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.11.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.11.0 -m "Vetrune 0.11.0"` followed by `git push origin v0.11.0`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.11.1`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.11.1 -m "Vetrune 0.11.1"` followed by `git push origin v0.11.1`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 

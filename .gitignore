@@ -14,6 +14,8 @@
 /target/
 /viewer/target/
 /tools/wallpapers/target/
+/tools/power-bench/target/
+*.vpb
 /docker/bridge/target/
 /arch/live/installer/target/
 /compositor/target/
