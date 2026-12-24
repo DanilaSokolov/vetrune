@@ -6,8 +6,8 @@
   <action id="org.vetrune.power.manage">
     <description>Manage Vetrune hardware power settings</description>
     <description xml:lang="ru">Управление аппаратными настройками питания Vetrune</description>
-    <message>Authentication is required to change CPU, fan, or battery power settings.</message>
-    <message xml:lang="ru">Для изменения настроек процессора, вентилятора или аккумулятора требуется аутентификация.</message>
+    <message>Authorize a hardware power change or battery session for the selected devices, processor and sleep settings.</message>
+    <message xml:lang="ru">Разрешить изменение питания оборудования или управление выбранными устройствами, процессором и режимом сна до выхода из сеанса.</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>

@@ -34,7 +34,7 @@ teleport.firewall	Нет приглашений? Проверьте изоляц
 teleport.fullscreen	На весь экран
 teleport.stopHint	Закрытие этого окна завершит соединение.
 teleport.classPick	Что показать классу?
-teleport.classPickHint	Выберите окно Wayland. В этой локальной сети смогут подключиться до 30 зрителей.
+teleport.classPickHint	Выберите окно Wayland. Его можно показать до 30 зрителям в этой локальной сети.
 teleport.classPreview	Готово к началу урока
 teleport.classPreviewHint	Проверьте предпросмотр до того, как окно станет доступно зрителям.
 teleport.classStart	Начать урок
@@ -42,11 +42,21 @@ teleport.classLive	Урок идёт
 teleport.classTitle	Окно класса доступно
 teleport.classHint	Передайте эту локальную ссылку ученикам. Они видят только выбранное окно.
 teleport.classCopy	Скопировать ссылку
+teleport.classAddress	Адрес преподавателя
+teleport.classInviteHint	Отправьте HTML-файл через доверенный канал. Код сообщите отдельно.
+teleport.classSaveInvite	Сохранить приглашение
+teleport.classSavingInvite	Сохраняем приглашение…
+teleport.classInviteSaved	Приглашение сохранено
+teleport.classSaveFailed	Не удалось сохранить приглашение
+teleport.classOpenFolder	Открыть папку
+teleport.classOpenFolderFailed	Не удалось открыть папку
 teleport.classCodeHint	Откройте ссылку и введите код в течение 5 минут.
+teleport.classInviteCodeHint	Откройте сохранённое приглашение в Chrome или Chromium и введите код в течение 5 минут.
 teleport.classPause	Пауза
 teleport.classResume	Продолжить
 teleport.classPaused	Показ приостановлен
 teleport.classClose	Закрыть вход
 teleport.classReopen	Открыть с новым кодом
 teleport.classCert	Попросите администратора проверить classroom.crt и classroom.key для выбранного адреса.
-teleport.classBind	Не удалось открыть локальный HTTPS-порт для показа классу.
+teleport.classBind	Не удалось открыть локальный сетевой порт для показа классу.
+teleport.classSecureFailed	Не удалось создать временный защищённый сертификат класса. Попробуйте начать урок ещё раз.

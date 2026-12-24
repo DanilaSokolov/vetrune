@@ -264,6 +264,7 @@ pub(super) struct Outputs {
     pub(super) consecutive_failures: u8,
     // Evaluate only on a profile/layout change, never on a motion event.
     adaptive_profile: Option<u32>,
+    adaptive_retry: Option<(u32, Instant)>,
 }
 type Targets = Option<Vec<Presentation>>;
 fn create(devices: &Devices, modes: &[kms::Output]) -> Result<Vec<Presentation>> {
@@ -304,20 +305,27 @@ impl Outputs {
         devices: &Devices,
         target: &mut Targets,
     ) -> Result<()> {
+        // 30 FPS limits compositing only. Keep the same KMS policy as Power
+        // Saver to avoid a modeset when crossing the low-battery threshold.
+        let display_hz = state.power_hz.max(60);
         if self.previous.is_some()
-            || self.adaptive_profile == Some(state.power_hz)
+            || self.adaptive_profile == Some(display_hz)
+            || self
+                .adaptive_retry
+                .is_some_and(|(hz, retry)| hz == display_hz && Instant::now() < retry)
             || self.modes.is_empty()
             || target.is_none()
             || state.screens.scan.is_some()
         {
             return Ok(());
         }
-        self.adaptive_profile = Some(state.power_hz);
         if std::env::var("VETRUNE_ADAPTIVE_REFRESH").as_deref() == Ok("0") {
+            self.adaptive_profile = Some(display_hz);
             return Ok(());
         }
+        self.adaptive_retry = None;
         let mut next = kms::configure(&self.modes, &self.confirmed)?;
-        kms::adaptive_refresh(&mut next, state.power_hz);
+        kms::adaptive_refresh(&mut next, display_hz);
         if next
             .iter()
             .zip(&self.modes)
@@ -331,9 +339,14 @@ impl Outputs {
                     return Err(err);
                 }
                 eprintln!("Vetrune DRM: keeping previous refresh rates ({err})");
+                // Try again on a later real frame, never on every redraw.
+                self.adaptive_retry = Some((display_hz, Instant::now() + Duration::from_secs(60)));
             }
             state.screens.snapshot.generation = generation;
             state.screens.snapshot.error = error;
+        }
+        if self.adaptive_retry.is_none() {
+            self.adaptive_profile = Some(display_hz);
         }
         // The selector edits the user's mode. The read-only indicator reports
         // the active KMS rate, even after rollback to a temporary mode.
@@ -469,7 +482,8 @@ impl Outputs {
         *target = Some(next);
         // Suppress another attempt at a rejected timing until the user changes
         // profile or the monitor configuration changes.
-        self.adaptive_profile = recovering.then_some(state.power_hz);
+        self.adaptive_profile = recovering.then_some(state.power_hz.max(60));
+        self.adaptive_retry = None;
         let recovered = self.recovery;
         self.publish(state, modes);
         self.sync_dpms(state, devices);
@@ -567,6 +581,7 @@ impl Outputs {
                 self.switch(state, devices, target, next)?;
                 self.previous = Some(old);
                 self.adaptive_profile = None;
+                self.adaptive_retry = None;
                 state.screens.rollback = Some(Instant::now() + Duration::from_secs(15));
             }
             Change::Confirm(_) if self.previous.is_some() => {

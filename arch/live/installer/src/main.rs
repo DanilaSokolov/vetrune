@@ -89,6 +89,7 @@ const BOOTSTRAP: &[&str] = &[
     "brightnessctl",
     "upower",
     "power-profiles-daemon",
+    "iw",
     "xdg-desktop-portal-wlr",
     "grim",
     "slurp",

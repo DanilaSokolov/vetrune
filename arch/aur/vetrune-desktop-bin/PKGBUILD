@@ -76,6 +76,7 @@ optdepends=(
     'brightnessctl: screen backlight'
     'upower: battery and AC events'
     'power-profiles-daemon: system power profiles'
+    'iw: Wi-Fi power saving in Vetrune Power'
     'libpulse: PulseAudio volume controls'
     'vulkan-radeon: AMD Vulkan driver'
     'vulkan-intel: Intel Vulkan driver'

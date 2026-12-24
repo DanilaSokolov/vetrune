@@ -388,6 +388,7 @@ impl Renderer {
         self.update_textures(device, queue, frame);
         let now = Instant::now();
         let eco_glass = self.eco_glass;
+        let shadows = frame.fps_limit != 30;
         let active = frame
             .layers
             .iter()
@@ -570,13 +571,15 @@ impl Renderer {
             };
             let radius = (radius * w / m.to[2].max(1.)).min(w.min(h) * 0.5);
             if window {
-                let intensity = if active == Some(id) { 1. } else { 0.63 };
-                add(
-                    Op::Shadow,
-                    [x - 62., y - 62., w + 124., h + 124.],
-                    full,
-                    [radius, alpha * intensity, w, h],
-                );
+                if shadows {
+                    let intensity = if active == Some(id) { 1. } else { 0.63 };
+                    add(
+                        Op::Shadow,
+                        [x - 62., y - 62., w + 124., h + 124.],
+                        full,
+                        [radius, alpha * intensity, w, h],
+                    );
+                }
                 let sx = w / m.to[2] * ui_scale;
                 let sy = h / m.to[3] * ui_scale;
                 if m.kind == 4 {
@@ -632,7 +635,7 @@ impl Renderer {
             frame.overlay.zip(frame.layers.iter().find(|l| l.kind == 1))
         {
             let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
-            if !frame.flat_overlay {
+            if shadows && !frame.flat_overlay {
                 add(
                     Op::Shadow,
                     [x - 62., y - 62., w + 124., h + 124.],

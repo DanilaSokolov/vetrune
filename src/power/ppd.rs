@@ -15,6 +15,7 @@ const SERVICES: [(&str, &str); 2] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Failure {
     ManagedExternally,
+    Held,
     Unavailable,
     Unsupported,
     Denied,
@@ -111,9 +112,21 @@ async fn run(target: Option<&str>) -> Result<String, Failure> {
             .remove("ActiveProfile")
             .and_then(|v| String::try_from(v).ok())
             .ok_or(Failure::Failed)?;
-        let Some(target) = target.filter(|t| *t != active) else {
+        // Setting ActiveProfile cancels application holds. Defer the change
+        // and let the controller retry on its next normal service check.
+        if let Some(holds) = entries.remove("ActiveProfileHolds") {
+            let holds =
+                Vec::<HashMap<String, OwnedValue>>::try_from(holds).map_err(|_| Failure::Failed)?;
+            if !holds.is_empty() {
+                return Err(Failure::Held);
+            }
+        }
+        let Some(target) = target else {
             return Ok(active);
         };
+        if target == active {
+            return Ok(active);
+        }
         let supported = entries
             .remove("Profiles")
             .and_then(|v| Vec::<HashMap<String, OwnedValue>>::try_from(v).ok())

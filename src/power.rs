@@ -2,9 +2,9 @@
 mod adaptive;
 mod capabilities;
 mod controls;
-mod hardware;
 #[cfg(target_os = "linux")]
 mod daemon;
+mod hardware;
 #[cfg(target_os = "linux")]
 pub(crate) use daemon::serve;
 #[cfg(target_os = "linux")]
@@ -19,13 +19,20 @@ mod indicator;
 #[cfg(target_os = "linux")]
 mod kernel;
 #[cfg(target_os = "linux")]
+mod optimization;
+#[cfg(target_os = "linux")]
+mod optimization_ui;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)] // Only the helper uses raw control paths and Wi-Fi writes.
+mod tuning;
+#[cfg(target_os = "linux")]
 pub(crate) use kernel::wait_event;
 mod sampler;
 pub(crate) mod sensors;
 mod supply;
 #[cfg(target_os = "linux")]
 mod upower;
-pub use history::{Point, recent};
+pub use history::{DischargeMeasurement, Point, recent, recent_discharge};
 pub use indicator::{Indicator, indicator_button};
 pub use supply::{Status, Supply};
 
@@ -104,9 +111,24 @@ impl Sample {
             #[cfg(target_os = "linux")]
             kernel_module: Option<kernel::Info>,
             last_session_report: Option<profile::Report>,
+            measured_discharge: Option<DischargeMeasurement>,
+            #[cfg(target_os = "linux")]
+            battery_session: Option<optimization::Status>,
         }
+        let sample = Self::read(sysfs);
+        let measured_discharge = if sysfs.is_none() && sample.supply.status == Status::Discharging {
+            let mut points = history::recent();
+            points.retain(|p| p.at < sample.unix_seconds);
+            points.push(Point::new(sample.unix_seconds, &sample.supply));
+            history::recent_discharge(points.iter())
+        } else {
+            None
+        };
         Diagnostics {
-            sample: Self::read(sysfs),
+            sample,
+            measured_discharge,
+            #[cfg(target_os = "linux")]
+            battery_session: sysfs.is_none().then(optimization::status),
             laptop_family: crate::laptop::identify(sysfs.unwrap_or(Path::new("/sys"))).1,
             capabilities: capabilities::read(sysfs.unwrap_or(Path::new("/sys"))),
             experimental: profile::experimental(),

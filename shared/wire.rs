@@ -37,6 +37,9 @@ const FULLSCREEN: u32 = 1 << 9;
 // consume the low byte, so these hints do not alter their layer semantics.
 const CURSOR_SHIFT: u32 = 10;
 const CURSOR_MASK: u32 = 0b111 << CURSOR_SHIFT;
+// Bits 13..14 are free between the cursor and tooltip fields in THL1.
+// Zero is the old stream, which only signalled the eco-glass hint.
+const RATE_SHIFT: u32 = 13;
 // Budget enough room for a 5K desktop and multiple overlapping 5K windows.
 const MAX_BYTES: usize = 384 * 1024 * 1024;
 // Compositor-owned IDs, outside the Wayland object ID space.
@@ -78,6 +81,7 @@ pub struct Frame {
     pub overlay: Option<[i32; 4]>,
     pub flat_overlay: bool,
     pub eco_glass: bool,
+    pub fps_limit: u32,
     pub cursor: CursorIcon,
     pub layers: Vec<Layer>,
 }
@@ -173,6 +177,7 @@ impl Frame {
             && self.overlay == other.overlay
             && self.flat_overlay == other.flat_overlay
             && self.eco_glass == other.eco_glass
+            && self.fps_limit == other.fps_limit
             && self.cursor == other.cursor
             && self.layers.len() == other.layers.len()
             && self.layers.iter().zip(&other.layers).all(|(a, b)| {
@@ -229,6 +234,16 @@ impl Frame {
             } else {
                 0
             };
+            let rate = if index == 0 {
+                match self.fps_limit {
+                    30 => 1,
+                    60 => 2,
+                    90 => 3,
+                    _ => 0,
+                }
+            } else {
+                0
+            };
             let len = size(l.width, l.height)?;
             require(len <= remaining && len == l.pixels.len())?;
             remaining -= len;
@@ -243,6 +258,7 @@ impl Frame {
                 l.kind as u32
                     | hint
                     | cursor
+                    | (rate << RATE_SHIFT)
                     | (u32::from(l.tooltip_rows) << 16)
                     | if l.fullscreen { FULLSCREEN } else { 0 },
                 l.hidden as u32,
@@ -286,6 +302,7 @@ impl Frame {
         let mut layers: Vec<Layer> = vec![];
         let mut remaining = MAX_BYTES;
         let mut eco_glass = false;
+        let mut fps_limit = 180;
         let mut cursor = CursorIcon::default();
         for index in 0..count {
             let tooltip_rows;
@@ -301,6 +318,13 @@ impl Frame {
                     let raw = read32(input)?;
                     if index == 0 {
                         eco_glass = raw & ECO_GLASS != 0;
+                        fps_limit = match (raw >> RATE_SHIFT) & 3 {
+                            1 => 30,
+                            2 => 60,
+                            3 => 90,
+                            _ if eco_glass => 60,
+                            _ => 180,
+                        };
                         cursor = CursorIcon::decode((raw & CURSOR_MASK) >> CURSOR_SHIFT);
                     }
                     tooltip_rows = (raw >> 16) as u16;
@@ -353,6 +377,7 @@ impl Frame {
             overlay,
             flat_overlay,
             eco_glass,
+            fps_limit,
             cursor,
             layers,
         })

@@ -165,7 +165,11 @@ pub(super) fn read() -> Option<Supply> {
 
 // Wake the shell's existing sampler on cable changes. Never change a profile
 // directly from the signal payload. If the bus is absent, polling still works.
-pub(super) fn listen(wake: std::sync::Weak<std::sync::mpsc::SyncSender<()>>) {
+pub(super) fn listen(
+    wake: std::sync::Weak<std::sync::mpsc::SyncSender<()>>,
+    subscribed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    use std::sync::atomic::Ordering;
     std::thread::spawn(move || {
         let Ok(bus) = zbus::blocking::Connection::system() else {
             return;
@@ -181,6 +185,11 @@ pub(super) fn listen(wake: std::sync::Weak<std::sync::mpsc::SyncSender<()>>) {
         let Ok(changes) = proxy.receive_signal("PropertiesChanged") else {
             return;
         };
+        // A match rule can be installed even when UPower is absent.
+        let available = proxy
+            .call::<_, _, OwnedValue>("Get", &(UPOWER_INTERFACE, "OnBattery"))
+            .is_ok();
+        subscribed.store(available, Ordering::Relaxed);
         for message in changes {
             let body = message.body();
             let Ok((interface, properties, invalidated)) =
@@ -193,9 +202,14 @@ pub(super) fn listen(wake: std::sync::Weak<std::sync::mpsc::SyncSender<()>>) {
                     .iter()
                     .any(|key| properties.contains_key(key) || invalidated.contains(key))
             {
+                subscribed.store(true, Ordering::Relaxed);
                 let Some(tx) = wake.upgrade() else { break };
                 let _ = tx.try_send(());
             }
+        }
+        subscribed.store(false, Ordering::Relaxed);
+        if let Some(tx) = wake.upgrade() {
+            let _ = tx.try_send(());
         }
     });
 }

@@ -50,10 +50,15 @@ pub(super) enum ClassCommand {
     Pause(bool),
     Admission(bool),
 }
+#[derive(Clone, PartialEq)]
+pub(super) enum ClassAccess {
+    Link(String),
+    Invitation { ip: String, hash: String },
+}
 pub(super) enum Event {
     ClassPreview,
     Classroom {
-        url: String,
+        access: ClassAccess,
         code: String,
         viewers: usize,
         open: bool,
@@ -124,6 +129,7 @@ impl Session {
                     eprintln!("Vetrune Teleport: {e}");
                     let key = match e.to_string().as_str() {
                         "class-cert" => "teleport.classCert",
+                        "class-identity" => "teleport.classSecureFailed",
                         "class-bind" => "teleport.classBind",
                         "timeout" => "teleport.timeout",
                         "compositor" => "teleport.compositor",
@@ -173,6 +179,10 @@ fn epoch() -> Result<String> {
 }
 fn socket(lan: &Lan, port: u16) -> Result<Socket> {
     let sock = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+    sock.set_reuse_address(true)?;
+    bind_local(sock, lan, port)
+}
+fn bind_local(sock: Socket, lan: &Lan, port: u16) -> Result<Socket> {
     sock.bind_device(Some(lan.name.as_bytes()))?;
     // Ask Linux to reject gateway routes even if policy routing changes mid-stream.
     let enabled: libc::c_int = 1;
@@ -190,7 +200,6 @@ fn socket(lan: &Lan, port: u16) -> Result<Socket> {
         return Err(std::io::Error::last_os_error().into());
     }
     sock.set_ttl_v4(1)?;
-    sock.set_reuse_address(true)?;
     sock.bind(&SocketAddrV4::new(lan.ip, port).into())?;
     Ok(sock)
 }

@@ -2,7 +2,7 @@
 
 **A Rust and Wayland desktop for Linux. Show your slides to the whole class while keeping your notes in a separate window.**
 
-[Download v0.10.0](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.10.0) · [Install on Linux](#install-on-linux) · [Try in Docker](#try-vetrune) · [Русский](README.ru.md)
+[Download v0.11.0](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.11.0) · [Install on Linux](#install-on-linux) · [Try in Docker](#try-vetrune) · [Русский](README.ru.md)
 
 [![A Vetrune Teleport viewer following tab changes in UI Gallery](docs/screenshots/teleport.png)](docs/window-handoff.md)
 
@@ -10,12 +10,12 @@
 
 ## Try Vetrune Teleport
 
-**v0.10.0** offers two experimental ways to share one Wayland window. Open **Window → Vetrune Teleport** or search for Teleport in Applications. Devices must be able to reach each other on the same trusted IPv4 network over Wi-Fi or Ethernet.
+**v0.11.0** offers two experimental ways to share one Wayland window. Open **Window → Vetrune Teleport** or search for Teleport in Applications. Devices must be able to reach each other on the same trusted IPv4 network over Wi-Fi or Ethernet.
 
 | Audience | What viewers need | How to join |
 | --- | --- | --- |
 | [One other computer](docs/window-handoff.md) | Vetrune with Teleport | Compare six digits on both screens |
-| [A class of up to 30](docs/teleport-classroom.md) | A browser that trusts the presenter’s certificate | Open the local HTTPS link and enter eight digits |
+| [A class of up to 30](docs/teleport-classroom.md) | Chrome or Chromium for the invitation, or a browser with school trust for HTTPS | Open the invitation or managed link and enter eight digits |
 
 ### Share with another computer
 
@@ -25,19 +25,19 @@
 
 ### Present to a class
 
-Students only need a browser. An administrator first needs to [provision a trusted certificate for the presenter’s local IP](docs/teleport-classroom.md#set-up-the-presenting-computer). If a browser warns about the certificate, stop and check the setup.
+**New in v0.11.0** · Start a lesson without installing a certificate. Send the HTML invitation through a trusted channel and give students the eight-digit code separately. Schools with a [managed certificate](docs/teleport-classroom.md#set-up-the-presenting-computer) can still use the HTTPS link.
 
 1. Choose **Classroom**, select the window and review the preview. Click **Start class** to open the local server.
-2. Give students the link and the code separately. Admission closes after five minutes or when all 30 seats are taken. Reopen with a new code if seats are available.
+2. Click **Save invitation** and send the HTML file from `~/Downloads` through a trusted channel. Students open it locally in Chrome or Chromium. Give them the eight-digit code separately. The same code works with the managed link. Admission closes after five minutes or once 30 seats are taken.
 3. **Close admission** keeps current viewers connected. **Pause** clears the picture and keeps connections open. **Stop sharing** disconnects everyone and closes the server.
 
 [![Presenter controls with 30 connected viewers and admission closed](docs/screenshots/teleport-classroom.png)](docs/screenshots/teleport-classroom.png)
 
-*On an isolated network, 30 software clients received frames and a 31st could not join. We tested the browser interface separately in Chromium. [Tell us how it works on classroom Wi-Fi](https://github.com/DanilaSokolov/vetrune/issues/new) with the browsers and device count you tried. Keep your code private.*
+*On an isolated network, 30 Chromium tabs joined using an invitation. A 31st was refused. [Tell us how it works on classroom Wi-Fi](https://github.com/DanilaSokolov/vetrune/issues/new) with the browsers and device count you tried. Keep invitations and codes private.*
 
 **When does Teleport run?** It starts on demand. Classroom captures frames from the first viewer’s arrival until the last viewer leaves, except during pauses. Minimizing Teleport keeps sharing active. Closing Teleport exits the process.
 
-**Can’t connect?** Check whether the Wi-Fi network isolates devices. Paired sharing uses UDP 39741 and TCP 39742. Classroom uses TCP 39743. Allow only trusted local peers. Never forward these ports to the internet.
+**Can’t connect?** Check whether the Wi-Fi network isolates devices. Paired sharing uses UDP 39741 and TCP 39742. Classroom uses UDP 39743 for the invitation or TCP 39743 for managed HTTPS. Allow only trusted local peers. Never forward these ports to the internet.
 
 **What can viewers see?** The app runs on the presenter’s computer. Both modes send the selected window over TLS 1.3 without remote input, audio or clipboard access. Viewers can see and record anything drawn inside that window, including in-app messages. The shared classroom code grants access without identifying individual students.
 
@@ -51,7 +51,7 @@ Students only need a browser. An administrator first needs to [provision a trust
 
 Preview a full Wayland session in your browser with Docker, or install Vetrune alongside your current desktop on **Debian 13, Fedora 44 or Arch Linux**. Direct sessions use DRM/KMS and Vulkan. The [native preview](#in-a-native-gpu-window) uses wgpu with Vulkan on Linux or Metal on macOS.
 
-**Also in v0.10.0** · The [audio mixer](#audio-and-connections) now follows sound server events, and Vetrune Power adds opt-in laptop controls.
+**Vetrune Power** · [Maximum battery life](docs/laptops.md#experimental-vetrune-power) limits compositing to 30 FPS and simplifies window effects. Review the [optional hardware controls](docs/laptops.md#battery-session) before enabling them on your laptop.
 
 **Have ten minutes on a Linux laptop?** Try two-finger scrolling after suspend, move an X11 window to an external display, or unplug a charger on a 120–180 Hz panel. [Report one result](https://github.com/DanilaSokolov/vetrune/issues/new?template=hardware-report.yml), including what worked. See [how to test without replacing your desktop](CONTRIBUTING.md#test-on-linux-hardware).
 
@@ -95,7 +95,11 @@ The Live installer identifies ThinkPad, ASUS ROG and Zephyrus, Dell XPS 13, 15 a
 
 Run `desktop --hardware-json` for the detected hardware and candidate packages, or `desktop --power-json` to inspect the current power plan. See [laptop setup and hardware validation](docs/laptops.md) for limits and the release checklist.
 
+**Maximum battery life** (`desktop --power-profile endurance`) caps compositing at 30 FPS and skips window shadows. Automatic modes use the same limit at 15% battery while draining. See **System Monitor → Energy** or `measured_discharge` in the JSON output for estimated average watts over 5–60 minutes of continuous discharge. See [measurement limits](MEASUREMENTS.md).
+
 **Experimental Vetrune Power** is off by default. Enable it in **Settings → Power** to start the Vetrune-only session helper, inspect CPU and firmware capabilities and choose **Adaptive**. The switch takes effect without signing out. [Power profiles and rollback](docs/laptops.md#experimental-vetrune-power) describes the policy and its limits. The optional [Linux kernel module](linux/vetrune_power/README.md) wakes the sampler on power supply and resume events.
+
+**[Optional power tuning](docs/laptops.md#battery-session)** applies selected controls during battery discharge in Power Saver. Choose PCIe, USB cameras, Wi-Fi, NVMe, idle secondary graphics, CPU energy preference, boost limits or deep sleep. Each option requires driver support. Authorize one session in Settings and stop it to restore previous values.
 
 The [hardware controls](docs/laptops.md#manual-hardware-controls) panel detects CPU frequency policies, battery charging thresholds, firmware profiles and fan speeds. Supported ThinkPads also offer a 30-second cooling boost. Manual changes require administrator approval through Polkit. Record the original values before changing them. Turning off the experiment does not undo hardware changes.
 
@@ -276,8 +280,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.10.0 1 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.10.0 1 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.0 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.0 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -305,24 +309,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.10.0-1`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.11.0-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.10.0-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.11.0-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.10.0-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.11.0-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.10.0-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.11.0-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -331,7 +335,7 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.10.0-1-x86_64.run
+installer=./Vetrune-Debian-0.11.0-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
@@ -379,7 +383,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.10.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.10.0 -m "Vetrune 0.10.0"` followed by `git push origin v0.10.0`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.11.0`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.11.0 -m "Vetrune 0.11.0"` followed by `git push origin v0.11.0`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 
@@ -414,8 +418,8 @@ When reporting a graphics issue, include the launch mode, distribution, GPU, dri
 
 See the [desktop usability checklist](TODO.md) for the proposed milestones. The version numbers describe a working plan and may change after testing.
 
-- [ ] **v0.10.0** — simplify Settings, improve network diagnostics and reduce idle audio mixer CPU usage.
-- [ ] **v0.11.0** — connect shared folders, print documents and scan to PDF.
+- [ ] Simplify Settings, improve network diagnostics and reduce idle audio mixer CPU usage.
+- [ ] Connect shared folders, print documents and scan to PDF.
 - [ ] **v0.12.0** — discover nearby devices and transfer files with the recipient's consent.
 - [ ] **v0.13.0** — present to a projector or share a screen or window with a class.
 - [ ] **v0.14.0** — switch between home, school and office settings and integrate SSH with Files.

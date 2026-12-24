@@ -2,7 +2,11 @@ use super::{Status, Supply, sampler::Backend};
 use crate::i18n::tr;
 use eframe::egui::*;
 use std::{
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -29,16 +33,21 @@ impl Indicator {
             let (wake, commands) = mpsc::sync_channel(1);
             let wake = Arc::new(wake);
             let events = Arc::downgrade(&wake);
+            let subscribed = Arc::new(AtomicBool::new(false));
             #[cfg(target_os = "linux")]
-            super::upower::listen(events.clone());
+            super::upower::listen(events.clone(), subscribed.clone());
             self.wake = Some(wake);
             let (tx, rx) = mpsc::channel();
             let ctx = ctx.clone();
             thread::spawn(move || {
                 let mut backend = Backend::default();
+                #[cfg(target_os = "linux")]
+                let mut tuning = super::optimization::Manager::new();
                 let mut previous = Supply::default();
                 loop {
                     let (value, report, track_load) = backend.sample(&events);
+                    #[cfg(target_os = "linux")]
+                    tuning.update(&value, report, &events);
                     let present = value.batteries > 0;
                     if value != previous || report.is_some() {
                         let changed = value.charge() != previous.charge()
@@ -60,6 +69,14 @@ impl Indicator {
                         _ if track_load => 5,
                         (false, _) => 90,
                         (_, Status::Full | Status::Idle) => 60,
+                        // Sample at the history cadence while the event path is
+                        // live. Keep shorter intervals near the low-charge policy.
+                        (_, Status::Discharging)
+                            if subscribed.load(Ordering::Relaxed)
+                                && previous.percent.is_some_and(|p| p > 20.) =>
+                        {
+                            60
+                        }
                         (_, Status::Discharging) => 30,
                         _ => 15,
                     };

@@ -356,6 +356,7 @@ impl Plan {
     pub fn fresh_install(&mut self, os: Os) {
         if self.hardware.battery {
             self.suggested.insert("upower");
+            self.suggested.insert("iw");
             self.suggested.insert(match os {
                 Os::Fedora => "tuned-ppd",
                 Os::Debian | Os::Arch => "power-profiles-daemon",

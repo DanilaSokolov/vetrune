@@ -1,7 +1,7 @@
 //! Detailed measurements are requested by a visible panel only. All D-Bus,
 //! sysfs and history I/O runs outside egui, including the first sample.
 use super::{INK, MUTED, rgb, text, tr};
-use crate::power::{Point, Sample, Status};
+use crate::power::{DischargeMeasurement, Point, Sample, Status};
 use eframe::egui::*;
 use std::collections::BTreeMap;
 
@@ -12,6 +12,7 @@ const BLUE: u32 = 0x316bd7;
 pub(super) struct Panel {
     current: Option<Sample>,
     history: BTreeMap<u64, Point>,
+    measurement: Option<DischargeMeasurement>,
     day: bool,
     watts: bool,
 }
@@ -32,6 +33,7 @@ impl Panel {
             }
             minute.replace(*at / 60) != Some(*at / 60)
         });
+        self.measurement = crate::power::recent_discharge(self.history.values());
         self.current = Some(sample);
     }
     pub(super) fn show(&mut self, ui: &mut Ui, r: Rect) {
@@ -112,11 +114,26 @@ impl Panel {
             (Some(now), _) => format!("{now:.1} {}", tr("power.wh")),
             _ => "—".into(),
         };
+        let measured = self
+            .measurement
+            .map(|value| {
+                format!(
+                    "{:.1} {} · {:.2} {} · {:.0} {}",
+                    value.average_watts,
+                    tr("power.watt"),
+                    value.watt_hours,
+                    tr("power.wh"),
+                    value.minutes,
+                    tr("power.minute"),
+                )
+            })
+            .unwrap_or_else(|| "—".into());
         let details = [
             (tr("Power source"), source.to_owned()),
             (s.rate_label(), s.rate()),
             (s.time_label(), s.time()),
             (tr("Energy stored"), energy),
+            (tr("Measured battery use"), measured),
             (
                 tr("Battery health"),
                 s.health
@@ -139,7 +156,11 @@ impl Panel {
                 pos2(body.right(), row.y),
                 Align2::RIGHT_CENTER,
                 v,
-                13.5,
+                if k == tr("Measured battery use") {
+                    12.
+                } else {
+                    13.5
+                },
                 rgb(INK),
             );
         }

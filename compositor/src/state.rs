@@ -133,7 +133,7 @@ pub struct Smallvil {
 
 impl Smallvil {
     pub(crate) fn eco_glass(&self) -> bool {
-        self.power_hz == 60
+        self.power_hz <= 60
     }
 
     pub(crate) fn client(&self, program: &str) -> std::process::Command {

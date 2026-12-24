@@ -444,7 +444,7 @@ fn main() -> eframe::Result {
             .unwrap_or_default();
         if let Err(error) = power::select_profile(mode) {
             eprintln!(
-                "Vetrune Power: {error}\nUsage: desktop --power-profile automatic|auto-boost|adaptive|power-saver|balanced|performance"
+                "Vetrune Power: {error}\nUsage: desktop --power-profile automatic|auto-boost|adaptive|power-saver|endurance|balanced|performance"
             );
             std::process::exit(1)
         }

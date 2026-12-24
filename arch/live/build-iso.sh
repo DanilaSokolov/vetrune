@@ -138,7 +138,7 @@ required_packages=(
     hwdata xorg-xauth xorg-xwayland xwayland-satellite xdotool cage dbus wayland libdrm libinput seatd mesa vulkan-icd-loader
     libxkbcommon-x11 vulkan-swrast vulkan-intel vulkan-radeon vulkan-nouveau vulkan-tools mesa-utils fontconfig
     pipewire pipewire-pulse wireplumber libpulse
-    bluez bluez-utils brightnessctl upower power-profiles-daemon
+    bluez bluez-utils brightnessctl upower power-profiles-daemon iw
     xdg-desktop-portal-wlr grim slurp wayland-utils xorg-xdpyinfo noto-fonts noto-fonts-emoji noto-fonts-cjk
     pacman-contrib fakeroot glib2
 )

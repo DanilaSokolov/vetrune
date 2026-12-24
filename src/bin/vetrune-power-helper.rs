@@ -1,8 +1,18 @@
-//! Single privileged operation per polkit authorization. Never accept paths,
-//! environment overrides, user configuration or shell commands.
+//! One operation or one scoped battery session per Polkit authorization.
+//! Never accept paths, environment overrides, configuration or shell commands.
 #[cfg(target_os = "linux")]
 #[path = "../power/hardware.rs"]
 mod hardware;
+#[cfg(target_os = "linux")]
+#[path = "../power/tuning/lease.rs"]
+mod lease;
+#[cfg(target_os = "linux")]
+#[path = "../power/supply.rs"]
+mod supply;
+#[cfg(target_os = "linux")]
+#[path = "../power/tuning/mod.rs"]
+#[allow(dead_code)] // The UI also compiles this inventory for display.
+mod tuning;
 
 #[cfg(not(target_os = "linux"))]
 fn main() {
@@ -181,6 +191,10 @@ mod linux {
             .iter()
             .map(|s| s.to_str().filter(|s| s.len() <= 64).ok_or(Invalid))
             .collect::<Result<_>>()?;
+        if let ["battery-session", mask] = args.as_slice() {
+            let mask = mask.parse::<u8>().ok().filter(|m| *m != 0).ok_or(Invalid)?;
+            return super::lease::run(mask);
+        }
         // Root-owned runtime directory. Never use a per-user lock or /tmp.
         let lock = OpenOptions::new()
             .create(true)

@@ -2,7 +2,7 @@
 # The checkout is intentionally not declared as a source archive: prepare() copies
 # only the Cargo crates and runtime files needed for this package into $srcdir.
 pkgname=vetrune-desktop
-pkgver=0.10.0
+pkgver=0.11.0
 pkgrel=1
 backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
@@ -79,6 +79,7 @@ optdepends=(
     'brightnessctl: screen backlight'
     'upower: battery and AC events'
     'power-profiles-daemon: system power profiles'
+    'iw: Wi-Fi power saving in Vetrune Power'
     'libpulse: PulseAudio volume controls'
     'vulkan-radeon: AMD Vulkan driver'
     'vulkan-intel: Intel Vulkan driver'

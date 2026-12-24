@@ -337,6 +337,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     if let Some(value) = line.trim().strip_prefix("power-fps ") {
                         let result = match value.trim() {
+                            "30" => Some(30),
                             "60" => Some(60),
                             "90" => Some(90),
                             "180" => Some(180),

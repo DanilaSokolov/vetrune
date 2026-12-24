@@ -32,16 +32,20 @@ type ViewerSocket = WebSocket<SecureStream>;
 
 /// The browser page is compiled into the binary so the classroom service has
 /// no CDN, font, analytics, or other network dependency.
-const VIEWER: &str = include_str!("viewer.html");
+pub(super) const VIEWER: &str = include_str!("viewer.html");
 
-fn config_dir() -> PathBuf {
-    if let Some(value) = std::env::var_os("XDG_CONFIG_HOME") {
-        return PathBuf::from(value).join("vetrune/teleport");
+fn config_dir() -> io::Result<PathBuf> {
+    if let Some(root) = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        return Ok(root.join("vetrune/teleport"));
     }
     std::env::var_os("HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".config/vetrune/teleport")
+        .filter(|p| p.is_absolute())
+        .map(|root| root.join(".config/vetrune/teleport"))
+        .ok_or_else(|| io::Error::other("no configuration directory"))
 }
 
 #[cfg(unix)]
@@ -69,14 +73,20 @@ fn ensure_private_key(path: &std::path::Path) -> io::Result<()> {
 /// Load the user-provided certificate chain and private key.
 ///
 /// The key is never generated, silently replaced, or accepted when its file is
-/// readable by another user.  Operators must provision
-/// `classroom.crt` and `classroom.key` in the Vetrune configuration directory.
+/// readable by another user. Only an absent pair selects offline invitations.
+/// A broken or partial managed configuration must still produce an error.
 pub(super) fn config(
     ip: std::net::Ipv4Addr,
-) -> Result<Arc<ServerConfig>, Box<dyn std::error::Error>> {
-    let directory = config_dir();
+) -> Result<Option<Arc<ServerConfig>>, Box<dyn std::error::Error>> {
+    let directory = config_dir()?;
     let certificate_path = directory.join("classroom.crt");
     let key_path = directory.join("classroom.key");
+    let absent = |path: &std::path::Path| {
+        fs::symlink_metadata(path).is_err_and(|err| err.kind() == std::io::ErrorKind::NotFound)
+    };
+    if absent(&certificate_path) && absent(&key_path) {
+        return Ok(None);
+    }
     ensure_private_key(&key_path)?;
     let certificate_pem = fs::read(&certificate_path)?;
     let key_pem = zeroize::Zeroizing::new(fs::read(&key_path)?);
@@ -97,7 +107,7 @@ pub(super) fn config(
             .with_no_client_auth()
             .with_single_cert(certificates, key)?;
     server.alpn_protocols = vec![b"http/1.1".to_vec()];
-    Ok(Arc::new(server))
+    Ok(Some(Arc::new(server)))
 }
 
 fn write_http(

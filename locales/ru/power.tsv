@@ -40,19 +40,23 @@ power.title	Электропитание
 power.heading	Профиль питания
 power.auto	Автоматический
 power.saver	Экономия
+power.endurance	Максимальная автономность
+power.endurance.help	Без теней окон · До 30 FPS даже от сети
+power.low_reserve	Низкий заряд · До 30 FPS до прекращения разряда или достижения 20%
 power.balanced	Баланс
 power.performance	Производительность
 power.auto_boost	Автоускорение
-power.auto.help	От сети — «Баланс», от батареи — «Экономия»
+power.auto.help	От сети «Баланс» · При разряде «Экономия» · При 15% до 30 FPS
 power.saver.help	Облегчённый Liquid Glass · До 60 FPS
 power.balanced.help	Повседневная работа · До 90 FPS
 power.performance.help	Высокая нагрузка · До 180 FPS
-power.auto_boost.help	180 FPS от сети · 60 FPS при разрядке · 90 FPS при неизвестном состоянии
+power.auto_boost.help	От сети 180 FPS · При разряде 60 FPS · При 15% до 30 FPS
 power.save_error	Не удалось сохранить профиль питания.
 power.wait	Ожидание применения профиля в сеансе Vetrune.
 power.no_compositor	Композитор не подтвердил лимит кадров.
 power.external	В Linux активен другой режим. Нажмите на профиль ещё раз для повторной попытки.
 power.managed_externally	Питанием управляет TLP или auto-cpufreq. Vetrune меняет только частоту кадров рабочего стола.
+power.held	Приложение временно удерживает системный профиль. Vetrune повторит попытку после его освобождения.
 power.unavailable	Служба профилей питания Linux недоступна.
 power.unsupported	На этом устройстве Linux не поддерживает выбранный профиль.
 power.denied	Linux отклонил запрос на смену профиля.
@@ -86,7 +90,7 @@ power.experimental	Экспериментальный Vetrune Power
 power.experimental.help	Добавляет адаптивный профиль, службу сеанса и ручные настройки оборудования. При отключении адаптивный профиль сменится автоматическим.
 power.invalid_cpu	Минимальная частота не может быть выше максимальной.
 power.daemon.active	Служба Vetrune Power работает
-power.daemon.fallback	Служба недоступна. Работает обычное управление питанием. Для повтора выключите и включите экспериментальный режим.
+power.daemon.fallback	Работает обычное управление питанием. Vetrune повторит запуск службы автоматически.
 power.adaptive	Адаптивный
 power.adaptive.help	От сети — по нагрузке CPU, при разряде — экономия
 power.kernel.active	Уведомления ядра Vetrune Power подключены
@@ -114,3 +118,34 @@ power.partial	Не удалось подтвердить возврат исхо
 power.busy	Уже выполняется другая операция с оборудованием.
 power.auth	Нет подтверждения. Проверьте, запущен ли агент Polkit.
 power.write_failed	Драйвер не подтвердил новые значения. Проверьте текущие настройки.
+Measured battery use	Среднее
+power.optimize.heading	Дополнительная экономия энергии
+power.optimize.summary	Выберите устройства для экономии заряда до выхода из системы. Изменения действуют в режиме экономии при разряде батареи. При смене режима Vetrune попытается вернуть прежние значения.
+power.optimize.status	Сеанс
+power.optimize.apply	Применить выбранное
+power.optimize.stop	Отключить и вернуть настройки
+power.optimize.unsupported	Недоступно
+power.optimize.aspm	Энергосбережение PCIe
+power.optimize.usb	Усыплять USB-камеры в простое
+power.optimize.wifi	Экономия Wi-Fi
+power.optimize.nvme	Разрешить переход NVMe в режим ожидания
+power.optimize.gpu	Усыплять вторую видеокарту в простое
+power.optimize.epp	Отдать приоритет экономии энергии процессора
+power.optimize.boost	Ограничить ускорение процессора
+power.optimize.sleep	Предпочитать глубокий сон при приостановке
+power.optimize.sleep_warning	Глубокий сон может работать по-разному на прошивках. Сначала проверьте приостановку и возобновление работы.
+power.optimize.wifi_warning	Экономия Wi-Fi может увеличить задержку или прервать соединение.
+power.optimize.iw	Для изменения Wi-Fi нужна утилита iw.
+power.optimize.unavailable	Настройка недоступна без авторизации, совместимого сеанса и подходящего драйвера.
+power.optimize.phase.off	Выключено
+power.optimize.phase.authorizing	Запрос подтверждения…
+power.optimize.phase.waiting	Ожидание разряда в режиме экономии
+power.optimize.phase.saving	Экономия включена
+power.optimize.phase.blocked	Изменения приостановлены системным профилем
+power.optimize.phase.failed	Не удалось применить изменения
+power.optimize.phase.denied	В подтверждении отказано
+power.optimize.phase.conflict	Другой сеанс уже управляет оборудованием
+power.optimize.phase.restore_failed	Не удалось восстановить все значения
+power.optimize.phase.stopping	Остановка…
+power.optimize.details	Устройства и значения при включении
+power.optimize.phase.light	Экономия включена, ограничения CPU временно сняты

@@ -1,6 +1,6 @@
 pkgbase = vetrune-desktop-git
 	pkgdesc = Vetrune Desktop native Linux session
-	pkgver = 0.10.0
+	pkgver = 0.11.0
 	pkgrel = 1
 	url = https://github.com/DanilaSokolov/vetrune
 	arch = x86_64
@@ -73,6 +73,7 @@ pkgbase = vetrune-desktop-git
 	optdepends = brightnessctl: screen backlight
 	optdepends = upower: battery and AC events
 	optdepends = power-profiles-daemon: system power profiles
+	optdepends = iw: Wi-Fi power saving in Vetrune Power
 	optdepends = libpulse: PulseAudio volume controls
 	optdepends = vulkan-radeon: AMD Vulkan driver
 	optdepends = vulkan-intel: Intel Vulkan driver

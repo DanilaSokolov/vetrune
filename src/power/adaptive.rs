@@ -1,4 +1,4 @@
-//! Only the opted-in Adaptive policy on confirmed AC samples aggregate CPU load.
+//! CPU demand uses existing sample wakeups. No independent polling timer.
 use super::{Status, Supply};
 use std::{
     fs,
@@ -41,6 +41,15 @@ impl Load {
             *self = Self::default();
             return false;
         }
+        self.update(20)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn battery_busy(&mut self) -> bool {
+        self.update(125)
+    }
+
+    fn update(&mut self, max_gap: u64) -> bool {
         let now = Instant::now();
         if self
             .ticks
@@ -55,7 +64,7 @@ impl Load {
         let Some((at, t0, i0)) = self.ticks.replace((now, total, idle)) else {
             return false;
         };
-        if total <= t0 || idle < i0 || now.duration_since(at) > Duration::from_secs(20) {
+        if total <= t0 || idle < i0 || now.duration_since(at) > Duration::from_secs(max_gap) {
             self.consecutive = 0;
             self.boosted = false;
             return false;

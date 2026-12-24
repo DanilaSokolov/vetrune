@@ -34,7 +34,7 @@ teleport.firewall	No invitations? Check Wi-Fi client isolation and firewall port
 teleport.fullscreen	Full screen
 teleport.stopHint	Closing this window ends the connection.
 teleport.classPick	What would you like to show to the class?
-teleport.classPickHint	Choose one Wayland window. Up to 30 viewers can join from this local network.
+teleport.classPickHint	Choose one Wayland window. You can share it with up to 30 viewers on this local network.
 teleport.classPreview	Ready to start the class
 teleport.classPreviewHint	Review the preview before making the window available to viewers.
 teleport.classStart	Start class
@@ -42,11 +42,21 @@ teleport.classLive	Classroom live
 teleport.classTitle	Your class window is live
 teleport.classHint	Share this local link with your students. They only see the selected window.
 teleport.classCopy	Copy link
+teleport.classAddress	Presenter address
+teleport.classInviteHint	Send the HTML file through a trusted channel. Give students the code separately.
+teleport.classSaveInvite	Save invitation
+teleport.classSavingInvite	Saving invitation…
+teleport.classInviteSaved	Invitation saved
+teleport.classSaveFailed	Could not save invitation
+teleport.classOpenFolder	Open folder
+teleport.classOpenFolderFailed	Could not open the folder
 teleport.classCodeHint	Open the link and enter this code within 5 minutes.
+teleport.classInviteCodeHint	Open the saved invitation in Chrome or Chromium and enter this code within 5 minutes.
 teleport.classPause	Pause
 teleport.classResume	Resume
 teleport.classPaused	Sharing paused
 teleport.classClose	Close admission
 teleport.classReopen	Reopen with a new code
 teleport.classCert	Ask your administrator to check classroom.crt and classroom.key for this address.
-teleport.classBind	Classroom sharing could not bind its local HTTPS port.
+teleport.classBind	Classroom sharing could not bind its local network port.
+teleport.classSecureFailed	A temporary secure classroom certificate could not be created. Try starting the class again.

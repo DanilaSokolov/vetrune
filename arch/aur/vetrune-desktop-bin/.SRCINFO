@@ -69,6 +69,7 @@ pkgbase = vetrune-desktop-bin
 	optdepends = brightnessctl: screen backlight
 	optdepends = upower: battery and AC events
 	optdepends = power-profiles-daemon: system power profiles
+	optdepends = iw: Wi-Fi power saving in Vetrune Power
 	optdepends = libpulse: PulseAudio volume controls
 	optdepends = vulkan-radeon: AMD Vulkan driver
 	optdepends = vulkan-intel: Intel Vulkan driver

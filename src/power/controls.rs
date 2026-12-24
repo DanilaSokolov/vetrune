@@ -26,6 +26,12 @@ pub(super) struct Panel {
     limits: [u64; 2],
     charge: [Option<u64>; 2],
     platform: String,
+    #[cfg(target_os = "linux")]
+    selected: u8,
+    #[cfg(target_os = "linux")]
+    session_watch: crate::watch::Watch,
+    #[cfg(target_os = "linux")]
+    session: super::optimization::Status,
 }
 
 fn execute(args: Args) -> &'static str {
@@ -114,6 +120,15 @@ impl Panel {
         let busy = self.busy();
         let mut command = None;
         let mut refresh = false;
+        #[cfg(target_os = "linux")]
+        if let Some(path) = super::optimization::path(false)
+            && self.session_watch.update(ui.ctx(), &[path])
+        {
+            self.session = super::optimization::status();
+            if self.session.selected != 0 {
+                self.selected = self.session.selected;
+            }
+        }
         card.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
@@ -137,6 +152,8 @@ impl Panel {
                     .iter()
                     .any(|b| b.start_writable || b.end_writable)
                 || hw.fans.iter().any(|f| f.writable);
+            #[cfg(target_os = "linux")]
+            let writable = writable || !data.optimizations.is_empty();
             ui.weak(tr(if !writable {
                 "power.read_only"
             } else if managed {
@@ -147,6 +164,8 @@ impl Panel {
                 "power.manual_help"
             }));
             let enabled = installed && !busy && !managed;
+            #[cfg(target_os = "linux")]
+            let enabled = enabled && self.session.selected == 0;
             if hw.cpus.is_empty()
                 && let Some(driver) = &data.cpu_scaling_driver
             {
@@ -268,12 +287,27 @@ impl Panel {
                 && hw.fans.is_empty()
                 && hw.batteries.is_empty()
                 && hw.platform_profile.is_none()
+                && !writable
             {
                 ui.label(tr("power.not_detected"));
             }
             if let Some(key) = self.status {
                 ui.separator();
                 ui.label(tr(key));
+            }
+            #[cfg(target_os = "linux")]
+            {
+                ui.separator();
+                if let Some(selection) = super::optimization_ui::show(
+                    ui,
+                    &mut self.selected,
+                    &data.optimizations,
+                    &self.session,
+                    enabled && super::optimization::path(true).is_some(),
+                ) && super::optimization::request(selection).is_err()
+                {
+                    self.status = Some("power.save_error");
+                }
             }
         });
         if command.is_some() || refresh {

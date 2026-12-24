@@ -32,6 +32,7 @@ struct Material {
     clip: GlesTexProgram,
     lens: GlesTexProgram,
     scratch: Option<GlesTexture>,
+    shadows: bool,
     screen: Size<i32, Physical>,
 }
 impl Material {
@@ -75,6 +76,7 @@ impl Material {
             clip,
             lens,
             scratch: None,
+            shadows: true,
             screen,
         })
     }
@@ -85,6 +87,9 @@ impl Material {
         radius: f32,
         alpha: f32,
     ) -> Result<(), GlesError> {
+        if !self.shadows {
+            return Ok(());
+        }
         let dst = Rect::new(
             (r.loc.x - 62, r.loc.y - 62).into(),
             (r.size.w + 124, r.size.h + 124).into(),
@@ -434,6 +439,12 @@ impl Scene {
         if size != self.material.screen {
             self.material = Material::new(r, size)?;
             self.cache = None;
+            self.cache_dirty = true;
+            self.dirty = true;
+        }
+        let shadows = state.power_hz != 30;
+        if self.material.shadows != shadows {
+            self.material.shadows = shadows;
             self.cache_dirty = true;
             self.dirty = true;
         }

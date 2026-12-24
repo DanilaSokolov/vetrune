@@ -1,8 +1,7 @@
 //! Read-only power-control capabilities exposed by Linux sysfs.
 //!
-//! This module only inspects policy and battery files.  It never writes to
-//! sysfs, starts a helper, or opens a GPU device, so a capability refresh is
-//! safe to run from the desktop's telemetry path.
+//! Only the hardware card and explicit diagnostics enumerate controls. Live
+//! Wi-Fi detection may run iw, never in the periodic battery sampler.
 
 use serde::Serialize;
 use std::{
@@ -22,6 +21,10 @@ pub(crate) struct Capabilities {
     pub(crate) hardware: super::hardware::Hardware,
     /// Whether at least one battery exposes a charge threshold control.
     pub(crate) charge_thresholds: bool,
+    #[cfg(target_os = "linux")]
+    pub(crate) optimizations: Vec<super::tuning::Knob>,
+    #[cfg(target_os = "linux")]
+    pub(crate) iw_installed: Option<bool>,
 }
 
 /// Read capabilities below a Linux sysfs mount, normally `/sys`.
@@ -34,12 +37,17 @@ pub(super) fn read(root: &Path) -> Capabilities {
         .map(|value| words(&value))
         .unwrap_or_default();
 
+    let hardware = super::hardware::scan(root);
     Capabilities {
         cpu_scaling_driver: policy_file("scaling_driver"),
         epp: policy_file("energy_performance_preference"),
         epp_available,
-        hardware: super::hardware::scan(root),
-        charge_thresholds: has_charge_threshold(root),
+        charge_thresholds: !hardware.batteries.is_empty(),
+        #[cfg(target_os = "linux")]
+        optimizations: super::tuning::scan(root, u8::MAX),
+        #[cfg(target_os = "linux")]
+        iw_installed: (root == Path::new("/sys")).then(super::tuning::wifi_available),
+        hardware,
     }
 }
 
@@ -55,34 +63,6 @@ fn first_policy(root: &Path) -> Option<PathBuf> {
         })
         .min_by_key(|(index, _)| *index)
         .map(|(_, path)| path)
-}
-
-fn has_charge_threshold(root: &Path) -> bool {
-    let power = root.join("class/power_supply");
-    fs::read_dir(power)
-        .ok()
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.is_dir())
-        .any(|battery| {
-            if !read_trim(&battery.join("type"))
-                .is_some_and(|kind| kind.eq_ignore_ascii_case("battery"))
-                || read_trim(&battery.join("scope"))
-                    .is_some_and(|s| s.eq_ignore_ascii_case("device"))
-                || read_trim(&battery.join("present")).as_deref() == Some("0")
-            {
-                return false;
-            }
-            [
-                "charge_control_start_threshold",
-                "charge_control_end_threshold",
-                "charge_start_threshold",
-                "charge_stop_threshold",
-            ]
-            .into_iter()
-            .any(|file| battery.join(file).is_file())
-        })
 }
 
 fn read_trim(path: &Path) -> Option<String> {

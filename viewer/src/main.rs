@@ -24,7 +24,6 @@ use winit::{
 use wire::Frame;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-const INTERVAL: Duration = Duration::from_nanos(1_000_000_000u64.div_ceil(180));
 
 fn backends() -> wgpu::Backends {
     if cfg!(target_os = "macos") {
@@ -443,7 +442,9 @@ impl ApplicationHandler<Notice> for App {
                 {
                     return;
                 }
-                self.next = now + INTERVAL;
+                // Local transitions can outlive the last frame from the shell.
+                let hz = self.frame.fps_limit.clamp(30, 180);
+                self.next = now + Duration::from_nanos(1_000_000_000u64.div_ceil(u64::from(hz)));
                 match native.draw(&self.frame) {
                     Ok(again) => self.dirty = again,
                     Err(e) => self.fail(el, e.to_string()),

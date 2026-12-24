@@ -40,19 +40,23 @@ power.title	Power
 power.heading	Power profile
 power.auto	Automatic
 power.saver	Power Saver
+power.endurance	Maximum battery life
+power.endurance.help	No window shadows · Up to 30 FPS, even on AC
+power.low_reserve	Low battery · 30 FPS until power returns or charge reaches 20%
 power.balanced	Balanced
 power.performance	Performance
 power.auto_boost	Auto Boost
-power.auto.help	Balanced on AC, Power Saver on battery
+power.auto.help	Balanced on AC · Power Saver when draining · 30 FPS at 15%
 power.saver.help	Lighter Liquid Glass · Up to 60 FPS
 power.balanced.help	Everyday work · Up to 90 FPS
 power.performance.help	Demanding workloads · Up to 180 FPS
-power.auto_boost.help	180 FPS on AC · 60 FPS while discharging · 90 FPS when unknown
+power.auto_boost.help	180 FPS on AC · 60 FPS when draining · 30 FPS at 15%
 power.save_error	Could not save the power profile.
 power.wait	Waiting for the Vetrune session to apply the profile.
 power.no_compositor	The compositor has not confirmed the frame limit.
 power.external	Linux is using a different profile. Select your profile again to retry.
 power.managed_externally	TLP or auto-cpufreq manages system power. Vetrune only changes its own frame rate.
+power.held	An app is holding the system profile. Vetrune will retry after the app releases it.
 power.unavailable	The Linux power profile service is unavailable.
 power.unsupported	Linux does not offer this profile on this device.
 power.denied	Linux denied the profile change.
@@ -86,7 +90,7 @@ power.experimental	Experimental Vetrune Power
 power.experimental.help	Enables a session service, the Adaptive profile and manual hardware controls. Turning it off switches Adaptive back to Automatic.
 power.invalid_cpu	The minimum frequency cannot exceed the maximum.
 power.daemon.active	Vetrune Power service is running
-power.daemon.fallback	Service unavailable. Standard power management is active. Toggle experimental mode off and on to retry.
+power.daemon.fallback	Standard power management is active. Vetrune will retry the service automatically.
 power.adaptive	Adaptive
 power.adaptive.help	Responds to CPU load on AC, saves power when discharging
 power.kernel.active	Vetrune Power kernel events connected
@@ -114,3 +118,34 @@ power.partial	Could not confirm restoration. Check the device and its current se
 power.busy	Another hardware operation is in progress.
 power.auth	No authorization. Check that a Polkit agent is running.
 power.write_failed	The driver did not confirm the requested values. Review the current settings.
+Measured battery use	Average
+power.optimize.heading	Optional power tuning
+power.optimize.summary	Choose devices for this login session. Changes apply in Power Saver while the battery drains. Vetrune attempts to restore the previous values when you leave this mode.
+power.optimize.status	Session
+power.optimize.apply	Apply selected
+power.optimize.stop	Stop and restore settings
+power.optimize.unsupported	Not available
+power.optimize.aspm	PCIe link power
+power.optimize.usb	Suspend idle USB cameras
+power.optimize.wifi	Wi-Fi power save
+power.optimize.nvme	Allow idle NVMe controllers to sleep
+power.optimize.gpu	Allow the secondary GPU to sleep when idle
+power.optimize.epp	Prefer CPU energy savings
+power.optimize.boost	Limit CPU boost
+power.optimize.sleep	Prefer deep sleep on suspend
+power.optimize.sleep_warning	Deep sleep may not resume correctly on every firmware. Choose it only if you have tested suspend and recovery.
+power.optimize.wifi_warning	Wi-Fi power saving can increase latency or interrupt a connection.
+power.optimize.iw	The iw utility is required for Wi-Fi changes.
+power.optimize.unavailable	Power tuning is unavailable until authorization, a supported session, and a compatible driver are present.
+power.optimize.phase.off	Off
+power.optimize.phase.authorizing	Requesting authorization…
+power.optimize.phase.waiting	Waiting for Power Saver on battery
+power.optimize.phase.saving	Power savings active
+power.optimize.phase.blocked	Paused by system power policy
+power.optimize.phase.failed	Could not apply changes
+power.optimize.phase.denied	Authorization denied
+power.optimize.phase.conflict	Another session is managing hardware
+power.optimize.phase.restore_failed	Could not restore every value
+power.optimize.phase.stopping	Stopping…
+power.optimize.details	Devices and target values
+power.optimize.phase.light	Power savings active, CPU limits temporarily lifted

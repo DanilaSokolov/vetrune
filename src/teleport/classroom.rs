@@ -5,6 +5,8 @@ use ring::rand::{SecureRandom, SystemRandom};
 use std::{collections::HashMap, sync::Condvar};
 use tungstenite::{Bytes, Message};
 
+#[path = "classroom/invitation.rs"]
+mod invitation;
 #[path = "classroom/web.rs"]
 mod web;
 
@@ -32,6 +34,16 @@ struct State {
 }
 
 impl State {
+    fn outbound(&self, seen: &mut Option<u64>) -> Message {
+        let changed = *seen != Some(self.generation);
+        *seen = Some(self.generation);
+        match &self.latest {
+            _ if self.paused => Message::text("paused"),
+            Some(image) if changed => Message::Binary(image.clone()),
+            _ => Message::text("alive"),
+        }
+    }
+
     fn admit(&mut self, ip: Ipv4Addr, pin: &str) -> &'static str {
         if self.stopped || Instant::now() >= self.until {
             return "closed";
@@ -61,10 +73,17 @@ impl State {
 struct Room {
     state: Mutex<State>,
     changed: Condvar,
+    updates: tokio::sync::watch::Sender<()>,
     cancelled: Arc<AtomicBool>,
     lan: Lan,
-    tls: Arc<rustls::ServerConfig>,
     authority: String,
+}
+
+impl Room {
+    fn wake_viewers(&self) {
+        self.changed.notify_all();
+        self.updates.send_replace(());
+    }
 }
 
 struct Host(Arc<Room>);
@@ -76,12 +95,12 @@ impl Drop for Host {
         for (socket, _) in state.sockets.values() {
             let _ = socket.shutdown(Shutdown::Both);
         }
-        self.0.changed.notify_all();
+        self.0.wake_viewers();
     }
 }
 
 struct Guest {
-    id: u64,
+    tcp_id: Option<u64>,
     room: Arc<Room>,
     admitted: bool,
 }
@@ -89,7 +108,9 @@ struct Guest {
 impl Drop for Guest {
     fn drop(&mut self) {
         let mut state = self.room.state.lock().unwrap();
-        state.sockets.remove(&self.id);
+        if let Some(id) = self.tcp_id {
+            state.sockets.remove(&id);
+        }
         if self.admitted {
             state.viewers -= 1;
             if state.viewers == 0 {
@@ -100,13 +121,13 @@ impl Drop for Guest {
 }
 
 impl Guest {
-    fn serve(mut self, tcp: TcpStream, ip: Ipv4Addr) -> Result<()> {
+    fn serve(mut self, tcp: TcpStream, ip: Ipv4Addr, tls: Arc<rustls::ServerConfig>) -> Result<()> {
         let room = &self.room;
         tcp.set_read_timeout(Some(NETWORK_WAIT))?;
         tcp.set_write_timeout(Some(NETWORK_WAIT))?;
         tcp.set_nodelay(true)?;
         tcp.set_ttl(1)?;
-        let Some(mut ws) = web::connect(tcp, room.tls.clone(), &room.authority)? else {
+        let Some(mut ws) = web::connect(tcp, tls, &room.authority)? else {
             return Ok(());
         };
         let Message::Text(pin) = ws.read()? else {
@@ -117,7 +138,7 @@ impl Guest {
         }
         let result = {
             let mut state = room.state.lock().unwrap();
-            let Some((_, deadline)) = state.sockets.get_mut(&self.id) else {
+            let Some((_, deadline)) = state.sockets.get_mut(&self.tcp_id.unwrap()) else {
                 return Ok(());
             };
             if deadline.is_some_and(|end| Instant::now() >= end) {
@@ -145,13 +166,7 @@ impl Guest {
                 if state.stopped || room.cancelled.load(Ordering::Acquire) {
                     return Ok(());
                 }
-                let changed = Some(state.generation) != seen;
-                seen = Some(state.generation);
-                match &state.latest {
-                    _ if state.paused => Message::text("paused"),
-                    Some(image) if changed => Message::Binary(image.clone()),
-                    _ => Message::text("alive"),
-                }
+                state.outbound(&mut seen)
             };
             // Never hold the room mutex over network I/O.
             if !room.lan.permits(ip) {
@@ -187,10 +202,6 @@ impl Worker {
         if !self.windows()?.iter().any(|w| w.id == win.id) {
             return Err("window".into());
         }
-        let socket = socket(&lan, PORT).map_err(|_| "class-bind")?;
-        socket.listen(48)?;
-        socket.set_nonblocking(true)?;
-        let listener = TcpListener::from(socket);
         let authority = format!("{}:{PORT}", lan.ip);
         let host = Host(Arc::new(Room {
             state: Mutex::new(State {
@@ -205,11 +216,24 @@ impl Worker {
                 stopped: false,
             }),
             changed: Condvar::new(),
+            updates: tokio::sync::watch::channel(()).0,
             cancelled: self.cancelled.clone(),
             lan: lan.clone(),
-            tls,
             authority: authority.clone(),
         }));
+        let (access, listener, _transport) = if let Some(tls) = tls {
+            let socket = socket(&lan, PORT).map_err(|_| "class-bind")?;
+            socket.listen(48)?;
+            socket.set_nonblocking(true)?;
+            (
+                ClassAccess::Link(format!("https://{authority}/")),
+                Some((TcpListener::from(socket), tls)),
+                None,
+            )
+        } else {
+            let (access, server) = invitation::start(host.0.clone())?;
+            (access, None, Some(server))
+        };
         let mut next_id = 0u64;
         let mut previous = None;
         let mut frames = None;
@@ -254,7 +278,7 @@ impl Worker {
                             s.generation += 1;
                             frames = None;
                             waiting = None;
-                            room.changed.notify_all();
+                            room.wake_viewers();
                         }
                     }
                 }
@@ -275,7 +299,7 @@ impl Worker {
             };
             if previous.as_ref() != Some(&status) {
                 self.notify(Event::Classroom {
-                    url: format!("https://{authority}/"),
+                    access: access.clone(),
                     viewers: status.0,
                     open: status.1,
                     paused: status.2,
@@ -283,42 +307,45 @@ impl Worker {
                 })?;
                 previous = Some(status);
             }
-            for _ in 0..8 {
-                let (tcp, addr) = match listener.accept() {
-                    Ok(pair) => pair,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
-                    Err(e) => return Err(e.into()),
-                };
-                let SocketAddr::V4(peer) = addr else { continue };
-                let ip = *peer.ip();
-                if !lan.permits(ip) {
-                    continue;
-                }
-                {
-                    let mut s = room.state.lock().unwrap();
-                    // Leave bounded space for HTTPS requests and handshakes.
-                    if s.sockets.len() >= CAPACITY + 12 {
+            if let Some((listener, tls)) = &listener {
+                for _ in 0..8 {
+                    let (tcp, addr) = match listener.accept() {
+                        Ok(pair) => pair,
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
+                        Err(e) => return Err(e.into()),
+                    };
+                    let SocketAddr::V4(peer) = addr else { continue };
+                    let ip = *peer.ip();
+                    if !lan.permits(ip) {
                         continue;
                     }
-                    s.sockets.insert(
-                        next_id,
-                        (
-                            tcp.try_clone()?,
-                            Some(Instant::now() + Duration::from_secs(12)),
-                        ),
-                    );
+                    {
+                        let mut s = room.state.lock().unwrap();
+                        // Leave bounded space for HTTPS requests and handshakes.
+                        if s.sockets.len() >= CAPACITY + 12 {
+                            continue;
+                        }
+                        s.sockets.insert(
+                            next_id,
+                            (
+                                tcp.try_clone()?,
+                                Some(Instant::now() + Duration::from_secs(12)),
+                            ),
+                        );
+                    }
+                    let guest = Guest {
+                        tcp_id: Some(next_id),
+                        room: room.clone(),
+                        admitted: false,
+                    };
+                    next_id += 1;
+                    let tls = tls.clone();
+                    let _ = thread::Builder::new()
+                        .name("teleport-view".into())
+                        .spawn(move || {
+                            let _ = guest.serve(tcp, ip, tls);
+                        });
                 }
-                let guest = Guest {
-                    id: next_id,
-                    room: room.clone(),
-                    admitted: false,
-                };
-                next_id += 1;
-                let _ = thread::Builder::new()
-                    .name("teleport-view".into())
-                    .spawn(move || {
-                        let _ = guest.serve(tcp, ip);
-                    });
             }
 
             if active {
@@ -348,7 +375,7 @@ impl Worker {
                             if !image.is_empty() && s.viewers > 0 {
                                 s.latest = Some(image.into());
                                 s.generation += 1;
-                                room.changed.notify_all();
+                                room.wake_viewers();
                             }
                         }
                         Err(mpsc::TryRecvError::Empty) if start.elapsed() < FRAME_WAIT => {}
@@ -365,7 +392,14 @@ impl Worker {
                     check_source = now + Duration::from_secs(1);
                 }
             }
-            thread::sleep(Duration::from_millis(50));
+            // WebTransport accepts viewers on its own runtime. When idle,
+            // only check presenter commands and the source's lifetime.
+            let delay = if !active && listener.is_none() {
+                200
+            } else {
+                50
+            };
+            thread::sleep(Duration::from_millis(delay));
         }
     }
 }

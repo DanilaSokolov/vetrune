@@ -357,6 +357,7 @@ impl eframe::App for SettingsApp {
         [0.; 4]
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        let minimized = ctx.input(|input| input.viewport().minimized.unwrap_or(false));
         if crate::i18n::changed(&mut self.watch, ctx, vec![config_path()]) {
             crate::i18n::refresh();
             let next = Config::load();
@@ -638,6 +639,9 @@ impl eframe::App for SettingsApp {
                     },
                 );
             });
+        // The sidebar can change the selected page during this pass.
+        self.info
+            .set_gpu_sampling_visible(self.page == Page::System && !minimized, ctx.clone());
         if self.config != old {
             if self.config.wallpaper != old.wallpaper {
                 self.wallpaper_category = wallpapers::tab_for_wallpaper(self.config.wallpaper);

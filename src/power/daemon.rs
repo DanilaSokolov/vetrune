@@ -32,7 +32,9 @@ impl Daemon {
         let timeout = Some(Duration::from_secs(8));
         parent.set_read_timeout(timeout)?;
         parent.set_write_timeout(timeout)?;
-        let child = Command::new(env::current_exe()?)
+        // Run exactly the shell's image, even if a package upgrade has
+        // replaced its pathname. Both ends must speak the same private IPC.
+        let child = Command::new("/proc/self/exe")
             .arg0("vetrune-powerd")
             .arg("--power-daemon")
             .stdin(Stdio::from(OwnedFd::from(child)))

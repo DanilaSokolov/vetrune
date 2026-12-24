@@ -3,8 +3,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{
     fs,
-    sync::mpsc::{self, Receiver},
+    sync::mpsc::{self, Receiver, Sender, TrySendError},
 };
+
+enum GpuSamplingCommand {
+    Resume,
+    Pause,
+    Stop,
+}
 
 /// Data shown by the System Information panel.
 pub struct SystemInfo {
@@ -26,6 +32,8 @@ pub struct SystemInfo {
     disk_available: Option<u64>,
     gpus: Vec<crate::graphics::Gpu>,
     gpu_inbox: Option<Receiver<Vec<crate::graphics::Gpu>>>,
+    gpu_control: Option<Sender<GpuSamplingCommand>>,
+    gpu_visible: bool,
 
     last_refresh: Option<Instant>,
 }
@@ -51,6 +59,8 @@ impl Default for SystemInfo {
             disk_available: None,
             gpus: Vec::new(),
             gpu_inbox: None,
+            gpu_control: None,
+            gpu_visible: false,
             last_refresh: None,
         };
         info.refresh();
@@ -60,7 +70,6 @@ impl Default for SystemInfo {
 
 impl SystemInfo {
     pub fn show(&mut self, ui: &mut Ui, scale: f32) {
-        self.start_gpu_sampling(ui.ctx().clone());
         if let Some(inbox) = &self.gpu_inbox {
             let mut latest = None;
             while let Ok(gpus) = inbox.try_recv() {
@@ -119,6 +128,24 @@ impl SystemInfo {
                     });
                 }
             });
+    }
+
+    pub fn set_gpu_sampling_visible(&mut self, visible: bool, ctx: Context) {
+        if visible {
+            if self.gpu_control.is_none() {
+                self.start_gpu_sampling(ctx);
+            } else if !self.gpu_visible {
+                if let Some(control) = &self.gpu_control {
+                    let _ = control.send(GpuSamplingCommand::Resume);
+                }
+            }
+            self.gpu_visible = true;
+        } else if self.gpu_visible {
+            if let Some(control) = &self.gpu_control {
+                let _ = control.send(GpuSamplingCommand::Pause);
+            }
+            self.gpu_visible = false;
+        }
     }
 
     fn host(&self, ui: &mut Ui) {
@@ -252,22 +279,48 @@ impl SystemInfo {
     }
 
     fn start_gpu_sampling(&mut self, ctx: Context) {
-        if self.gpu_inbox.is_some() {
-            return;
-        }
         let (tx, rx) = mpsc::sync_channel(1);
+        let (control, commands) = mpsc::channel();
         std::thread::spawn(move || {
             let mut sampler = crate::graphics::Sampler::default();
+            let mut active = true;
             loop {
-                let gpus = sampler.sample();
-                if tx.send(gpus).is_err() {
-                    break;
+                if !active {
+                    match commands.recv() {
+                        Ok(GpuSamplingCommand::Resume) => active = true,
+                        Ok(GpuSamplingCommand::Pause) => continue,
+                        Ok(GpuSamplingCommand::Stop) | Err(_) => break,
+                    }
+                    continue;
                 }
-                ctx.request_repaint();
-                std::thread::sleep(Duration::from_secs(5));
+                let gpus = sampler.sample();
+                while let Ok(command) = commands.try_recv() {
+                    match command {
+                        GpuSamplingCommand::Resume => active = true,
+                        GpuSamplingCommand::Pause => active = false,
+                        GpuSamplingCommand::Stop => return,
+                    }
+                }
+                if !active {
+                    continue;
+                }
+                match tx.try_send(gpus) {
+                    Ok(()) => ctx.request_repaint(),
+                    Err(TrySendError::Disconnected(_)) => break,
+                    Err(TrySendError::Full(_)) => (),
+                }
+                match commands.recv_timeout(Duration::from_secs(5)) {
+                    Ok(GpuSamplingCommand::Resume) => active = true,
+                    Ok(GpuSamplingCommand::Pause) => active = false,
+                    Ok(GpuSamplingCommand::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        break;
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => (),
+                }
             }
         });
         self.gpu_inbox = Some(rx);
+        self.gpu_control = Some(control);
     }
 
     fn refresh(&mut self) {
@@ -316,6 +369,14 @@ impl SystemInfo {
         self.cgroup_limit = limit;
         self.cgroup_current = current;
         (self.disk_total, self.disk_available) = disk_usage(Path::new("/"));
+    }
+}
+
+impl Drop for SystemInfo {
+    fn drop(&mut self) {
+        if let Some(control) = self.gpu_control.take() {
+            let _ = control.send(GpuSamplingCommand::Stop);
+        }
     }
 }
 

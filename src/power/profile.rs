@@ -19,14 +19,16 @@ enum Mode {
     #[default]
     Automatic,
     PowerSaver,
+    Endurance,
     Balanced,
     Performance,
     AutoBoost,
     Adaptive,
 }
-const ALL: [Mode; 6] = [
+const ALL: [Mode; 7] = [
     Mode::Automatic,
     Mode::PowerSaver,
+    Mode::Endurance,
     Mode::Balanced,
     Mode::Performance,
     Mode::AutoBoost,
@@ -38,6 +40,7 @@ impl Mode {
         match self {
             Self::Automatic => "automatic",
             Self::PowerSaver => "power-saver",
+            Self::Endurance => "endurance",
             Self::Balanced => "balanced",
             Self::Performance => "performance",
             Self::AutoBoost => "auto-boost",
@@ -48,6 +51,7 @@ impl Mode {
         tr(match self {
             Self::Automatic => "power.auto",
             Self::PowerSaver => "power.saver",
+            Self::Endurance => "power.endurance",
             Self::Balanced => "power.balanced",
             Self::Performance => "power.performance",
             Self::AutoBoost => "power.auto_boost",
@@ -58,6 +62,7 @@ impl Mode {
         tr(match self {
             Self::Automatic => "power.auto.help",
             Self::PowerSaver => "power.saver.help",
+            Self::Endurance => "power.endurance.help",
             Self::Balanced => "power.balanced.help",
             Self::Performance => "power.performance.help",
             Self::AutoBoost => "power.auto_boost.help",
@@ -152,28 +157,29 @@ pub struct Plan {
 }
 impl Plan {
     pub(super) fn for_supply(supply: &Supply) -> Self {
-        Self::resolve(Choice::load().mode, supply)
+        Self::resolve(Choice::load().mode, supply, false)
     }
-    fn resolve(selected: Mode, supply: &Supply) -> Self {
-        let unplugged = supply.online == Some(false) && supply.batteries > 0;
-        let draining = supply.online.is_none() && supply.status == Status::Discharging;
+    fn resolve(selected: Mode, supply: &Supply, was_low: bool) -> Self {
+        // A weak adapter can be online while the laptop still draws battery power.
+        let draining = supply.status == Status::Discharging
+            || (supply.online == Some(false) && supply.batteries > 0);
+        let automatic = matches!(selected, Mode::Automatic | Mode::AutoBoost | Mode::Adaptive);
+        // Use separate entry and exit thresholds to avoid oscillating when a
+        // battery gauge changes by a few points. Manual profiles always win.
+        let low = automatic
+            && draining
+            && supply
+                .percent
+                .is_some_and(|p| if was_low { p < 20.0 } else { p <= 15.0 });
         let target = match selected {
-            Mode::Automatic if unplugged || draining => Mode::PowerSaver,
-            Mode::Automatic => Mode::Balanced,
-            Mode::AutoBoost
-                if supply.online == Some(true) && supply.status != Status::Discharging =>
-            {
-                Mode::Performance
-            }
-            Mode::AutoBoost | Mode::Adaptive
-                if unplugged || supply.status == Status::Discharging =>
-            {
-                Mode::PowerSaver
-            }
-            Mode::AutoBoost | Mode::Adaptive => Mode::Balanced,
+            Mode::Endurance => Mode::PowerSaver,
+            _ if automatic && draining => Mode::PowerSaver,
+            Mode::AutoBoost if super::adaptive::on_ac(supply) => Mode::Performance,
+            Mode::Automatic | Mode::AutoBoost | Mode::Adaptive => Mode::Balanced,
             other => other,
         };
         let fps_limit = match target {
+            Mode::PowerSaver if low || selected == Mode::Endurance => 30,
             Mode::PowerSaver => 60,
             Mode::Performance => 180,
             _ => 90,
@@ -190,6 +196,7 @@ impl Plan {
 enum SystemProfile {
     Active(Mode),
     ManagedExternally,
+    Held,
     Unavailable,
     Unsupported,
     Denied,
@@ -209,6 +216,7 @@ fn system(target: Option<Mode>) -> SystemProfile {
             })
             .map_or(SystemProfile::Failed, SystemProfile::Active),
         Err(Failure::ManagedExternally) => SystemProfile::ManagedExternally,
+        Err(Failure::Held) => SystemProfile::Held,
         Err(Failure::Unavailable) => SystemProfile::Unavailable,
         Err(Failure::Unsupported) => SystemProfile::Unsupported,
         Err(Failure::Denied) => SystemProfile::Denied,
@@ -246,6 +254,36 @@ pub(super) struct Report {
     compositor: bool,
     system: SystemProfile,
 }
+#[cfg(target_os = "linux")]
+impl Report {
+    pub(super) fn battery_policy(self, supply: &Supply) -> Option<(u8, bool)> {
+        if !self.choice.experimental {
+            return None;
+        }
+        if !self.compositor
+            || matches!(
+                self.system,
+                SystemProfile::ManagedExternally
+                    | SystemProfile::Held
+                    | SystemProfile::Denied
+                    | SystemProfile::Timeout
+                    | SystemProfile::Failed
+            )
+        {
+            return Some((b'X', false));
+        }
+        if self.plan.target != Mode::PowerSaver || supply.status != Status::Discharging {
+            return Some((b'W', false));
+        }
+        if matches!(self.system, SystemProfile::Active(mode) if mode != Mode::PowerSaver) {
+            return Some((b'X', false));
+        }
+        Some((
+            b'B',
+            self.choice.mode == Mode::Adaptive && self.plan.fps_limit > 30,
+        ))
+    }
+}
 fn status_path() -> Option<PathBuf> {
     Some(history::runtime()?.join("vetrune-power-status.json"))
 }
@@ -260,6 +298,7 @@ pub(super) fn last_report() -> Option<Report> {
 pub(super) struct Controller {
     last: Option<Report>,
     checked: Option<std::time::Instant>,
+    pending_apply: bool,
     load: super::adaptive::Load,
 }
 impl Controller {
@@ -276,7 +315,10 @@ impl Controller {
         kernel_events: bool,
     ) -> Option<Report> {
         let choice = Choice::load();
-        let mut plan = Plan::resolve(choice.mode, supply);
+        let was_low = self
+            .last
+            .is_some_and(|r| r.choice == choice && r.plan.fps_limit == 30);
+        let mut plan = Plan::resolve(choice.mode, supply, was_low);
         if daemon && choice.mode == Mode::Adaptive && self.load.boost(supply) {
             plan.target = Mode::Performance;
             plan.fps_limit = 180;
@@ -285,7 +327,8 @@ impl Controller {
         }
         let changed = self
             .last
-            .is_none_or(|r| r.choice != choice || r.plan != plan);
+            .is_none_or(|r| r.choice != choice || r.plan.target != plan.target);
+        let cap_changed = self.last.is_none_or(|r| r.plan.fps_limit != plan.fps_limit);
         let mut report = self.last.unwrap_or(Report {
             choice,
             daemon,
@@ -295,20 +338,29 @@ impl Controller {
             system: SystemProfile::Unavailable,
         });
         report.choice = choice;
+        report.daemon = daemon;
         report.kernel_events = kernel_events;
         report.plan = plan;
-        if changed || !report.compositor {
+        if changed || cap_changed || !report.compositor {
             report.compositor = set_fps(plan.fps_limit).unwrap_or(false);
         }
+        // A missed compositor acknowledgement must not consume the user's
+        // profile request. A low-charge FPS change alone never writes to PPD.
+        self.pending_apply |= changed;
         // Do not continually override changes made by other system utilities.
         if (!choice.experimental || report.compositor)
-            && (changed
+            && (self.pending_apply
                 || self
                     .checked
                     .is_none_or(|at| at.elapsed() >= Duration::from_secs(60)))
         {
-            let apply = changed || report.system == SystemProfile::Unavailable;
+            let apply = self.pending_apply
+                || matches!(
+                    report.system,
+                    SystemProfile::Unavailable | SystemProfile::Held
+                );
             let mut active = system(apply.then_some(plan.target));
+            self.pending_apply = false;
             if apply
                 && matches!(choice.mode, Mode::AutoBoost | Mode::Adaptive)
                 && plan.target == Mode::Performance
@@ -361,12 +413,16 @@ impl ProfilePanel {
             if settings {
                 self.paths.extend(status_path());
             }
+            #[cfg(target_os = "linux")]
+            if !settings {
+                self.paths.extend(super::optimization::path(true));
+            }
         }
         if !self.watch.update(ctx, &self.paths) {
             return false;
         }
         self.choice = Choice::load();
-        if let Some(path) = self.paths.get(1) {
+        if settings && let Some(path) = self.paths.get(1) {
             self.report = fs::read(path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok());
@@ -422,6 +478,9 @@ impl ProfilePanel {
                 tr("power.limit"),
                 report.plan.fps_limit
             ));
+            if report.plan.fps_limit == 30 && self.choice.mode != Mode::Endurance {
+                ui.weak(tr("power.low_reserve"));
+            }
         } else {
             ui.weak(tr("power.no_compositor"));
         }
@@ -434,6 +493,7 @@ impl ProfilePanel {
                 "power.external"
             }
             SystemProfile::ManagedExternally => "power.managed_externally",
+            SystemProfile::Held => "power.held",
             SystemProfile::Unavailable => "power.unavailable",
             SystemProfile::Unsupported => "power.unsupported",
             SystemProfile::Denied => "power.denied",

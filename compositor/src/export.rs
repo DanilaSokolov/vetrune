@@ -396,6 +396,7 @@ impl Exporter {
             overlay,
             flat_overlay: overlay.is_some() && state.flat_overlay,
             eco_glass: state.eco_glass(),
+            fps_limit: state.power_hz,
             cursor: Default::default(),
             layers,
         })

@@ -158,7 +158,9 @@ pub fn init_winit(
             scene = None;
             logical_target = None;
             if let Some(viewer) = &state.viewer {
-                viewer.publish(lock.frame(logical_size.w as u32, logical_size.h as u32, eco_glass));
+                let mut frame = lock.frame(logical_size.w as u32, logical_size.h as u32, eco_glass);
+                frame.fps_limit = state.power_hz;
+                viewer.publish(frame);
             } else {
                 // In a Cage session the outer viewer is the display. Keep
                 // its private X input window blank even if it disconnects.

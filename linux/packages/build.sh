@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Build distribution packages from already-linked target binaries.
 # Usage from the repository root:
-#   linux/packages/build.sh /tmp/bin /tmp/dist 0.10.0 1 [deb|rpm|both]
+#   linux/packages/build.sh /tmp/bin /tmp/dist 0.11.0 1 [deb|rpm|both]
 # This script only creates packages and standalone installers. It never invokes a package manager,
 # enables a display manager, edits host PAM policy, or strips executables.
 
@@ -134,7 +134,7 @@ Architecture: amd64
 Maintainer: Vetrune Desktop contributors
 Depends: coreutils, sudo, apt, curl, ca-certificates, dbus-daemon, dbus-bin, at-spi2-core, udisks2, xdg-desktop-portal, xdg-desktop-portal-wlr, cage, libdrm2, libinput10, libseat1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6, xkb-data, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xauth, xdotool, xserver-xorg-core, xvfb, fonts-dejavu-core, util-linux, libglib2.0-0t64, libpam0g, libpam-modules, libpam-modules-bin, polkitd, pkexec, libpolkit-agent-1-0, xwayland, bluez, libspa-0.2-bluetooth, network-manager, network-manager-openvpn
 Recommends: pulseaudio-utils, upower, grim, slurp
-Suggests: pipewire, pipewire-pulse, wireplumber, pulseaudio, cups, cups-client, cups-filters, power-profiles-daemon, brightnessctl, fwupd, mesa-utils, wayland-utils, x11-utils, fonts-noto-cjk, fonts-symbola, orca, fprintd, libpam-fprintd
+Suggests: pipewire, pipewire-pulse, wireplumber, pulseaudio, cups, cups-client, cups-filters, power-profiles-daemon, iw, brightnessctl, fwupd, mesa-utils, wayland-utils, x11-utils, fonts-noto-cjk, fonts-symbola, orca, fprintd, libpam-fprintd
 Description: Vetrune native Linux desktop session
  A Rust-based Wayland desktop session with a DRM/KMS compositor,
  native applications and selectable monitor configuration.
@@ -230,6 +230,7 @@ Suggests:       cups-client
 Suggests:       cups-filters
 Suggests:       power-profiles-daemon
 Suggests:       tuned-ppd
+Suggests:       iw
 Suggests:       grim
 Suggests:       slurp
 Suggests:       wayland-utils

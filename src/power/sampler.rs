@@ -15,7 +15,12 @@ impl Sampler {
         kernel_events: bool,
     ) -> (Supply, Option<super::profile::Report>, bool) {
         let (value, _) = battery(Path::new("/sys"), true);
-        if value.batteries > 0 {
+        let just_removed = self
+            .data
+            .as_ref()
+            .and_then(|data| data.last())
+            .is_some_and(|last| last.energy_wh.is_some() && value.batteries == 0);
+        if value.batteries > 0 || just_removed {
             let data = self.data.get_or_insert_with(history::recent);
             let _ = history::record(data, Point::new(now(), &value));
         }
@@ -31,7 +36,7 @@ pub(super) struct Backend {
     #[cfg(target_os = "linux")]
     daemon: Option<super::daemon::Daemon>,
     #[cfg(target_os = "linux")]
-    failed: bool,
+    retry: Option<(std::time::Instant, u64)>,
 }
 
 impl Backend {
@@ -42,26 +47,36 @@ impl Backend {
         #[cfg(target_os = "linux")]
         if !super::profile::experimental() {
             self.daemon = None;
-            self.failed = false;
-        } else if !self.failed {
+            self.retry = None;
+        } else if self
+            .retry
+            .is_none_or(|(at, _)| std::time::Instant::now() >= at)
+        {
             // One writer at a time. Do not keep stale state when switching
             // back, even if the saved profile name has not changed.
             let result = match self.daemon.as_mut() {
                 Some(daemon) => daemon.sample(_wake),
-                None => {
+                None => super::daemon::Daemon::start().and_then(|mut daemon| {
+                    let result = daemon.sample(_wake)?;
                     self.local = Sampler::default();
-                    super::daemon::Daemon::start().and_then(|mut daemon| {
-                        let result = daemon.sample(_wake)?;
-                        self.daemon = Some(daemon);
-                        Ok(result)
-                    })
-                }
+                    self.daemon = Some(daemon);
+                    Ok(result)
+                }),
             };
             match result {
-                Ok(sample) => return sample,
+                Ok(sample) => {
+                    self.retry = None;
+                    return sample;
+                }
                 Err(error) => {
                     self.daemon = None;
-                    self.failed = true;
+                    // Retry only on an existing sampling wakeup. A missing helper
+                    // never gets its own timer or a tight restart loop.
+                    let delay = self.retry.map_or(60, |(_, last)| (last * 2).min(900));
+                    self.retry = Some((
+                        std::time::Instant::now() + std::time::Duration::from_secs(delay),
+                        delay,
+                    ));
                     eprintln!("Vetrune Power: using standard sampler ({error})");
                 }
             }

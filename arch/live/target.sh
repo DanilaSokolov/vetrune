@@ -81,7 +81,7 @@ pacstrap_packages=(
     fontconfig ttf-dejavu ttf-liberation glib2 librsvg
     btrfs-progs e2fsprogs dosfstools
     pipewire pipewire-pulse wireplumber libpulse alsa-utils
-    bluez bluez-utils brightnessctl upower power-profiles-daemon
+    bluez bluez-utils brightnessctl upower power-profiles-daemon iw
     xdg-desktop-portal-wlr grim slurp wayland-utils xorg-xdpyinfo noto-fonts noto-fonts-emoji noto-fonts-cjk
     xorg-xwayland xwayland-satellite pacman-contrib fakeroot
     polkit fprintd

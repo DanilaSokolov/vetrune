@@ -5,7 +5,11 @@ mod tls;
 
 use crate::{appicons, display, i18n::tr};
 use eframe::egui::*;
-use session::{ClassCommand, Event, Job, Session, Window};
+use session::{ClassAccess, ClassCommand, Event, Job, Session, Window};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver},
+};
 use vetrune_ui::{rgb, window};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub const ID: &str = "vetrune-teleport";
@@ -62,11 +66,15 @@ struct Teleport {
     source: String,
     peer: String,
     classroom: bool,
-    classroom_url: String,
+    classroom_access: Option<ClassAccess>,
     classroom_code: String,
     classroom_viewers: usize,
     classroom_open: bool,
     classroom_paused: bool,
+    classroom_save_rx: Option<Receiver<std::result::Result<PathBuf, String>>>,
+    classroom_saved_path: Option<PathBuf>,
+    classroom_save_error: Option<String>,
+    classroom_open_error: Option<String>,
 }
 fn button(ui: &mut Ui, label: &str, fill: u32) -> bool {
     ui.add(
@@ -120,11 +128,15 @@ impl Teleport {
             source,
             peer: String::new(),
             classroom,
-            classroom_url: String::new(),
+            classroom_access: None,
             classroom_code: String::new(),
             classroom_viewers: 0,
             classroom_open: false,
             classroom_paused: false,
+            classroom_save_rx: None,
+            classroom_saved_path: None,
+            classroom_save_error: None,
+            classroom_open_error: None,
         }
     }
     fn set_mode(&mut self, ctx: &Context, classroom: bool, viewing: bool) {
@@ -140,13 +152,79 @@ impl Teleport {
         self.texture = None;
         self.source.clear();
         self.peer.clear();
-        self.classroom_url.clear();
+        self.classroom_access = None;
         self.classroom_code.clear();
         self.classroom_viewers = 0;
         self.classroom_open = false;
         self.classroom_paused = false;
+        self.classroom_save_rx = None;
+        self.classroom_saved_path = None;
+        self.classroom_save_error = None;
+        self.classroom_open_error = None;
+    }
+    fn clear_classroom_save(&mut self) {
+        self.classroom_save_rx = None;
+        self.classroom_saved_path = None;
+        self.classroom_save_error = None;
+        self.classroom_open_error = None;
+    }
+    fn save_classroom_invitation(&mut self, ctx: &Context) {
+        let Some(access) = self.classroom_access.clone() else {
+            return;
+        };
+        if self.classroom_save_rx.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        self.classroom_save_rx = Some(receiver);
+        self.classroom_saved_path = None;
+        self.classroom_save_error = None;
+        self.classroom_open_error = None;
+        let repaint = ctx.clone();
+        std::thread::spawn(move || {
+            let result = access.save().map_err(|error| error.to_string());
+            let _ = sender.send(result);
+            repaint.request_repaint();
+        });
+    }
+    fn open_classroom_invitation_folder(&mut self, path: &Path) {
+        let Some(directory) = path.parent() else {
+            return;
+        };
+        if let Err(error) = crate::session_proxy::command("vetrune-files")
+            .arg(directory)
+            .spawn()
+        {
+            self.classroom_open_error = Some(error.to_string());
+        } else {
+            self.classroom_open_error = None;
+        }
     }
     fn poll(&mut self, ctx: &Context) {
+        let save_result =
+            self.classroom_save_rx
+                .as_ref()
+                .and_then(|receiver| match receiver.try_recv() {
+                    Ok(result) => Some(result),
+                    Err(mpsc::TryRecvError::Empty) => None,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        Some(Err("invitation save worker stopped".into()))
+                    }
+                });
+        if let Some(result) = save_result {
+            self.classroom_save_rx = None;
+            match result {
+                Ok(path) => {
+                    self.classroom_saved_path = Some(path);
+                    self.classroom_save_error = None;
+                }
+                Err(error) => {
+                    self.classroom_saved_path = None;
+                    self.classroom_save_error = Some(error);
+                }
+            }
+            ctx.request_repaint();
+        }
         while let Ok(event) = self.session.events.try_recv() {
             match event {
                 Event::Windows(w, l) => {
@@ -177,14 +255,21 @@ impl Teleport {
                     }
                 }
                 Event::Classroom {
-                    url,
+                    access,
                     code,
                     viewers,
                     open,
                     paused,
                 } => {
                     self.page = Page::Classroom;
-                    self.classroom_url = url;
+                    if self
+                        .classroom_access
+                        .as_ref()
+                        .is_some_and(|previous| previous != &access)
+                    {
+                        self.clear_classroom_save();
+                    }
+                    self.classroom_access = Some(access);
                     self.classroom_code = code;
                     self.classroom_viewers = viewers;
                     self.classroom_open = open;
@@ -368,52 +453,109 @@ impl Teleport {
                 });
             });
             ui.add_space(10.);
-            ui.vertical_centered(|ui| {
-                heading(
-                    ui,
-                    if self.classroom_paused {
-                        "teleport.classPaused"
-                    } else {
-                        "teleport.classTitle"
-                    },
-                    "teleport.classHint",
-                );
-                ui.label(RichText::new(&self.source).strong());
-                ui.label(format!(
-                    "{} / {}",
-                    self.classroom_viewers,
-                    session::CLASS_CAPACITY
-                ));
-                ui.add_space(8.);
-                ui.horizontal(|ui| {
-                    ui.add(
-                        TextEdit::singleline(&mut self.classroom_url)
-                            .desired_width((ui.available_width() - 185.).clamp(100., 510.))
-                            .interactive(false),
-                    );
-                    if ui.button(tr("teleport.classCopy")).clicked() {
-                        ui.ctx().copy_text(self.classroom_url.clone());
-                    }
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        let invitation = matches!(
+                            self.classroom_access.as_ref(),
+                            Some(ClassAccess::Invitation { .. })
+                        );
+                        heading(
+                            ui,
+                            if self.classroom_paused {
+                                "teleport.classPaused"
+                            } else {
+                                "teleport.classTitle"
+                            },
+                            if invitation {
+                                "teleport.classInviteHint"
+                            } else {
+                                "teleport.classHint"
+                            },
+                        );
+                        ui.label(RichText::new(&self.source).strong());
+                        ui.label(format!(
+                            "{} / {}",
+                            self.classroom_viewers,
+                            session::CLASS_CAPACITY
+                        ));
+                        ui.add_space(8.);
+                        match self.classroom_access.clone() {
+                            Some(ClassAccess::Link(url)) => {
+                                ui.horizontal(|ui| {
+                                    ui.add_sized(
+                                        [(ui.available_width() - 185.).clamp(100., 510.), 28.],
+                                        Label::new(RichText::new(&url).monospace()),
+                                    );
+                                    if ui.button(tr("teleport.classCopy")).clicked() {
+                                        ui.ctx().copy_text(url.clone());
+                                    }
+                                });
+                            }
+                            Some(ClassAccess::Invitation { ip, .. }) => {
+                                ui.label(format!("{}: {}", tr("teleport.classAddress"), ip));
+                                ui.add_space(8.);
+                                if self.classroom_save_rx.is_some() {
+                                    ui.label(tr("teleport.classSavingInvite"));
+                                } else if let Some(path) = self.classroom_saved_path.clone() {
+                                    ui.label(tr("teleport.classInviteSaved"));
+                                    ui.label(
+                                        RichText::new(path.display().to_string())
+                                            .monospace()
+                                            .small(),
+                                    );
+                                    if button(ui, "teleport.classOpenFolder", 0x455678) {
+                                        self.open_classroom_invitation_folder(&path);
+                                    }
+                                } else if button(ui, "teleport.classSaveInvite", 0x395ae3) {
+                                    self.save_classroom_invitation(ui.ctx());
+                                }
+                                if let Some(error) = &self.classroom_save_error {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{}: {error}",
+                                            tr("teleport.classSaveFailed")
+                                        ))
+                                        .color(rgb(0x993451)),
+                                    );
+                                }
+                                if let Some(error) = &self.classroom_open_error {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{}: {error}",
+                                            tr("teleport.classOpenFolderFailed")
+                                        ))
+                                        .color(rgb(0x993451)),
+                                    );
+                                }
+                            }
+                            None => {}
+                        }
+                        if self.classroom_open {
+                            ui.add_space(12.);
+                            ui.label(
+                                RichText::new(&self.classroom_code)
+                                    .monospace()
+                                    .size(38.)
+                                    .strong(),
+                            );
+                            ui.small(tr(if invitation {
+                                "teleport.classInviteCodeHint"
+                            } else {
+                                "teleport.classCodeHint"
+                            }));
+                            ui.add_space(12.);
+                            if button(ui, "teleport.classClose", 0x455678) {
+                                class_action = Some(ClassCommand::Admission(false));
+                            }
+                        } else if self.classroom_viewers < session::CLASS_CAPACITY
+                            && button(ui, "teleport.classReopen", 0x395ae3)
+                        {
+                            class_action = Some(ClassCommand::Admission(true));
+                        }
+                    });
                 });
-                if self.classroom_open {
-                    ui.add_space(12.);
-                    ui.label(
-                        RichText::new(&self.classroom_code)
-                            .monospace()
-                            .size(38.)
-                            .strong(),
-                    );
-                    ui.small(tr("teleport.classCodeHint"));
-                    ui.add_space(12.);
-                    if button(ui, "teleport.classClose", 0x455678) {
-                        class_action = Some(ClassCommand::Admission(false));
-                    }
-                } else if self.classroom_viewers < session::CLASS_CAPACITY
-                    && button(ui, "teleport.classReopen", 0x395ae3)
-                {
-                    class_action = Some(ClassCommand::Admission(true));
-                }
-            });
             if let Some(command) = class_action {
                 let _ = self.session.class.send(command);
             }
