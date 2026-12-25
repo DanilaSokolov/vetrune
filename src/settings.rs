@@ -332,6 +332,7 @@ pub fn run() -> eframe::Result {
                     Some("--wifi") => Page::Device(crate::controls::Kind::Wifi),
                     Some("--vpn") => Page::Vpn,
                     Some("--proxy") => Page::Proxy,
+                    Some("--dock") => Page::Dock,
                     Some("--power") => Page::Power,
                     Some("--bluetooth") => Page::Device(crate::controls::Kind::Bluetooth),
                     Some("--sound") => Page::Device(crate::controls::Kind::Volume),
@@ -702,6 +703,11 @@ fn preferences(
         .id_salt(page.title())
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            if page == Page::Dock {
+                let wallpaper = wallpapers::texture(ui.ctx(), wallpaper_thumbnails, cfg.wallpaper);
+                cfg.panels.show_dock(ui, card, scale, &mut cfg.magnify, wallpaper.as_ref());
+                return;
+            }
             if page == Page::Overview {
                 card.show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -817,11 +823,11 @@ fn preferences(
                 });
             }
             ui.add_space(12.);
-            if matches!(page, Page::Dock | Page::General | Page::Overview) {
+            if matches!(page, Page::General | Page::Overview) {
                 let palette = crate::theme::palette();
                 card.show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    if matches!(page, Page::Dock | Page::Overview) {
+                    if page == Page::Overview {
                         palette.toggle(
                             ui,
                             scale,
@@ -966,7 +972,7 @@ fn appearance(
                             Color32::from_gray(35),
                         );
                         if h.on_hover_text(label).clicked() {
-                            cfg.panels = Default::default();
+                            cfg.panels.reset_tints();
                             cfg.theme = t.name.clone();
                             cfg.accent = None;
                             cfg.window_buttons = None;

@@ -314,13 +314,15 @@ impl Chooser {
                     let name = p.file_name().unwrap_or_default().to_string_lossy();
                     ui.horizontal(|ui| {
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(24.), Sense::hover());
-                        vetrune_ui::glyph::draw(
-                            ui.painter(),
-                            r.center(),
-                            22.,
-                            if *dir { "folder" } else { "file" },
-                            theme::accent(),
-                        );
+                        if *dir {
+                            crate::foldericons::draw(
+                                ui.ctx(), ui.painter(), r.center(), 22., Some(p), theme::accent(),
+                            );
+                        } else {
+                            vetrune_ui::glyph::draw(
+                                ui.painter(), r.center(), 22., "file", theme::accent(),
+                            );
+                        }
                         let chosen = self.picked.contains(p);
                         let h = ui.add_sized(
                             [ui.available_width(), 27.],

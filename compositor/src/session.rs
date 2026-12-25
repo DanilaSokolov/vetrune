@@ -61,6 +61,7 @@ impl Supervisor {
             state.menubar_surface = None;
             state.panel_menu = false;
             state.dock_bounds = None;
+            state.dock_reserve = 108;
             state.dock_tooltip_rows = 0;
             state.overlay = None;
             state.passive_overlay = false;

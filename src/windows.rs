@@ -133,11 +133,12 @@ pub fn dock_tooltip(rows: u16) {
     }
 }
 
-pub fn dock_bounds(rect: eframe::egui::Rect, scale: f32) {
+pub fn dock_bounds(rect: eframe::egui::Rect, scale: f32, reserve: u8) {
     if let Some(socket) = vetrune_socket() {
-        let [x, y, w, h] = [rect.left(), rect.top(), rect.width(), rect.height()]
+        let [x, y, right, bottom] = [rect.left(), rect.top(), rect.right(), rect.bottom()]
             .map(|v| (v * scale).round() as i32);
-        send_wayland_command(&socket, "dock-bounds", &format!("{x} {y} {w} {h}"));
+        let (w, h) = (right - x, bottom - y);
+        send_wayland_command(&socket, "dock-bounds", &format!("{x} {y} {w} {h} {reserve}"));
     }
 }
 

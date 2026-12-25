@@ -1021,38 +1021,67 @@ fn draw_documents(p: &Painter, c: Pos2, s: f32, stroke: Stroke) {
 }
 
 fn draw_folder(p: &Painter, c: Pos2, s: f32) {
-    let q = |x: f32, y: f32| point(c, s, x, y);
-    let edge = Stroke::new((1.0 * s).max(0.8), Color32::from_rgb(28, 93, 188));
+    use egui::epaint::{
+        Mesh,
+        tessellator::{Path, path},
+    };
 
-    // Tab first, then the body: this is the familiar Finder silhouette.
-    p.rect_filled(
-        Rect::from_min_max(q(3.0, 4.8), q(10.7, 9.5)),
-        2.4 * s,
-        Color32::from_rgb(71, 166, 255),
-    );
-    let body = Rect::from_min_max(q(2.5, 6.4), q(21.5, 19.4));
-    p.rect_filled(body, 3.0 * s, Color32::from_rgb(35, 126, 235));
-
-    // Two broad color bands give a restrained vertical blue gradient.
-    p.rect_filled(
-        Rect::from_min_max(q(3.0, 7.0), q(21.0, 12.8)),
-        2.2 * s,
-        Color32::from_rgb(88, 183, 255),
-    );
-    p.rect_filled(
-        Rect::from_min_max(q(3.0, 12.0), q(21.0, 18.8)),
-        2.2 * s,
-        Color32::from_rgb(32, 112, 220),
-    );
-    p.rect_stroke(body, 3.0 * s, edge, StrokeKind::Inside);
-    p.add(Shape::line(
-        vec![q(4.2, 8.2), q(19.5, 8.2)],
-        Stroke::new((0.8 * s).max(0.7), Color32::from_white_alpha(110)),
-    ));
-    p.add(Shape::line(
-        vec![q(5.0, 10.0), q(17.0, 10.0)],
-        Stroke::new((0.7 * s).max(0.6), Color32::from_white_alpha(62)),
-    ));
+    // A single mesh keeps the lip, tab and front panel on the same pixel grid.
+    let unit = s * (24. / 128.);
+    let q = |x: f32, y: f32| c + egui::vec2(x - 64., y - 64.) * unit;
+    let pixel = 1. / p.ctx().pixels_per_point();
+    let mut mesh = Mesh::default();
+    let mut points = Vec::with_capacity(48);
+    let mut outline = Path::default();
+    let mut layer = |coords: &[Pos2], top: Color32, bottom: Color32, start: f32, end: f32| {
+        let first = mesh.vertices.len();
+        outline.add_line_loop(coords);
+        outline.fill(pixel, top, &mut mesh);
+        outline.clear();
+        for v in &mut mesh.vertices[first..] {
+            if v.color.a() != 0 {
+                let t = egui::remap_clamp(v.pos.y, q(0., start).y..=q(0., end).y, 0.0..=1.0);
+                v.color = top.lerp_to_gamma(bottom, t);
+            }
+        }
+    };
+    let rgb = Color32::from_rgb;
+    let back = rgb(150, 222, 255);
+    let tab = [
+        q(5., 24.),
+        q(5.5, 21.),
+        q(7., 19.),
+        q(9., 17.6),
+        q(12., 17.2),
+        q(37., 17.2),
+        q(40., 17.6),
+        q(42., 19.),
+        q(49., 28.),
+        q(49., 43.),
+        q(5., 43.),
+    ];
+    layer(&tab, back, back, 17., 43.);
+    let mut panel = |top: f32, bottom: f32, radius: f32, a: Color32, b: Color32| {
+        path::rounded_rectangle(
+            &mut points,
+            Rect::from_min_max(q(5., top), q(123., bottom)),
+            (radius * unit).into(),
+        );
+        layer(&points, a, b, top, bottom);
+    };
+    let shade = Color32::from_black_alpha;
+    panel(98., 116., 6., shade(36), shade(0));
+    panel(98., 113., 5., shade(0), shade(32));
+    panel(26.5, 101., 6., back, rgb(102, 190, 241));
+    // The folds overlap only at the lower edge, avoiding repeated fills
+    // of the entire surface on file grids.
+    panel(96., 110., 4., rgb(127, 215, 255), rgb(79, 177, 223));
+    if 128. * unit > pixel * 32. {
+        panel(95., 107., 3., rgb(134, 216, 255), rgb(109, 199, 236));
+        panel(94., 104., 3., rgb(147, 220, 255), rgb(112, 202, 241));
+    }
+    panel(32.5, 101., 5., rgb(101, 200, 248), rgb(126, 214, 253));
+    p.add(mesh);
 }
 
 fn draw_file(p: &Painter, c: Pos2, s: f32) {

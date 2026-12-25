@@ -94,7 +94,11 @@ pub fn show(
             // The first popup frame is constrained to a 32-point viewport.
             // Give egui room to lay out submenus and reposition near edges.
             let open = popup.is_some() || Popup::is_any_open(ctx);
-            let height = if open {
+            let center = Popup::is_id_open(ctx, crate::notifications::center_id());
+            let height = if center {
+                // Give the scroll area a stable height as groups expand or disappear.
+                screen.y.min(840.)
+            } else if open {
                 // Submenus need room to grow below their parent. Round up
                 // to avoid allocating a new buffer for each small variation.
                 let needed = popup.map_or(384., |r| r.bottom() + 96.);
@@ -105,7 +109,6 @@ pub fn show(
                 32.
             };
             let mut state = panel_for_viewport.lock().unwrap();
-            let center = Popup::is_id_open(ctx, crate::notifications::center_id());
             if state.center_open != center {
                 state.center_open = center;
                 ctx.request_repaint_of(ViewportId::ROOT);
@@ -433,8 +436,14 @@ fn draw(
 
         bar_ui.scope_builder(UiBuilder::new().max_rect(right_rect), |right| {
             right.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                clock_widget(ui, cfg.clock24, cfg.seconds, clients);
-                notifications.bell(ui, popup_frame());
+                let clock = clock_widget(ui, cfg.clock24, cfg.seconds);
+                if notifications.bell(ui, clock) {
+                    if let Some(win) = clients.iter().find(|w| crate::class_matches(&w.class, "vetrune-calendar")) {
+                        windows::activate(&win.id);
+                    } else {
+                        launch("vetrune-calendar");
+                    }
+                }
                 if let Some(supply) = battery {
                     crate::power::indicator_button(ui, supply, profiles, wide, popup_frame(), prepare_popup);
                 }
@@ -713,7 +722,7 @@ fn draw_control_icon(painter: &Painter, center: Pos2, hover: f32) {
     }
 }
 
-fn clock_widget(ui: &mut Ui, clock24: bool, seconds: bool, clients: &[windows::WindowInfo]) {
+fn clock_widget(ui: &mut Ui, clock24: bool, seconds: bool) -> Response {
     let text = clock_text(clock24, seconds);
     let width = ui
         .painter()
@@ -722,17 +731,7 @@ fn clock_widget(ui: &mut Ui, clock24: bool, seconds: bool, clients: &[windows::W
         .x
         + 26.;
     let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click());
-    let response = response.on_hover_text(tr("Open calendar"));
-    if response.clicked() {
-        if let Some(win) = clients
-            .iter()
-            .find(|w| crate::class_matches(&w.class, "vetrune-calendar"))
-        {
-            windows::activate(&win.id);
-        } else {
-            launch("vetrune-calendar");
-        }
-    }
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, tr("Notification Center")));
     let hover = ui.ctx().animate_bool(response.id, response.hovered());
     if hover > 0.01 {
         ui.painter()
@@ -745,6 +744,7 @@ fn clock_widget(ui: &mut Ui, clock24: bool, seconds: bool, clients: &[windows::W
         FontId::proportional(13.5),
         INK,
     );
+    response.on_hover_text(tr("Notification Center"))
 }
 
 fn shortcut_hint(label: &str, keyboard: &Keyboard, action: Action) -> String {

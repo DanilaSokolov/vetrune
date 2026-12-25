@@ -252,11 +252,7 @@ impl Smallvil {
                         .visible_element_under(pointer.current_location())
                         .map(|(w, p)| (w.clone(), p))
                     {
-                        if self.is_dock_window(&window)
-                            && !self.dock_hit(pointer.current_location())
-                        {
-                            keyboard.set_focus(self, self.shell.clone(), serial);
-                        } else if is_managed_window(&window) {
+                        if is_managed_window(&window) {
                             // `focus_window` handles both native xdg and X11
                             // windows, and deliberately ignores
                             // override-redirect surfaces.

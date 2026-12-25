@@ -201,7 +201,7 @@ impl Smallvil {
         }
         // Respect stacking, including subsurfaces and popups over other captions.
         let client = self.visible_element_under(pos).map(|(w, _)| w);
-        for w in self.space.elements().rev() {
+        for w in self.stacked_windows().rev() {
             if client == Some(w) {
                 break;
             }

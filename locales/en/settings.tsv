@@ -176,7 +176,21 @@ Window buttons	Window buttons
 Use theme colors	Use theme colors
 panels.title	Panels and Dock
 panels.reset	Reset panels
+panels.reset_dock	Reset Dock only
+panels.ms	ms
+panels.reveal	Move the pointer to the bottom center of the screen to show the Dock.
+panels.settings	Dock Settings…
+panels.auto_hide	Hide Dock automatically
+panels.hide_delay	Hide delay
+panels.magnification	Magnification amount
+panels.animations	Animate Dock interactions
+panels.animation_speed	Animation speed
+panels.bounce	Bounce icons when launching
+panels.indicators	Show running-app indicators
+panels.tooltips	Show Dock tooltips
 panels.size	Dock icon size
+panels.transparency	Background transparency
+panels.tint	Background tint
 panels.menu	Top bar tint
 panels.dock	Dock tint
 panels.notifications	Notification opacity

@@ -463,7 +463,7 @@ impl Scene {
             self.dirty = true;
         }
         let mut old = std::mem::take(&mut self.layers);
-        for win in state.space.elements() {
+        for win in state.stacked_windows() {
             let mut popup_ids = Vec::new();
             if let Some(top) = win.toplevel() {
                 for (popup, _) in PopupManager::popups_for_surface(top.wl_surface()) {

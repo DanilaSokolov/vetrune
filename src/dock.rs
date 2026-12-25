@@ -9,7 +9,11 @@ use crate::{
     windows::{self, WindowInfo},
 };
 use eframe::egui::*;
-use std::{borrow::Cow, path::PathBuf, time::Instant};
+use std::{
+    borrow::Cow,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 const PINS: [(&str, &str, &str); 9] = [
     ("files", "Files", "vetrune-files"),
@@ -28,6 +32,15 @@ pub(crate) fn fixed(id: &str) -> bool {
 const MAX_PITCH: f32 = 80.;
 const DIVIDER: f32 = 14.;
 const TOOLTIP_MAX_WIDTH: f32 = 640.;
+
+pub(crate) fn reserve(cfg: &Config) -> u8 {
+    if cfg.panels.auto_hide {
+        0
+    } else {
+        cfg.panels.dock_size + 40
+    }
+}
+
 #[derive(Default)]
 pub struct Dock {
     layer: std::sync::Arc<std::sync::Mutex<Shelf>>,
@@ -39,8 +52,15 @@ struct Shelf {
     pending_error: String,
     bounce: Option<(Id, Instant)>,
     pinned: Vec<Shortcut>,
-    dock_bounds: Option<Rect>,
+    dock_bounds: Option<(Rect, f32, u8)>,
+    visibility: Visibility,
     tooltip_rows: u16,
+}
+
+#[derive(Default)]
+struct Visibility {
+    away_since: Option<Instant>,
+    hidden: bool,
 }
 struct Item<'a> {
     key: Cow<'a, str>,
@@ -148,7 +168,9 @@ impl Item<'_> {
         Ok(())
     }
     fn empty_trash(&self) -> std::io::Result<()> {
-        let mut child = crate::session_proxy::command("vetrune-files").arg("--empty-trash").spawn()?;
+        let mut child = crate::session_proxy::command("vetrune-files")
+            .arg("--empty-trash")
+            .spawn()?;
         std::thread::spawn(move || {
             let _ = child.wait();
         });
@@ -270,6 +292,19 @@ impl Item<'_> {
                 }
             });
         }
+        ui.separator();
+        if ui.button(tr("panels.settings")).clicked() {
+            match crate::session_proxy::command("vetrune-settings")
+                .arg("--dock")
+                .spawn()
+            {
+                Ok(mut child) => {
+                    std::thread::spawn(move || child.wait());
+                }
+                Err(e) => *err = e.to_string(),
+            }
+            ui.close();
+        }
     }
 }
 
@@ -330,7 +365,7 @@ impl Dock {
         let width = (count as f32 * MAX_PITCH + 320.).min(screen.x);
         // Leave space above the largest magnified icon for launch bounce,
         // one line of text, the arrow and the shadow, all in egui points.
-        let height = (MAX_PITCH * 1.55 + 104.).ceil();
+        let height = (MAX_PITCH * 1.60 + 104.).ceil();
         drop(shelf);
         let layer = self.layer.clone();
         let (texture, cfg, clients) = (texture.clone(), cfg.clone(), clients.to_vec());
@@ -372,7 +407,41 @@ impl Dock {
     }
 }
 
+impl Visibility {
+    // Sleep until the pointer returns or the hide deadline expires. In
+    // particular, an invisible shelf must not keep the viewport animating.
+    fn update(&mut self, ctx: &Context, cfg: &Config, over: bool, speed: f32) -> f32 {
+        let options = &cfg.panels;
+        if !options.auto_hide || over || Popup::is_any_open(ctx) {
+            self.away_since = None;
+            self.hidden = false;
+        } else if !self.hidden {
+            let elapsed = self.away_since.get_or_insert_with(Instant::now).elapsed();
+            let delay = Duration::from_millis(options.hide_delay_ms.into());
+            if elapsed >= delay {
+                self.hidden = true;
+            } else {
+                ctx.request_repaint_after(delay - elapsed);
+            }
+        }
+        let duration = if options.animations { 0.20 / speed } else { 0. };
+        ctx.animate_bool_with_time_and_easing(
+            Id::new("dock-visible"),
+            !self.hidden,
+            duration,
+            emath::easing::quadratic_out,
+        )
+    }
+}
+
 impl Shelf {
+    fn set_tooltip_rows(&mut self, rows: u16) {
+        if self.tooltip_rows != rows {
+            windows::dock_tooltip(rows);
+            self.tooltip_rows = rows;
+        }
+    }
+
     fn refresh(&mut self) {
         self.pinned = Location::Dock
             .load()
@@ -399,8 +468,61 @@ impl Shelf {
             .min((r.width() - extra - 144.) / items.len().max(1) as f32)
             .max(1.);
         let height = pitch.clamp(40., MAX_PITCH) + 14.;
-        let center = pos2(r.center().x, r.bottom() - height * 0.5 - 10.);
+        let mut center = pos2(r.center().x, r.bottom() - height * 0.5 - 10.);
         let base = pitch * items.len() as f32 + extra + 22.;
+        let options = &cfg.panels;
+        let speed = f32::from(options.animation_speed) / 100.;
+        let scale = ui.ctx().pixels_per_point();
+        let resting = Rect::from_center_size(center, vec2(base, height));
+        let trigger = Rect::from_min_max(
+            pos2(resting.left(), r.bottom() - 3.),
+            pos2(resting.right(), r.bottom()),
+        );
+        let active = Rect::from_min_max(
+            resting.min - vec2(48., 36.),
+            pos2(resting.right() + 48., r.bottom()),
+        )
+        .intersect(r);
+        let touch = if self.visibility.hidden {
+            trigger
+        } else {
+            active
+        };
+        let over = self.menu.is_some() || pointer.is_some_and(|pt| touch.contains(pt));
+        let visible = self.visibility.update(ui.ctx(), cfg, over, speed);
+        let hidden = self.visibility.hidden;
+        // Keep input stable during the wave. Give the rest of a maximized
+        // window its pointer events back as soon as the Dock starts leaving.
+        let input = if !options.auto_hide {
+            resting
+        } else if hidden {
+            trigger
+        } else {
+            active
+        };
+        let bounds = (
+            input.translate(origin.unwrap_or_default()),
+            scale,
+            reserve(cfg),
+        );
+        if self.dock_bounds != Some(bounds) {
+            self.dock_bounds = Some(bounds);
+            windows::dock_bounds(bounds.0, scale, bounds.2);
+        }
+        let bounce = options.animations && options.bounce;
+        if !bounce
+            || hidden
+            || self
+                .bounce
+                .is_some_and(|(_, t)| t.elapsed().as_secs_f32() * speed >= 0.66)
+        {
+            self.bounce = None;
+        }
+        if visible <= 0. {
+            self.set_tooltip_rows(0);
+            return;
+        }
+        center.y += (1. - visible) * (height + 34.);
         let mut ref_x = center.x - base * 0.5 + 11. + pitch * 0.5;
         let mut width = base;
         let mut spans = Vec::with_capacity(items.len());
@@ -415,30 +537,24 @@ impl Shelf {
                     let d = (pt.x - ref_x) / pitch;
                     (-d * d * 0.83).exp() * ((pt.y - center.y + 88.) / 53.).clamp(0., 1.)
                 });
-            let wave = ui
-                .ctx()
-                .animate_value_with_time(id.with("wave"), target, 0.12);
-            let grow = wave * pitch * 0.52;
+            let wave = if options.animations {
+                ui.ctx()
+                    .animate_value_with_time(id.with("wave"), target, 0.12 / speed)
+            } else {
+                target
+            };
+            let grow = wave * pitch * f32::from(options.magnification) / 100.;
             spans.push((id, pitch + grow, grow));
             width += grow;
             ref_x += pitch;
         }
         let dock = Rect::from_center_size(center, vec2(width, height));
-        let static_dock = Rect::from_center_size(center, vec2(base, height))
-            .translate(origin.unwrap_or_default());
-        if self.dock_bounds != Some(static_dock) {
-            self.dock_bounds = Some(static_dock);
-            windows::dock_bounds(static_dock, ui.ctx().pixels_per_point());
-        }
         let p = ui.painter().clone();
-        material::dock(&p, dock, texture, cfg.classic, pointer);
-        let mut left = dock.left() + 11.;
-        if self
-            .bounce
-            .is_some_and(|(_, t)| t.elapsed().as_secs_f32() > 0.66)
-        {
-            self.bounce = None;
+        let background = options.dock_background(&p);
+        if background.opacity() > 0. {
+            material::dock(&background, dock, texture, cfg.classic, pointer);
         }
+        let mut left = dock.left() + 11.;
         let mut tooltip = None;
         let mut top = dock.top();
         for (it, (id, span, grow)) in items.iter().zip(spans) {
@@ -448,7 +564,7 @@ impl Shelf {
                     (0., Color32::from_black_alpha(80)),
                     (1., Color32::from_white_alpha(72)),
                 ] {
-                    p.line_segment(
+                    background.line_segment(
                         [
                             pos2(x + offset, center.y - (height - 30.) * 0.5),
                             pos2(x + offset, center.y + (height - 30.) * 0.5),
@@ -464,6 +580,17 @@ impl Shelf {
                 pos2(left + span, dock.bottom()),
             );
             left += span;
+            if hidden {
+                it.icon(
+                    &p,
+                    Rect::from_center_size(
+                        pos2(x, center.y - 2. - grow * 0.53),
+                        Vec2::splat(span * 1.02),
+                    ),
+                    trash > 0,
+                );
+                continue;
+            }
             let hit = ui.interact(bounds, id, Sense::click());
             hit.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), &it.label));
             if hit.has_focus() {
@@ -496,7 +623,7 @@ impl Shelf {
                         windows::activate(&w.id);
                     }
                 } else {
-                    if it.key != "applications" {
+                    if bounce && it.key != "applications" {
                         self.bounce = Some((id, Instant::now()));
                     }
                     if let Err(e) = it.launch() {
@@ -508,13 +635,15 @@ impl Shelf {
             if let Some((key, time)) = self.bounce
                 && key == id
             {
-                let t = time.elapsed().as_secs_f32();
+                let t = time.elapsed().as_secs_f32() * speed;
                 lift = (t * 10.).sin().abs() * (-4. * t).exp() * 35.;
                 ui.ctx().request_repaint();
             }
-            let press = ui
-                .ctx()
-                .animate_bool(id.with("press"), hit.is_pointer_button_down_on());
+            let press = ui.ctx().animate_bool_with_time(
+                id.with("press"),
+                hit.is_pointer_button_down_on(),
+                if options.animations { 0.10 / speed } else { 0. },
+            );
             let size = span * (1.02 - press * 0.055);
             let icon = Rect::from_center_size(
                 pos2(x, center.y - 2. - grow * 0.53 - lift + press * 1.5),
@@ -529,7 +658,10 @@ impl Shelf {
                     Color32::from_black_alpha(52),
                 );
             }
-            if !it.windows.is_empty() && !matches!(it.key.as_ref(), "applications" | "trash") {
+            if options.indicators
+                && !it.windows.is_empty()
+                && !matches!(it.key.as_ref(), "applications" | "trash")
+            {
                 let dot = pos2(x, dock.bottom() - 7.);
                 p.circle_filled(dot, 2.6, Color32::from_black_alpha(42));
                 p.circle_filled(
@@ -542,7 +674,11 @@ impl Shelf {
                     },
                 );
             }
-            if hit.hovered() && !hit.context_menu_opened() && self.menu.is_none() {
+            if options.tooltips
+                && hit.hovered()
+                && !hit.context_menu_opened()
+                && self.menu.is_none()
+            {
                 let label = if it.key == "trash" {
                     format!("{} · {trash}", it.label)
                 } else {
@@ -603,9 +739,8 @@ impl Shelf {
 
             rows = ((top - r.top() - 2.) * ui.ctx().pixels_per_point()).round() as u16;
         }
-        if origin.is_some() && self.tooltip_rows != rows {
-            windows::dock_tooltip(rows);
-            self.tooltip_rows = rows;
+        if origin.is_some() {
+            self.set_tooltip_rows(rows);
         }
     }
 }

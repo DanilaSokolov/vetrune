@@ -377,6 +377,7 @@ impl XdgShellHandler for Smallvil {
             self.dock_surface = None;
             self.dock_tooltip_rows = 0;
             self.dock_bounds = None;
+            self.set_dock_reserve(108);
         }
         let was_active = self.active_window().is_some_and(|window| {
             window

@@ -143,7 +143,7 @@ VETRUNE_LANGUAGE=en ./gpu.sh
 
 The Linux desktop runs in Docker. A native viewer on the host composites its layers using wgpu with Vulkan on Linux or Metal on macOS. Run `./gpu.sh --adapters` to list available GPUs and `./gpu.sh --attach` to reconnect to a running preview.
 
-On macOS the launcher reads local system fonts and folder icons. It caches fonts in the ignored `local-fonts/` directory and supplies the assets to the container at runtime. The browser instructions above also work with the fonts bundled in the Linux image.
+On macOS the launcher reads local system fonts and folder icons. It caches fonts in the ignored `local-fonts/` directory and sends native folder sizes from 16 to 1024 pixels to the container's temporary memory at startup. The icons stay out of the image and release packages. For a personal Linux installation, run `./tools/export-folder-icons.sh "$HOME/Downloads/vetrune-folders"` on your Mac and copy the PNGs into `~/.local/share/vetrune/folders/` on Linux before starting the session. Vetrune uses its built-in folder artwork when no pack is present.
 
 ### On Linux without Docker
 
@@ -224,6 +224,7 @@ The installer appears in Applications and starts automatically on the Vetrune Ar
 ## What to explore
 
 - **Desktop and windows** — Open Applications from the Dock, pin shortcuts and search with `Super+Space`. Hover over an icon to see its label above application windows. Right-click Trash in the Dock or the Files sidebar to review the item count before emptying it.
+- **Notification Center** — Click the clock or bell to see the current week and notifications grouped by app. Expand a group, dismiss a message or clear a group. Click the week to open Calendar. **Do Not Disturb** silences banners while messages continue to arrive. Vetrune keeps up to 50 notifications in memory for the current session and saves only the quiet-mode preference.
 - **Files and editing** — Browse folders, create files, preview content and restore items from Trash. The built-in editor provides syntax highlighting, line numbers and search.
 - **Terminal** — Drag any edge or corner to resize the terminal. Use `Ctrl+,` to adjust fonts, colors, the cursor, scrollback and shell. Appearance changes apply to open windows. Start a new window to pick up a different shell or scrollback capacity.
 - **System Monitor and Power** — Inspect processes and resource use, switch between aggregate and per-core CPU charts, and choose Automatic, Auto Boost, Power Saver, Balanced or Performance.
@@ -233,7 +234,9 @@ The installer appears in Applications and starts automatically on the Vetrune Ar
 
 **Multi-GPU displays** — In a native `--drm` session, move windows between monitors connected to different GPUs, mirror the main display, or request variable refresh on supported outputs in **Settings → Displays**. Cross-GPU composition uses system memory. See the [graphics guide](GPU.md) for driver requirements and limitations.
 
-On the development branch, **System Settings → Appearance → Panels and Dock** controls Dock icon size, panel colors, tint opacity, notification backgrounds and individual menu bar items. Reset panels restores the selected theme’s panel defaults and leaves the wallpaper and window buttons alone.
+Right-click a Dock icon and choose **Dock Settings…**, or open **System Settings → Dock**. Preview icon size, magnification, background transparency and tint on your wallpaper. Adjust the animation speed, launch bounce, app indicators and tooltips. Auto-hide lets maximized windows use the space below them. Move the pointer to the bottom center of the main display to reveal the Dock. Changes take effect immediately and are saved per user.
+
+**System Settings → Appearance → Panels and Dock** also controls panel colors, notification backgrounds and individual menu bar items. Use **Reset Dock only** on the Dock page to leave the menu bar and notifications unchanged.
 
 Vetrune runs its own [tray, authentication agent and permission dialogs](docs/platform.md#session-services). The tray speaks StatusNotifierItem and DBusMenu. Authorization uses the system Polkit service and PAM. Screen capture is experimental and uses the wlr backend and PipeWire.
 

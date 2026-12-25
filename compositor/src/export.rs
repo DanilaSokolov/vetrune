@@ -150,7 +150,7 @@ impl Exporter {
         let mut layers = Vec::with_capacity(state.space.elements().len());
         let mut seen = HashSet::new();
         let mut menubar = None;
-        for window in state.space.elements() {
+        for window in state.stacked_windows() {
             let id = stable_id(window);
             seen.insert(id);
             let Some(location) = state.space.element_location(window) else {

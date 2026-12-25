@@ -176,7 +176,21 @@ Window buttons	Кнопки окна
 Use theme colors	Цвета темы
 panels.title	Панели и Dock
 panels.reset	Сбросить панели
+panels.reset_dock	Сбросить только Dock
+panels.ms	мс
+panels.reveal	Подведите указатель к нижнему краю экрана по центру, чтобы показать Dock.
+panels.settings	Настройки Dock…
+panels.auto_hide	Автоматически скрывать Dock
+panels.hide_delay	Задержка скрытия
+panels.magnification	Сила увеличения
+panels.animations	Анимации Dock
+panels.animation_speed	Скорость анимации
+panels.bounce	Подпрыгивание при запуске
+panels.indicators	Индикаторы открытых приложений
+panels.tooltips	Показывать подсказки Dock
 panels.size	Размер значков Dock
+panels.transparency	Прозрачность фона
+panels.tint	Оттенок фона
 panels.menu	Цвет верхней панели
 panels.dock	Цвет Dock
 panels.notifications	Фон уведомлений

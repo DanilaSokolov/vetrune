@@ -879,7 +879,7 @@ impl Smallvil {
         // primary output. Keep their reserved strip out of client geometry.
         if screen.loc == self.primary_rect().loc {
             screen.loc.y += self.points(32);
-            screen.size.h = (screen.size.h - self.points(140)).max(1);
+            screen.size.h = (screen.size.h - self.points(32 + self.dock_reserve)).max(1);
         }
         // Layer-shell exclusive zones are output-local rectangles. Intersect
         // them with the shell-free physical area so a panel cannot be covered
@@ -889,6 +889,39 @@ impl Smallvil {
                 .intersection(zone)
                 .unwrap_or_else(|| Rectangle::new(screen.loc, (1, 1).into())),
             None => screen,
+        }
+    }
+
+    pub(crate) fn set_dock_reserve(&mut self, reserve: i32) {
+        if self.dock_reserve == reserve {
+            return;
+        }
+        self.dock_reserve = reserve;
+        self.pending_frame = true;
+        // Only the bottom edge moves. Preserve focus, stacking and restore geometry.
+        let screen = self.primary_rect();
+        let area = self.available_on(screen);
+        for window in self.maximized.keys() {
+            if !self.is_visible_window(window)
+                || is_fullscreen_window(window)
+                || !self.space.element_geometry(window).is_some_and(|r| self.screen_for(r) == screen)
+            {
+                continue;
+            }
+            let header = crate::decoration::height(window);
+            let target = Rectangle::new(
+                (area.loc.x, area.loc.y + header).into(),
+                (area.size.w, (area.size.h - header).max(1)).into(),
+            );
+            if let Some(top) = window.toplevel() {
+                top.with_pending_state(|s| {
+                    s.bounds = Some(area.size);
+                    s.size = Some(target.size);
+                });
+                top.send_configure();
+            } else if let Some(x11) = window.x11_surface() {
+                let _ = x11.configure(target);
+            }
         }
     }
 
@@ -1336,9 +1369,12 @@ impl Smallvil {
             let (width, height) = self.output_size();
             let bounds = words.map(str::parse::<i32>).collect::<Result<Vec<_>, _>>();
             if let Ok(parts) = bounds {
-                if let &[x, y, w, h] = parts.as_slice() {
-                    if x >= 0 && y >= 0 && w > 0 && h > 0 && x <= width - w && y <= height - h {
+                if let &[x, y, w, h, ref rest @ ..] = parts.as_slice() {
+                    if matches!(rest, [] | [0..=160])
+                        && x >= 0 && y >= 0 && w > 0 && h > 0 && x <= width - w && y <= height - h
+                    {
                         self.dock_bounds = Some(Rectangle::new((x, y).into(), (w, h).into()));
+                        self.set_dock_reserve(rest.first().copied().unwrap_or(108));
                     }
                 }
             }

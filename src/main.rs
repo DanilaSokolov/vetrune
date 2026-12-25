@@ -237,7 +237,8 @@ impl eframe::App for Shell {
             );
 
             let variant = self.cfg.wallpaper;
-            let area = Rect::from_min_max(r.min + vec2(0., 32.), r.max - vec2(0., 112.));
+            let bottom = f32::from(dock::reserve(&self.cfg)) + 4.;
+            let area = Rect::from_min_max(r.min + vec2(0., 32.), r.max - vec2(0., bottom));
             self.desktop.show(ui, area, refresh);
             let brand = self.brand.get_or_insert_with(|| distro::Brand::load(ctx));
             menubar::show(

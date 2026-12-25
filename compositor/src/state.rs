@@ -76,6 +76,8 @@ pub struct Smallvil {
     pub output_manager_state: OutputManagerState,
     pub dock_tooltip_rows: u16,
     pub dock_bounds: Option<smithay::utils::Rectangle<i32, Logical>>,
+    /// Logical points reserved below maximized windows. Zero means auto-hide.
+    pub dock_reserve: i32,
     /// Last effective output size published for each Wayland client PID.
     /// Files are rewritten only when this value changes.
     pub(crate) output_files: HashMap<u32, (i32, i32)>,
@@ -224,6 +226,7 @@ impl Smallvil {
             lock: None,
             dock_tooltip_rows: 0,
             dock_bounds: None,
+            dock_reserve: 108,
             passive_overlay: false,
             flat_overlay: false,
             overlay: None,
@@ -367,6 +370,9 @@ impl Smallvil {
 
     pub(crate) fn dock_hit(&self, pos: Point<f64, Logical>) -> bool {
         self.dock_bounds.is_some_and(|r| {
+            if self.dock_reserve == 0 {
+                return r.contains(pos.to_i32_floor());
+            }
             let x = pos.x as i32 - r.loc.x;
             let y = pos.y as i32 - r.loc.y;
             let dx = self.points(48);
@@ -493,15 +499,34 @@ impl Smallvil {
         }
     }
 
-    /// Return the topmost element which can actually receive input on the
-    /// current workspace. `Space::element_under` includes parked and hidden
-    /// elements, so using it directly would let an inactive workspace steal
-    /// clicks from the visible desktop.
+    // Use the same order for input, GLES and exported Vulkan/Metal layers.
+    // Auto-hide floats over ordinary windows without changing keyboard focus
+    // or raising the shell above a fullscreen client on the primary output.
+    pub(crate) fn stacked_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
+        let floating = if self.dock_reserve == 0 && self.dock_surface.is_some() {
+            let primary = self.primary_rect();
+            let fullscreen = self.space.elements().any(|w| {
+                !self.is_shell_window(w)
+                    && self.is_visible_window(w)
+                    && crate::control::is_fullscreen_window(w)
+                    && self.space.element_geometry(w).is_some_and(|r| r.overlaps(primary))
+            });
+            if fullscreen { None } else { self.space.elements().find(|w| self.is_dock_window(w)) }
+        } else {
+            None
+        };
+        self.space.elements().filter(move |w| Some(*w) != floating).chain(floating)
+    }
+
+    /// Exclude windows parked by inactive workspaces and transparent Dock margins.
     pub(crate) fn visible_element_under(
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(&Window, Point<i32, Logical>)> {
-        self.space.elements().rev().find_map(|window| {
+        self.stacked_windows().rev().find_map(|window| {
+            if self.is_dock_window(window) && !self.dock_hit(pos) {
+                return None;
+            }
             if !self.is_shell_window(window) && !self.is_visible_window(window) {
                 return None;
             }
@@ -532,9 +557,7 @@ impl Smallvil {
             .and_then(|(window, location)| {
                 // A transparent margin accommodates the icon wave and tooltips.
                 // Forward pointer events outside the actual shelf to the desktop.
-                if (self.is_dock_window(window) && !self.dock_hit(pos))
-                    || (self.is_menubar_window(window) && pos.y >= self.points(32) as f64)
-                {
+                if self.is_menubar_window(window) && pos.y >= self.points(32) as f64 {
                     return self.shell.clone().map(|s| (s, (0., 0.).into()));
                 }
                 if self.modal_blocks(window) {

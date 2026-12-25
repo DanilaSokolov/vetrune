@@ -14,38 +14,8 @@ fi
 test -r "$local_fonts/UI.ttf" && test -r "$local_fonts/Mono.ttf"
 icon_tmp=$(mktemp -d)
 trap 'rm -rf "$icon_tmp"' EXIT INT TERM
-icon_src=/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources
 mkdir "$icon_tmp/folders"
-convert_icon() {
-  source=$1
-  destination=$2
-  width=$(sips -g pixelWidth "$source" 2>/dev/null | awk '/pixelWidth:/ { print $2; exit }')
-  height=$(sips -g pixelHeight "$source" 2>/dev/null | awk '/pixelHeight:/ { print $2; exit }')
-  test -n "$width" && test -n "$height" || return 1
-  max=$width
-  test "$height" -gt "$max" && max=$height
-  if test "$max" -gt 512; then
-    sips -Z 512 -s format png "$source" --out "$destination" >/dev/null
-  else
-    # Converting without a size preserves smaller native ICNS representations
-    # and avoids an upscaled, blurry resource.
-    sips -s format png "$source" --out "$destination" >/dev/null
-  fi
-}
-for icon in \
-  GenericFolderIcon ApplicationsFolderIcon DesktopFolderIcon DocumentsFolderIcon \
-  DownloadsFolder HomeFolderIcon MovieFolderIcon MusicFolderIcon PicturesFolderIcon \
-  PublicFolderIcon LibraryFolderIcon UsersFolderIcon DeveloperFolderIcon UtilitiesFolder \
-  SitesFolderIcon SystemFolderIcon SidebarApplicationsFolder SidebarDesktopFolder \
-  SidebarDocumentsFolder SidebarDownloadsFolder SidebarGenericFolder SidebarHomeFolder \
-  SidebarMoviesFolder SidebarMusicFolder SidebarPicturesFolder
-do
-  if test -r "$icon_src/$icon.icns"; then
-    if ! convert_icon "$icon_src/$icon.icns" "$icon_tmp/folders/$icon.png"; then
-      rm -f "$icon_tmp/folders/$icon.png"
-    fi
-  fi
-done
+tools/export-folder-icons.sh "$icon_tmp/folders"
 export VETRUNE_HOST_MODEL="$(/usr/sbin/sysctl -n hw.model)"
 export VETRUNE_HOST_CHIP="$(/usr/sbin/sysctl -n machdep.cpu.brand_string)"
 export VETRUNE_HOST_MEMORY="$(/usr/sbin/sysctl -n hw.memsize)"

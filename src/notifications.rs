@@ -1,6 +1,7 @@
 //! A bounded, session-only notification history. Only the quiet-mode preference
 //! is persisted. Popup menus take precedence over passive notification banners.
 mod bus;
+mod center;
 use crate::{i18n::tr, theme::rgb};
 use bus::{Bus, Event, Notice};
 use eframe::egui::*;
@@ -23,7 +24,7 @@ pub fn banner_id() -> Id {
 
 struct Entry {
     notice: Notice,
-    time: String,
+    time: chrono::DateTime<chrono::Local>,
     expires: Option<Instant>,
     live: bool,
     unread: bool,
@@ -33,6 +34,7 @@ struct Entry {
 pub struct Center {
     bus: Option<Bus>,
     history: VecDeque<Entry>,
+    expanded: std::collections::HashSet<String>,
     updates: Option<crate::packages::updates::Monitor>,
     quiet: bool,
     unavailable: bool,
@@ -119,7 +121,7 @@ impl Center {
         }
         self.history.push_front(Entry {
             notice: n,
-            time: chrono::Local::now().format("%H:%M").to_string(),
+            time: chrono::Local::now(),
             expires,
             live: true,
             unread: true,
@@ -161,91 +163,6 @@ impl Center {
                 self.remove(id, 2);
             }
         }
-    }
-
-    pub fn bell(&mut self, ui: &mut Ui, frame: Frame) {
-        let (r, hit) = ui.allocate_exact_size(vec2(28., 28.), Sense::click());
-        if hit.hovered() {
-            ui.painter()
-                .rect_filled(r, 8, Color32::from_white_alpha(40));
-        }
-        bell_icon(ui.painter(), r.center(), Color32::WHITE, self.quiet);
-        if self.history.iter().any(|e| e.unread) {
-            ui.painter()
-                .circle_filled(r.center() + vec2(6., -6.), 3.6, rgb(0xff514c));
-        }
-        let hit = hit.on_hover_text(tr("Notifications"));
-        let opacity = crate::theme::inspect(|t| t.notification_opacity);
-        Popup::menu(&hit)
-            .id(center_id())
-            .frame(glass(frame, opacity))
-            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-            .show(|ui| {
-                ui.set_width(353.);
-                prepare_notification(ui, opacity);
-                self.banner = None;
-                for item in &mut self.history {
-                    item.unread = false;
-                }
-                ui.horizontal(|ui| {
-                    ui.heading(tr("Notifications"));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .add_enabled(
-                                !self.history.is_empty(),
-                                crate::theme::palette().secondary(tr("Clear all")),
-                            )
-                            .clicked()
-                        {
-                            while let Some(item) = self.history.front() {
-                                self.remove(item.notice.id, 2);
-                            }
-                        }
-                    });
-                });
-                ui.add_space(5.);
-                if crate::theme::palette()
-                    .toggle(ui, 1., tr("Do Not Disturb"), &mut self.quiet)
-                    .changed()
-                {
-                    self.save_error =
-                        crate::preferences::write("quiet", if self.quiet { b"1" } else { b"0" })
-                            .is_err();
-                }
-                if self.save_error {
-                    ui.colored_label(Color32::DARK_RED, tr("Save failed"));
-                }
-                ui.add_space(8.);
-                if self.unavailable {
-                    ui.label(tr("Notification service unavailable"));
-                } else if self.history.is_empty() {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(22.);
-                        ui.label(tr("No notifications"));
-                        ui.add_space(22.);
-                    });
-                }
-                let mut action = None;
-                ScrollArea::vertical()
-                    .max_height((ui.ctx().screen_rect().height() - 184.).clamp(160., 540.))
-                    .show(ui, |ui| {
-                        for entry in &self.history {
-                            let card = Frame::new()
-                                .fill(Color32::from_white_alpha(opacity / 2))
-                                .stroke(Stroke::new(1_f32, Color32::from_white_alpha(opacity)))
-                                .corner_radius(14)
-                                .inner_margin(11)
-                                .show(ui, |ui| card(ui, entry, false));
-                            if let Some(a) = card.inner {
-                                action = Some((entry.notice.id, a));
-                            }
-                            ui.add_space(4.);
-                        }
-                    });
-                if let Some((id, action)) = action {
-                    self.act(id, action);
-                }
-            });
     }
 
     pub fn banner(&mut self, ctx: &Context) -> Option<Rect> {
@@ -353,7 +270,9 @@ fn bell_icon(p: &Painter, c: Pos2, color: Color32, quiet: bool) {
 
 fn card(ui: &mut Ui, entry: &Entry, compact: bool) -> Option<Action> {
     const HEADING_SIZE: f32 = 15.;
-    prepare_notification(ui, crate::theme::inspect(|t| t.notification_opacity));
+    if compact {
+        prepare_notification(ui, crate::theme::inspect(|t| t.notification_opacity));
+    }
     let ink = |color| {
         if ui.visuals().dark_mode {
             Color32::WHITE
@@ -406,7 +325,16 @@ fn card(ui: &mut Ui, entry: &Entry, compact: bool) -> Option<Action> {
                         ui.painter().galley(pos, text.clone(), title);
                         ui.painter().galley(pos + vec2(0.75, 0.), text, title);
                     });
-                    ui.label(RichText::new(&entry.time).size(11.).color(meta));
+                    let format = if entry.time.date_naive() == chrono::Local::now().date_naive() {
+                        "%H:%M"
+                    } else {
+                        "%d.%m"
+                    };
+                    ui.label(
+                        RichText::new(entry.time.format(format).to_string())
+                            .size(11.)
+                            .color(meta),
+                    );
                     if ui
                         .add(Button::new("×").frame(false))
                         .on_hover_text(tr("Dismiss"))

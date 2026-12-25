@@ -153,7 +153,7 @@ pub fn draw(p: &Painter, r: Rect, key: &str) {
         "tour" => tour(&mut icon),
         "store" => store(&mut icon),
         "trash" | "trash-full" => bin(&mut icon, key == "trash-full"),
-        "downloads" => inbox(&mut icon),
+        "downloads" => return crate::foldericons::downloads(p, r),
         _ => return,
     }
     icon.finish();
@@ -480,35 +480,4 @@ fn bin(i: &mut Icon, full: bool) {
         i.panel([27., 9.5, 37., 17.], 2., 0xcadcf1, 0x98b5d4);
         i.panel([7., 13., 57., 22.], 5., 0x6588b4, 0x304775);
     }
-}
-
-fn inbox(i: &mut Icon) {
-    i.shadow(32., 55., 40.);
-    i.facet(
-        &[
-            (4., 40.),
-            (11., 24.),
-            (53., 24.),
-            (60., 40.),
-            (56., 55.),
-            (8., 55.),
-        ],
-        5.,
-        0x4167ab,
-        0x1c3482,
-    );
-    i.facet(
-        &[(4., 38.), (60., 38.), (56., 55.), (8., 55.)],
-        5.,
-        0x6bd9f6,
-        0x3583e5,
-    );
-    i.bar((25., 46.), (39., 46.), 3., 0xe1f6ff);
-    i.panel([27., 6., 37., 27.], 4., 0x63f1cc, 0x23d9b1);
-    i.facet(
-        &[(13., 21.), (51., 21.), (32., 37.)],
-        4.,
-        0x2cdbb6,
-        0x08a599,
-    );
 }

@@ -275,7 +275,7 @@ fn tile(
     }
 }
 
-fn texture(
+pub(super) fn texture(
     ctx: &Context,
     cache: &mut HashMap<usize, Option<TextureHandle>>,
     id: usize,
