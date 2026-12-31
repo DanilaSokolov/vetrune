@@ -22,3 +22,9 @@ scale.reverting	Reverting in
 scale.seconds	s
 scale.revert	Revert
 scale.keep	Keep
+scale.x11	X11 applications · all displays
+scale.x11_whole	Whole interface
+scale.x11_native	Sharp text
+scale.x11_whole_hint	Text, icons and controls scale together. Fractional scales use more graphics memory.
+scale.x11_native_hint	Text stays sharper, but some icons and controls may remain small.
+scale.x11_restart	If the size stays the same, reopen the application.

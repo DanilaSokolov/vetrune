@@ -451,6 +451,7 @@ impl Settings {
         }
         let (w, h) = self.current;
         self.panel.scale_control.show(ui, w as u32, h as u32);
+        self.panel.scale_control.x11_mode(ui);
         ui.add_space(8.);
         ui.separator();
         ui.strong(tr("Desktop resolution"));

@@ -10,6 +10,14 @@ use std::sync::{
 
 pub const FILE: &str = "interface-scale";
 
+pub const X11_FILE: &str = "xwayland-scale";
+
+/// A single X server has one pixel grid for all applications and outputs.
+pub fn x11_whole_ui() -> bool {
+    !std::fs::read_to_string(crate::preferences::path(X11_FILE))
+        .is_ok_and(|mode| mode.trim() == "native")
+}
+
 fn read() -> u32 {
     std::fs::read_to_string(crate::preferences::path(FILE))
         .ok()

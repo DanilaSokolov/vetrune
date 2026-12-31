@@ -119,7 +119,7 @@ A Debian 13 arm64 QEMU guest ran local Samba, SFTP, HTTPS WebDAV and NFS servers
 
 ## Device controls
 
-Vetrune 0.11.1 includes the following Settings pages. Use the installed `vetrune-settings` command with one option to open a page directly.
+Vetrune 0.11.2 includes the following Settings pages. Use the installed `vetrune-settings` command with one option to open a page directly.
 
 | Option | What to check | Linux service |
 | --- | --- | --- |

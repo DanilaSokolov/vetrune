@@ -12,6 +12,8 @@ const PRESETS: &[u32] = &[750, 900, 1000, 1100, 1250, 1500, 1750, 2000];
 
 #[derive(Default)]
 pub(super) struct ScaleControl {
+    x11_whole: Option<bool>,
+    x11_error: Option<String>,
     value: String,
     last_scale: Option<u32>,
     /// The draft monitor whose input is currently visible in the DRM panel.
@@ -42,6 +44,48 @@ impl Drop for ScaleControl {
 }
 
 impl ScaleControl {
+    pub(super) fn x11_mode(&mut self, ui: &mut Ui) {
+        if !super::fractional_scale_mode()
+            || matches!(
+                std::env::var("VETRUNE_XWAYLAND").as_deref(),
+                Ok("0" | "false" | "off" | "satellite")
+            )
+            || std::env::var("VETRUNE_XWAYLAND_SCALE").as_deref() == Ok("legacy")
+        {
+            return;
+        }
+        let current = *self
+            .x11_whole
+            .get_or_insert_with(super::pixels::x11_whole_ui);
+        let mut next = current;
+        ui.add_space(6.);
+        ui.strong(tr("scale.x11"));
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut next, true, tr("scale.x11_whole"));
+            ui.selectable_value(&mut next, false, tr("scale.x11_native"));
+        });
+        if next != current {
+            let mode = if next { "whole" } else { "native" };
+            match crate::preferences::write(super::pixels::X11_FILE, mode.as_bytes()) {
+                Ok(()) => {
+                    self.x11_whole = Some(next);
+                    self.x11_error = None;
+                    crate::windows::session_command("scale-reload");
+                }
+                Err(e) => self.x11_error = Some(format!("{} · {e}", tr("scale.apply_error"))),
+            }
+        }
+        ui.weak(tr(if self.x11_whole == Some(true) {
+            "scale.x11_whole_hint"
+        } else {
+            "scale.x11_native_hint"
+        }));
+        ui.weak(tr("scale.x11_restart"));
+        if let Some(error) = &self.x11_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+    }
+
     // Keep a way back even if the selected scale makes Settings too large.
     pub(super) fn confirm(&mut self, ctx: &egui::Context) {
         let Some(trial) = self.trial.as_ref() else {

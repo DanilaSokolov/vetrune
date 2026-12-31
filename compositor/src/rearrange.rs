@@ -181,6 +181,14 @@ impl Smallvil {
         self.pending_frame = true;
     }
 
+    pub(crate) fn reconfigure_x11(&self) {
+        for surface in self.space.elements().filter_map(Window::x11_surface) {
+            if !surface.is_override_redirect() {
+                let _ = surface.configure(None);
+            }
+        }
+    }
+
     /// Migrate compositor-owned geometry after the set or mode of outputs has
     /// changed. `Space` must already contain the new output rectangles.
     pub(crate) fn rearrange(&mut self, old: &[Monitor], new: &[Monitor], x11_changed: bool) {
@@ -195,11 +203,7 @@ impl Smallvil {
         {
             // A mode and DPI change can leave the logical desktop identical.
             if x11_changed {
-                for surface in self.space.elements().filter_map(Window::x11_surface) {
-                    if !surface.is_override_redirect() {
-                        let _ = surface.configure(None);
-                    }
-                }
+                self.reconfigure_x11();
             }
             return;
         }

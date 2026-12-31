@@ -1007,6 +1007,9 @@ impl Smallvil {
     /// new buffers and the Dock publishes its interactive bounds separately.
     pub(crate) fn reload_scale(&mut self) -> bool {
         if !crate::display::reload() {
+            #[cfg(target_os = "linux")]
+            return self.reload_x11_scale();
+            #[cfg(not(target_os = "linux"))]
             return false;
         }
         if self.space.outputs().any(|out| out.name() == "winit") {

@@ -58,7 +58,14 @@ fn density(scales: impl Iterator<Item = f64>) -> f64 {
     if env::var("VETRUNE_XWAYLAND_SCALE").as_deref() == Ok("legacy") {
         return 1.;
     }
-    scales.fold(1., f64::max)
+    let density = scales.fold(1., f64::max);
+    // Integer-only toolkits size icons and padding independently of Xft.
+    // Give them a whole HiDPI step, then sample the result at output scale.
+    if crate::display::x11_whole_ui() {
+        density.ceil()
+    } else {
+        density
+    }
 }
 
 fn set_dpi(wm: &mut X11Wm, scale: f64) {
@@ -80,6 +87,26 @@ fn set_dpi(wm: &mut X11Wm, scale: f64) {
 }
 
 impl Smallvil {
+    pub(crate) fn reload_x11_scale(&mut self) -> bool {
+        let largest = self
+            .space
+            .outputs()
+            .map(|o| o.current_scale().fractional_scale())
+            .fold(1., f64::max);
+        if !self.update_x11_scale(std::iter::once(largest)) {
+            return false;
+        }
+        // Re-publish the X client's output coordinates even when the
+        // physical mode and Wayland desktop scale are unchanged.
+        for output in self.space.outputs() {
+            output.change_current_state(None, None, Some(output.current_scale()), None);
+        }
+        self.reconfigure_x11();
+        self.force_redraw = true;
+        self.pending_frame = true;
+        true
+    }
+
     /// Update the X server's private mapping before publishing the new
     /// wl_output/xdg_output state and configuring existing X11 windows.
     pub(crate) fn update_x11_scale(&mut self, scales: impl Iterator<Item = f64>) -> bool {

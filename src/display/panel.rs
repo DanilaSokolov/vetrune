@@ -127,6 +127,7 @@ impl DisplayPanel {
                             && let Some(monitor) = layout.get_mut(selected)
                         {
                             scale_control.show_monitor(ui, monitor, primary.as_ref());
+                            scale_control.x11_mode(ui);
                             ui.separator();
                         }
                         ui.strong(tr("Arrange Displays"));

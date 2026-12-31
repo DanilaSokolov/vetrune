@@ -10,7 +10,7 @@ use smithay::{
     wayland::selection::SelectionTarget,
     wayland::xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     xwayland::{
-        xwm::{Reorder, ResizeEdge, WmWindowProperty, XwmId},
+        xwm::{Reorder, ResizeEdge, WmWindowProperty, WmWindowType, XwmId},
         X11Surface, X11Wm, XwmHandler,
     },
 };
@@ -46,14 +46,16 @@ impl Smallvil {
         if scale.fract() == 0. {
             return None;
         }
-        let mut logical: Rectangle<i32, Logical> = window
-            .geometry()
+        let initial = window.geometry();
+        let mut logical: Rectangle<i32, Logical> = initial
             .to_f64()
             .upscale(scale.floor() / scale)
             .to_i32_round();
         logical.size.w = logical.size.w.max(1);
         logical.size.h = logical.size.h.max(1);
-        Some(logical)
+        // A 1x1 placeholder round-trips to 2x2 at 150%. Sending that
+        // resize before map can make Firefox restore its minimum size.
+        (logical != initial).then_some(logical)
     }
 
     fn x11_window(&self, surface: &X11Surface) -> Option<Window> {
@@ -89,9 +91,20 @@ impl Smallvil {
         if !data.mapped.get() || surface.wl_surface().is_none() || self.lock.is_some() {
             return;
         }
-        let window = self
-            .x11_window(surface)
-            .unwrap_or_else(|| Window::new_x11_window(surface.clone()));
+        let existing = self.x11_window(surface);
+        // An unpositioned X11 toplevel starts at (0,0), which would hide
+        // the server caption above the panel. Preserve explicit placement.
+        let place = existing.is_none()
+            && !surface.is_override_redirect()
+            && !surface.is_popup()
+            && !surface.is_maximized()
+            && surface.is_transient_for().is_none()
+            && matches!(surface.window_type(), None | Some(WmWindowType::Normal))
+            && surface.size_hints().is_none_or(|h| h.position.is_none())
+            && surface.geometry().loc == (0, 0).into()
+            && surface.geometry().size.w > 1
+            && surface.geometry().size.h > 1;
+        let window = existing.unwrap_or_else(|| Window::new_x11_window(surface.clone()));
         self.space.map_element(
             window.clone(),
             data.initial_popup
@@ -99,6 +112,9 @@ impl Smallvil {
                 .unwrap_or_else(|| surface.geometry().loc),
             activate,
         );
+        if place {
+            self.place_initial(window.clone());
+        }
         if activate {
             self.focus_window(&window);
         }
@@ -171,6 +187,17 @@ impl Smallvil {
         height: Option<u32>,
         reorder: Option<Reorder>,
     ) {
+        // Smithay also reports border-only requests. Before mapping,
+        // replaying stale geometry here races the client's real size.
+        if x.is_none()
+            && y.is_none()
+            && width.is_none()
+            && height.is_none()
+            && reorder.is_none()
+            && managed_data(surface).is_some_and(|d| !d.mapped.get())
+        {
+            return;
+        }
         let mut geometry = surface.geometry();
         if let Some(x) = x {
             geometry.loc.x = x;
