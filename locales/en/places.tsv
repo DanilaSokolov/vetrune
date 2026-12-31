@@ -1,0 +1,52 @@
+places.connect_title	Connect network folder
+places.connect_hint	Choose a protocol and enter the address of the folder.
+places.protocol	Protocol
+places.name	Name
+places.name_hint	Optional name shown in the sidebar
+places.host	Server
+places.host_hint	Host name or local IP address
+places.path	Folder path
+places.smb_path_hint	For example /shared
+places.sftp_path_hint	For example /home/user/shared
+places.webdav_path_hint	For example /remote.php/dav/files/user
+places.nfs_path_hint	For example /exports/shared
+places.port	Port
+places.port_hint	Optional port
+places.domain	Domain
+places.domain_hint	Optional SMB domain or workgroup
+places.user	User
+places.smb_user_hint	Leave blank for guest access
+places.sftp_user_hint	SSH user name
+places.webdav_user_hint	Optional WebDAV account name
+places.password	Password
+places.password_hint	Password (optional)
+places.password_help	The password is used only for this connection and is not saved in the place.
+places.nfs_no_credentials	The system may ask for administrator authorization to mount NFS.
+places.sftp_agent_hint	Server keys are checked against known_hosts. Leave the password blank to use your SSH agent.
+places.pin	Pin this place in the sidebar
+places.connect	Connect
+places.connecting	Connecting…
+places.invalid_host	Enter a host name or IP address without a scheme or slash.
+places.invalid_path	Enter a folder path beginning with /.
+places.invalid_port	Enter a valid port between 1 and 65535.
+places.advanced	Advanced
+places.webdav_https_hint	WebDAV connections use HTTPS only.
+places.sftp_user_required	Enter the SSH user for SFTP.
+places.sftp_known_hosts_required	Add this host to ~/.ssh/known_hosts before connecting with SFTP.
+places.sidebar	Network folder
+places.unpin	Unpin from sidebar
+places.share	Enter a share name, for example /shared.
+places.invalid	Remove control characters from the connection details.
+places.runtime	The private Linux runtime directory is unavailable.
+places.failed	Connection failed. Check the address and folder permissions.
+places.in_use	Close open files and check permissions before disconnecting again.
+places.busy	Wait for the current operation to finish.
+places.conflict	This location contains local files or another mount.
+places.save_error	Could not update bookmarks. Check permissions on the settings folder.
+places.offline	Network folder disconnected. Connect again.
+places.probe	Folder unavailable. Check the address, user name and permissions.
+places.nfs_error	NFS mount failed. Check the export, systemd and mount authorization.
+places.fuse	Folder reachable, but mount failed. Check FUSE 3 and access to /dev/fuse.
+places.working	Working with the network folder…
+places.loading	Opening network folder…
+places.copy_only	Use Copy for network folders. The original file will be kept.

@@ -39,8 +39,7 @@ impl Default for LayoutPlan {
 
 impl LayoutPlan {
     pub(super) fn show(&mut self, ui: &mut egui::Ui, bytes: u64) {
-        let card = vetrune_ui::frames::card()
-            .inner_margin(Margin::symmetric(14, 11));
+        let card = vetrune_ui::frames::card().inner_margin(Margin::symmetric(14, 11));
         card.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().slider_width=78.;

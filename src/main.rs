@@ -21,18 +21,16 @@ mod files;
 mod fingerprint;
 mod foldericons;
 mod gallery;
-#[cfg(target_os = "linux")]
-mod teleport;
 mod graphics;
 mod greeter;
 mod i18n;
 mod installer;
-#[cfg(target_os = "linux")]
-mod keyring;
 #[allow(dead_code)] // Some profile operations are used only by the compositor.
 #[path = "../shared/keyboard.rs"]
 mod keyboard;
 mod keyboard_settings;
+#[cfg(target_os = "linux")]
+mod keyring;
 #[path = "../shared/landscape.rs"]
 mod landscape;
 mod laptop;
@@ -46,11 +44,15 @@ mod mixer;
 mod monitor;
 #[path = "../shared/monitors.rs"]
 mod monitors;
+#[cfg(target_os = "linux")]
+mod nearby;
 mod network;
+mod network_modes;
 mod notes;
 mod notifications;
 mod packages;
 mod pins;
+mod places;
 #[cfg(target_os = "linux")]
 mod polkit;
 #[cfg(target_os = "linux")]
@@ -59,6 +61,7 @@ mod power;
 #[path = "../shared/preferences.rs"]
 mod preferences;
 mod preview;
+mod printing;
 mod proxy;
 mod radios;
 mod recovery;
@@ -67,10 +70,14 @@ mod security;
 #[path = "../shared/session_proxy.rs"]
 mod session_proxy;
 mod settings;
+#[cfg(target_os = "linux")]
+mod share;
 mod storage;
 mod store;
 mod syntax;
 mod sysinfo;
+#[cfg(target_os = "linux")]
+mod teleport;
 mod terminal;
 mod theme;
 #[cfg(target_os = "linux")]
@@ -192,7 +199,15 @@ impl eframe::App for Shell {
         ];
         paths.extend(launcher::desktop_directories());
         paths.extend(fileops::trash_dirs().map(|(files, _)| files));
+        let previous_scale = display::scale();
+        let previous_size = display::size();
         let refresh = i18n::changed(&mut self.watch, ctx, paths);
+        if previous_scale != display::scale() || previous_size != display::size() {
+            self.wallpaper = None;
+            self.overlay = None;
+            windows::overlay(None);
+            ctx.request_repaint();
+        }
         if refresh {
             i18n::refresh();
 
@@ -304,7 +319,7 @@ impl eframe::App for Shell {
         if self.overlay != overlay {
             self.overlay = overlay;
             windows::overlay(overlay.map(|(r, kind)| {
-                let scale = ctx.pixels_per_point();
+                let scale = display::physical_pixels_per_point(ctx);
                 (Rect::from_min_max(r.min * scale, r.max * scale), kind)
             }));
         }
@@ -321,7 +336,7 @@ fn install_fonts(ctx: &Context) {
     // A pending zoom rescales egui's previous screen rect. Before the first
     // pass that is a 10,000-point placeholder, so Files could decode thousands
     // of invisible thumbnails. Let egui-winit size the first pass at our scale.
-    let zoom = display::scale();
+    let zoom = display::zoom();
     if ctx.cumulative_pass_nr() == 0 {
         ctx.options_mut(|options| options.zoom_factor = zoom);
     } else {
@@ -543,13 +558,21 @@ fn main() -> eframe::Result {
         _ => mode.as_deref().and_then(|s| s.to_str()),
     };
     match command {
+        Some("--terminal-profile") => return terminal::run(),
         Some("--recovery-shell") => return recovery::run(),
+        #[cfg(target_os = "linux")]
+        Some("--share" | "vetrune-share") => {
+            if windows::activate_existing(share::ID) {
+                return Ok(());
+            }
+            return teleport::run(true);
+        }
         #[cfg(target_os = "linux")]
         Some("--teleport" | "vetrune-teleport") => {
             if windows::activate_existing(teleport::ID) {
                 return Ok(());
             }
-            return teleport::run();
+            return teleport::run(false);
         }
         Some("--ui-gallery" | "vetrune-ui-gallery") => {
             if windows::activate_existing(gallery::ID) {
@@ -562,6 +585,13 @@ fn main() -> eframe::Result {
                 return Ok(());
             }
             return calendar::run();
+        }
+        Some("vetrune-print" | "--print") => {
+            let arg = std::env::args_os().nth(if command == Some("--print") { 2 } else { 1 });
+            if arg.is_none() && windows::activate_existing("vetrune-print") {
+                return Ok(());
+            }
+            return printing::run(arg);
         }
         Some("vetrune-notes" | "--notes") => {
             if windows::activate_existing("vetrune-notes") {

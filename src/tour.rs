@@ -175,7 +175,8 @@ impl eframe::App for Tour {
         let full = self.first_login;
         CentralPanel::default()
             .frame(
-                theme::palette().window()
+                theme::palette()
+                    .window()
                     .corner_radius(if full { 0 } else { 22 })
                     .inner_margin(if full { 0 } else { 18 }),
             )
@@ -304,8 +305,7 @@ impl eframe::App for Tour {
                                 pos2(area.left() + 6., y - button_height / 2.),
                                 vec2(106. * scale, button_height),
                             ),
-                            theme::palette().secondary(RichText::new(tr("Back")).size(button_size))
-                                .corner_radius(button_height / 2.),
+                            vetrune_ui::action(RichText::new(tr("Back")).size(button_size)),
                         )
                         .clicked()
                 {
@@ -316,8 +316,8 @@ impl eframe::App for Tour {
                     4 => "Get started",
                     _ => "Next",
                 };
-                let primary = theme::palette().primary(RichText::new(tr(key)).size(button_size))
-                .corner_radius(button_height / 2.);
+                let primary =
+                    theme::palette().primary_action(RichText::new(tr(key)).size(button_size));
                 if ui
                     .put(
                         Rect::from_min_size(

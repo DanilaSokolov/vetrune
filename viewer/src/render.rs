@@ -402,25 +402,26 @@ impl Renderer {
             ops.push(op);
             vertices.extend(quad(frame_ndc(fw, fh, r), uv, aux));
         };
+        let ui_scale = if frame.scale_milli == 0 {
+            crate::display::automatic(fw, fh)
+        } else {
+            frame.scale_milli as f32 / 1000.
+        };
         let live: HashSet<_> = frame.layers.iter().map(|l| l.id).collect();
         let mut order = Vec::new();
         for layer in &frame.layers {
             let id = layer.id;
+            let [dw, dh] = layer.destination.unwrap_or([layer.width, layer.height]);
             let dest = if id == crate::wire::LOCK_BACKDROP {
                 [0., 0., fw as f32, fh as f32]
             } else if id == crate::wire::LOCK_CARD {
-                let scale = crate::display::scale(fw, fh)
+                let scale = ui_scale
                     .min(fw as f32 / layer.width as f32)
                     .min(fh as f32 / layer.height as f32);
                 let (w, h) = (layer.width as f32 * scale, layer.height as f32 * scale);
                 [(fw as f32 - w) * 0.5, (fh as f32 - h) * 0.5, w, h]
             } else {
-                [
-                    layer.x as f32,
-                    layer.y as f32,
-                    layer.width as f32,
-                    layer.height as f32,
-                ]
+                [layer.x as f32, layer.y as f32, dw as f32, dh as f32]
             };
             let motion = self.motions.entry(id).or_insert(Motion {
                 started: now,
@@ -533,7 +534,6 @@ impl Renderer {
                 _ => (),
             }
             let [x, y, w, h] = r;
-            let ui_scale = crate::display::scale(fw as u32, fh as u32);
             if genie > 0.001 {
                 let dock = fw as f32 / 2. + crate::wire::dock_offset(m.kind) * ui_scale;
                 let base = fh as f32 - 51. * ui_scale;
@@ -705,7 +705,10 @@ impl Renderer {
                 .map(|(index, l)| LayerState {
                     id: l.id,
                     revision: if index == 1 { 0 } else { l.revision },
-                    geometry: [l.x.into(), l.y.into(), l.width.into(), l.height.into()],
+                    geometry: {
+                        let [w, h] = l.destination.unwrap_or([l.width, l.height]);
+                        [l.x.into(), l.y.into(), w.into(), h.into()]
+                    },
                     kind: l.kind,
                     fullscreen: l.fullscreen,
                     hidden: l.hidden,
@@ -915,8 +918,11 @@ impl Renderer {
                     layer.id,
                     crate::wire::LOCK_BACKDROP | crate::wire::LOCK_CARD
                 )
-                && (i64::from(layer.x) + i64::from(layer.width) < -64
-                    || i64::from(layer.y) + i64::from(layer.height) < -64
+                && (i64::from(layer.x) + i64::from(layer.destination.map_or(layer.width, |d| d[0]))
+                    < -64
+                    || i64::from(layer.y)
+                        + i64::from(layer.destination.map_or(layer.height, |d| d[1]))
+                        < -64
                     || i64::from(layer.x) > i64::from(frame.width) + 64
                     || i64::from(layer.y) > i64::from(frame.height) + 64)
             {

@@ -1,0 +1,31 @@
+profile.title	Profile
+profile.description	Sync selected Vetrune preferences through a local Git repository. Network push and pull stay manual.
+profile.repository	Repository folder
+profile.localOnly	Only this folder is used. Vetrune never contacts a remote repository.
+profile.select	Choose what to include
+profile.theme	Appearance and desktop preferences
+profile.keyboard	Keyboard shortcuts
+profile.terminal	Terminal appearance and connection profiles
+profile.snapshot	Create local snapshot
+profile.preview	Preview
+profile.apply	Apply latest snapshot
+profile.rollback	Restore latest backup
+profile.previewTitle	Repository changes
+profile.safety	Passwords, tokens, private keys, network secrets and arbitrary files are never included.
+profile.snapshotDone	Snapshot committed locally.
+profile.applyDone	Snapshot applied. A backup was created first.
+profile.repositoryInvalid	Choose an absolute local folder without parent traversal.
+profile.repositoryUnsafe	The repository folder must belong to this user and must not be writable by other users.
+profile.gitMissing	Git is not installed or could not be started.
+profile.gitFailed	Git operation failed.
+profile.selectOne	Select at least one preference group.
+profile.conflict	Resolve uncommitted profile changes before applying a snapshot.
+profile.snapshotConflict	A profile file has local changes. Commit or remove it before creating a snapshot.
+profile.noSnapshot	No committed snapshot contains this preference group.
+profile.noChanges	No uncommitted profile changes.
+profile.working	Working…
+profile.rollbackDone	Previous preferences restored from backup.
+profile.noBackup	No profile backup is available.
+profile.changed	Changed compared with the latest snapshot
+profile.missing	No committed snapshot
+profile.invalid	The profile contains invalid settings. Check the selected files.

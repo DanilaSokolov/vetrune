@@ -1,5 +1,7 @@
+mod remote;
 use crate::files::{self, Entry};
 use crate::i18n::tr;
+use crate::places;
 use eframe::egui::*;
 use std::{fs, path::PathBuf, rc::Rc};
 use vetrune_ui::frames::{dialog, menu as menu_frame, pill};
@@ -38,11 +40,24 @@ pub fn run() -> eframe::Result {
             let mut b = Browser {
                 home: home.clone(),
                 side: true,
+                remote: remote::Remote::new(&cc.egui_ctx),
                 view: saved_view(&home),
                 ..Default::default()
             };
             let mut args = std::env::args_os().skip(1);
             let target = args.find(|s| s != "--files");
+            #[cfg(target_os = "linux")]
+            if target.as_deref() == Some(std::ffi::OsStr::new("--place")) {
+                let id = args.next().unwrap_or_default();
+                match b.places.open_saved(&id.to_string_lossy()) {
+                    Ok(path) => b.open(path.unwrap_or(home)),
+                    Err(error) => {
+                        b.open(home);
+                        b.error = error.to_string();
+                    }
+                }
+                return Ok(Box::new(b));
+            }
             if target.as_deref() == Some(std::ffi::OsStr::new("--empty-trash")) {
                 b.confirm_empty_trash();
             } else if target.as_deref() == Some(std::ffi::OsStr::new("--trash")) {
@@ -50,7 +65,7 @@ pub fn run() -> eframe::Result {
             } else {
                 let path = target
                     .map(PathBuf::from)
-                    .filter(|p| p.is_absolute() && p.is_dir());
+                    .filter(|p| p.is_absolute() && (b.places.is_remote(p) || p.is_dir()));
                 b.open(path.unwrap_or(home));
             }
             Ok(Box::new(b))
@@ -130,12 +145,21 @@ struct Browser {
     preview: Option<crate::preview::Preview>,
     prefs: bool,
     thumbs: std::collections::HashMap<PathBuf, Thumbnail>,
+    #[cfg(target_os = "linux")]
+    nearby: crate::nearby::Nearby,
+    places: places::Places,
+    places_watch: crate::watch::Watch,
+    remote: remote::Remote,
     storage: Option<crate::storage::Devices>,
     storage_mounts: Vec<PathBuf>,
     storage_confirm: Option<StorageConfirm>,
 }
 impl Browser {
     fn load(&mut self, p: PathBuf) -> bool {
+        if self.places.is_remote(&p) {
+            return self.read_remote(p);
+        }
+        self.remote.cancel_read();
         match files::list(
             &p,
             self.hidden || p == self.home.join(".local/share/Trash/files"),
@@ -160,6 +184,38 @@ impl Browser {
             self.past.push(old);
             self.future.clear();
         }
+    }
+    fn forget_mounts(&mut self, removed: &[PathBuf]) {
+        if removed.is_empty() {
+            return;
+        }
+        let gone = |path: &PathBuf| removed.iter().any(|root| path.starts_with(root));
+        if gone(&self.path) {
+            self.open(self.home.clone());
+            self.preview = None;
+        }
+        if let Some(Edit::NewFile(path) | Edit::NewFolder(path) | Edit::Rename(path)) = &self.edit
+            && gone(path)
+        {
+            self.edit = None;
+            self.name.clear();
+        }
+        if self
+            .confirm
+            .as_ref()
+            .is_some_and(|paths| paths.iter().any(gone))
+        {
+            self.confirm = None;
+        }
+        self.past.retain(|path| !gone(path));
+        self.future.retain(|path| !gone(path));
+        for tab in &mut self.tabs {
+            if gone(tab) {
+                *tab = self.home.clone();
+            }
+        }
+        self.selected = self.selected.take().filter(|path| !gone(path));
+        self.clip = self.clip.take().filter(|(path, _)| !gone(path));
     }
     fn confirm_empty_trash(&mut self) {
         let trash = self.home.join(".local/share/Trash/files");
@@ -193,7 +249,11 @@ impl Browser {
             return;
         }
         if !files::is_text_file(&p) {
-            match crate::session_proxy::command("gio").arg("open").arg(&p).spawn() {
+            match crate::session_proxy::command("gio")
+                .arg("open")
+                .arg(&p)
+                .spawn()
+            {
                 Ok(mut child) => {
                     std::thread::spawn(move || child.wait());
                 }
@@ -201,7 +261,10 @@ impl Browser {
             }
             return;
         }
-        match crate::session_proxy::command("vetrune-editor").arg(&p).spawn() {
+        match crate::session_proxy::command("vetrune-editor")
+            .arg(&p)
+            .spawn()
+        {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait());
             }
@@ -314,7 +377,7 @@ fn name(p: &Path) -> String {
 fn text(p: &Painter, c: Pos2, align: Align2, s: &str, n: f32, col: Color32) {
     p.text(c, align, s, FontId::proportional(n), col);
 }
-fn size(n: u64) -> String {
+pub(crate) fn size(n: u64) -> String {
     if n >= 1_000_000 {
         format!("{:.1} MB", n as f64 / 1e6)
     } else if n >= 1000 {
@@ -536,6 +599,10 @@ impl Browser {
     }
     fn close_tab(&mut self, ctx: &Context) {
         if self.tabs.len() < 2 {
+            if self.remote.pending() {
+                self.error = tr("places.busy").to_owned();
+                return;
+            }
             ctx.send_viewport_cmd(ViewportCommand::Close);
             return;
         }
@@ -548,6 +615,14 @@ impl Browser {
             return;
         }
         if let Some((p, m)) = self.clip.clone() {
+            if self.places.is_remote(&p) || self.places.is_remote(&to) {
+                if m {
+                    self.error = tr("places.copy_only").into();
+                } else {
+                    self.remote_copy(p, to);
+                }
+                return;
+            }
             let res = if m {
                 fileops::move_into(&p, &to)
             } else {
@@ -565,6 +640,23 @@ impl Browser {
         }
     }
     fn action(&mut self, ctx: &Context, a: &str, p: PathBuf) {
+        if self.places.is_remote(&p) {
+            match a {
+                "Cut" | "Move to Trash" => {
+                    self.error = tr("places.copy_only").into();
+                    return;
+                }
+                "Open" | "Quick Look" => {
+                    if a == "Open" && self.rows.iter().any(|e| e.path == p && e.dir) {
+                        self.open(p);
+                    } else {
+                        self.remote_open(p, a == "Quick Look");
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
         let trash = self.home.join(".local/share/Trash/files");
         if (p.starts_with(&trash) || self.path.starts_with(&trash))
             && matches!(
@@ -603,13 +695,26 @@ impl Browser {
                     _ => Edit::NewFile(p),
                 });
             }
-            "Terminal Here" => match crate::session_proxy::command("vetrune-terminal").current_dir(p).spawn() {
+            "Terminal Here" => match crate::session_proxy::command("vetrune-terminal")
+                .current_dir(p)
+                .spawn()
+            {
                 Ok(mut child) => {
                     std::thread::spawn(move || child.wait());
                 }
                 Err(e) => self.error = e.to_string(),
             },
-            "Refresh" => self.reload(),
+            #[cfg(target_os = "linux")]
+            "nearby.send" => self.nearby.browse(ctx, Some(p)),
+            "print.action" => {
+                if let Err(e) = crate::printing::open_file(&p) {
+                    self.error = e;
+                }
+            }
+            "Refresh" => {
+                self.places.refresh();
+                self.reload();
+            }
             "Files Settings…" => self.prefs = true,
             "Empty Trash…" => self.confirm_empty_trash(),
             "New Tab" | "Open in New Tab" => self.new_tab(p),
@@ -631,6 +736,9 @@ impl Browser {
         }
     }
     fn menu_button(&mut self, ui: &mut Ui, action: &str, path: &Path) {
+        if matches!(action, "Cut" | "Move to Trash") && self.places.is_remote(path) {
+            return;
+        }
         let enabled = match action {
             "Paste" => self
                 .clip
@@ -699,6 +807,10 @@ impl Browser {
             }
         }
         self.menu_button(ui, "Refresh", dir);
+        if ui.button(tr("places.connect_title")).clicked() {
+            self.places.add();
+            ui.close();
+        }
         self.menu_button(ui, "Files Settings…", dir);
     }
 
@@ -730,6 +842,13 @@ impl Browser {
                     self.menu_button(ui, "Open in New Tab", &e.path);
                 }
                 self.menu_button(ui, "Quick Look", &e.path);
+                #[cfg(target_os = "linux")]
+                if !trashed && !e.dir && !self.places.is_remote(&e.path) {
+                    self.menu_button(ui, "nearby.send", &e.path);
+                }
+                if !trashed && !e.dir && crate::printing::supported(&e.path) {
+                    self.menu_button(ui, "print.action", &e.path);
+                }
                 if e.dir && !trashed {
                     ui.separator();
                     self.create_menu(ui, &e.path);
@@ -756,7 +875,7 @@ impl Browser {
         if !ui.is_rect_visible(r) {
             return;
         }
-        if photo(&e.path) && !e.dir {
+        if photo(&e.path) && !e.dir && !self.places.is_remote(&e.path) {
             // Grid icons need only the physical pixels they occupy. The large
             // gallery preview is drawn first and can also serve its strip icon.
             let frame = ui.ctx().cumulative_frame_nr();
@@ -941,6 +1060,10 @@ impl Browser {
             && let Some(src) = h.dnd_release_payload::<PathBuf>()
             && *src != e.path
         {
+            if self.places.is_remote(&src) || self.places.is_remote(&e.path) {
+                self.remote_copy((*src).clone(), e.path.clone());
+                return;
+            }
             match fileops::move_into(&src, &e.path) {
                 Ok(_) => self.reload(),
                 Err(err) => self.error = err.to_string(),
@@ -954,6 +1077,19 @@ impl eframe::App for Browser {
         [0.; 4]
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.poll_remote();
+        if self.remote.pending() && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.error = tr("places.busy").to_owned();
+        }
+        let mut paths = vec![];
+        self.places.watch(&mut paths);
+        let places_changed = self.places_watch.update(ctx, &paths);
+        let (open, removed) = self.places.poll(places_changed, &mut self.error);
+        self.forget_mounts(&removed);
+        if let Some(path) = open {
+            self.open(path);
+        }
         if self.storage.is_none() {
             self.storage = Some(crate::storage::Devices::new(ctx));
         }
@@ -967,35 +1103,8 @@ impl eframe::App for Browser {
                 .collect();
             let mut removed = std::mem::replace(&mut self.storage_mounts, current);
             removed.retain(|path| !self.storage_mounts.contains(path));
-            let gone = |path: &PathBuf| removed.iter().any(|root| path.starts_with(root));
             let open = storage.take_open();
-            if gone(&self.path) {
-                self.open(self.home.clone());
-                self.preview = None;
-            }
-            if let Some(Edit::NewFile(path) | Edit::NewFolder(path) | Edit::Rename(path)) =
-                &self.edit
-                && gone(path)
-            {
-                self.edit = None;
-                self.name.clear();
-            }
-            if self
-                .confirm
-                .as_ref()
-                .is_some_and(|paths| paths.iter().any(gone))
-            {
-                self.confirm = None;
-            }
-            self.past.retain(|path| !gone(path));
-            self.future.retain(|path| !gone(path));
-            for tab in &mut self.tabs {
-                if gone(tab) {
-                    *tab = self.home.clone();
-                }
-            }
-            self.selected = self.selected.take().filter(|path| !gone(path));
-            self.clip = self.clip.take().filter(|(path, _)| !gone(path));
+            self.forget_mounts(&removed);
             if let Some(path) = open {
                 if path.is_dir() {
                     self.open(path);
@@ -1010,14 +1119,20 @@ impl eframe::App for Browser {
         self.thumbs
             .retain(|_, t| frame.saturating_sub(t.last_frame) <= 1);
         let trash = self.path == self.home.join(".local/share/Trash/files");
-        let changed = crate::i18n::changed(&mut self.watch, ctx, vec![self.path.clone()]);
+        let network_dir = self.places.is_remote(&self.path);
+        let watched = if network_dir {
+            vec![]
+        } else {
+            vec![self.path.clone()]
+        };
+        let changed = crate::i18n::changed(&mut self.watch, ctx, watched);
         if (changed && crate::i18n::refresh()) || trash != self.title_trash {
             self.title_trash = trash;
             ctx.send_viewport_cmd(ViewportCommand::Title(
                 if trash { "Trash" } else { tr("Files") }.into(),
             ));
         }
-        if changed {
+        if changed && !network_dir {
             if let Ok(rows) = files::list(&self.path, self.hidden || trash)
                 && rows != *self.rows
             {
@@ -1029,10 +1144,28 @@ impl eframe::App for Browser {
             }
         }
 
+        #[cfg(target_os = "linux")]
+        let nearby_modal = {
+            let available = self.confirm.is_none()
+                && !self.places.modal()
+                && self.storage_confirm.is_none()
+                && self.preview.is_none()
+                && self.edit.is_none()
+                && !self.prefs
+                && !self.remote.pending()
+                && !Popup::is_any_open(ctx);
+            self.nearby.poll(ctx, &self.home, &self.places, available);
+            self.nearby.modal()
+        };
+        #[cfg(not(target_os = "linux"))]
+        let nearby_modal = false;
+
         let views = ["grid", "list", "columns", "gallery"];
         let titles = ["Icons", "List", "Columns", "Gallery"];
         let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
-        if self.confirm.is_none()
+        if !nearby_modal
+            && self.confirm.is_none()
+            && !self.places.modal()
             && self.storage_confirm.is_none()
             && self.preview.is_none()
             && self.edit.is_none()
@@ -1045,6 +1178,9 @@ impl eframe::App for Browser {
                     if key(keys[i]) {
                         self.view = i;
                     }
+                }
+                if key(Key::K) {
+                    self.places.add();
                 }
                 if key(Key::T) {
                     self.new_tab(self.path.clone())
@@ -1064,6 +1200,7 @@ impl eframe::App for Browser {
                 }
                 if key(Key::ArrowUp)
                     && let Some(p) = self.path.parent()
+                    && (!network_dir || self.places.display_path(p).is_some())
                 {
                     self.open(p.to_owned())
                 }
@@ -1079,6 +1216,13 @@ impl eframe::App for Browser {
                 {
                     self.action(ctx, "Move to Trash", p.clone());
                 }
+                if !trash
+                    && key(Key::P)
+                    && ctx.input(|i| i.modifiers.command)
+                    && self.rows.iter().any(|e| !e.dir && e.path == p)
+                {
+                    self.action(ctx, "print.action", p.clone());
+                }
                 if key(Key::Space) {
                     self.action(ctx, "Quick Look", p.clone());
                 }
@@ -1089,7 +1233,7 @@ impl eframe::App for Browser {
                     self.clip = Some((p.clone(), false));
                 }
                 if ctx.input(|i| i.events.contains(&Event::Cut)) {
-                    self.clip = Some((p, true));
+                    self.action(ctx, "Cut", p);
                 }
             }
         }
@@ -1130,7 +1274,6 @@ impl eframe::App for Browser {
             body.max.x -= 10.;
             if self.side {
                 let sr = Rect::from_min_size(bounds.min, vec2(sw, bounds.height()));
-                let p = ui.painter().clone();
                 crate::theme::palette().sheet(ui, sr, Color32::WHITE, crate::theme::classic());
                 if icon_at(
                     ui,
@@ -1143,96 +1286,153 @@ impl eframe::App for Browser {
                 {
                     self.side = false;
                 }
-                let mut y = sr.top() + 54.;
-                let row_height = ((sr.height() - 128.) / 12.).clamp(22., 33.);
-                for (title, key, dir) in [
-                    ("Favorites", "", ""),
-                    ("Home", "home", ""),
-                    ("Applications", "grid", "Applications"),
-                    ("Desktop", "sidebar", "Desktop"),
-                    ("Documents", "documents", "Documents"),
-                    ("Downloads", "downloads", "Downloads"),
-                    ("Pictures", "pictures", "Pictures"),
-                    ("Music", "gallery", "Music"),
-                    ("Movies", "columns", "Movies"),
-                    ("Locations", "", ""),
-                    ("Linux", "drive", "/"),
-                    ("Trash", "trash", ".local/share/Trash/files"),
-                ] {
-                    let r = Rect::from_min_size(
-                        pos2(sr.left() + 9., y),
-                        vec2(sw - 18., row_height - 2.),
-                    );
-                    if key.is_empty() {
-                        text(
-                            &p,
-                            r.left_center() + vec2(9., 0.),
-                            Align2::LEFT_CENTER,
-                            tr(title),
-                            12.,
-                            DIM,
-                        );
-                        y += row_height - 4.;
-                        continue;
-                    }
-                    let dest = if dir.is_empty() {
-                        self.home.clone()
-                    } else {
-                        self.home.join(dir)
-                    };
-                    let h = ui.interact(r, Id::new(title), Sense::click());
-                    if self.path == dest || h.hovered() {
-                        p.rect_filled(
-                            r,
-                            11,
-                            Color32::from_black_alpha(if self.path == dest { 21 } else { 9 }),
-                        );
-                    }
-                    foldericons::draw_sidebar(
-                        ctx,
-                        &p,
-                        r.left_center() + vec2(19., 0.),
-                        17.,
-                        title,
-                        key,
-                        crate::theme::accent(),
-                    );
-                    text(
-                        &p,
-                        r.left_center() + vec2(37., 0.),
-                        Align2::LEFT_CENTER,
-                        tr(title),
-                        14.,
-                        INK,
-                    );
-                    if h.clicked() {
-                        self.open(dest.clone());
-                    }
-                    if key == "trash" {
-                        Popup::context_menu(&h).frame(menu_frame()).show(|ui| {
-                            Self::menu_style(ui);
-                            if ui.button(tr("Open")).clicked() {
-                                self.open(dest.clone());
-                                ui.close();
+                let list = sr.with_min_y(sr.top() + 50.);
+                ui.scope_builder(UiBuilder::new().max_rect(list), |ui| {
+                    ui.set_clip_rect(list);
+                    ScrollArea::vertical()
+                        .id_salt("files-sidebar")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let row_height = ((sr.height() - 165.) / 12.).clamp(24., 33.);
+                            let volume_count = self.storage.as_ref().map_or(0, |s| s.volumes.len());
+                            #[cfg(target_os = "linux")]
+                            let nearby_height = self.nearby.height();
+                            #[cfg(not(target_os = "linux"))]
+                            let nearby_height = 0.;
+                            let height = row_height * 12.
+                                + nearby_height
+                                + self.places.height()
+                                + 36.
+                                + 36. * volume_count.max(1) as f32;
+                            let sr = Rect::from_min_size(ui.cursor().min, vec2(sw, height));
+                            ui.set_min_height(height);
+                            let p = ui.painter().clone();
+                            let mut y = sr.top();
+                            for (title, key, dir) in [
+                                ("Favorites", "", ""),
+                                ("Home", "home", ""),
+                                ("Applications", "grid", "Applications"),
+                                ("Desktop", "sidebar", "Desktop"),
+                                ("Documents", "documents", "Documents"),
+                                ("Downloads", "downloads", "Downloads"),
+                                ("Pictures", "pictures", "Pictures"),
+                                ("Music", "gallery", "Music"),
+                                ("Movies", "columns", "Movies"),
+                                ("Locations", "", ""),
+                                ("Linux", "drive", "/"),
+                                ("Trash", "trash", ".local/share/Trash/files"),
+                            ] {
+                                let r = Rect::from_min_size(
+                                    pos2(sr.left() + 9., y),
+                                    vec2(sw - 18., row_height - 2.),
+                                );
+                                if key.is_empty() {
+                                    text(
+                                        &p,
+                                        r.left_center() + vec2(9., 0.),
+                                        Align2::LEFT_CENTER,
+                                        tr(title),
+                                        12.,
+                                        DIM,
+                                    );
+                                    y += row_height - 4.;
+                                    continue;
+                                }
+                                let dest = if dir.is_empty() {
+                                    self.home.clone()
+                                } else {
+                                    self.home.join(dir)
+                                };
+                                let h = ui.interact(r, Id::new(title), Sense::click());
+                                if self.path == dest || h.hovered() {
+                                    p.rect_filled(
+                                        r,
+                                        11,
+                                        Color32::from_black_alpha(if self.path == dest {
+                                            21
+                                        } else {
+                                            9
+                                        }),
+                                    );
+                                }
+                                foldericons::draw_sidebar(
+                                    ctx,
+                                    &p,
+                                    r.left_center() + vec2(19., 0.),
+                                    17.,
+                                    title,
+                                    key,
+                                    crate::theme::accent(),
+                                );
+                                text(
+                                    &p,
+                                    r.left_center() + vec2(37., 0.),
+                                    Align2::LEFT_CENTER,
+                                    tr(title),
+                                    14.,
+                                    INK,
+                                );
+                                if h.clicked() {
+                                    self.open(dest.clone());
+                                }
+                                if key == "trash" {
+                                    Popup::context_menu(&h).frame(menu_frame()).show(|ui| {
+                                        Self::menu_style(ui);
+                                        if ui.button(tr("Open")).clicked() {
+                                            self.open(dest.clone());
+                                            ui.close();
+                                        }
+                                        ui.separator();
+                                        self.menu_button(ui, "Empty Trash…", &dest);
+                                    });
+                                }
+                                if let Some(src) = h.dnd_release_payload::<PathBuf>() {
+                                    if self.places.is_remote(&src) {
+                                        if key == "trash" {
+                                            self.error = tr("places.copy_only").into();
+                                        } else {
+                                            self.remote_copy((*src).clone(), dest);
+                                        }
+                                        y += row_height;
+                                        continue;
+                                    }
+                                    let res = if key == "trash" {
+                                        fileops::trash(&src)
+                                    } else {
+                                        fileops::move_into(&src, &dest)
+                                    };
+                                    match res {
+                                        Ok(_) => self.reload(),
+                                        Err(e) => self.error = e.to_string(),
+                                    }
+                                }
+                                y += row_height;
                             }
-                            ui.separator();
-                            self.menu_button(ui, "Empty Trash…", &dest);
+                            let places_rect = Rect::from_min_size(
+                                pos2(sr.left() + 9., y),
+                                vec2(sw - 18., self.places.height()),
+                            );
+                            ui.scope_builder(UiBuilder::new().max_rect(places_rect), |ui| {
+                                ui.spacing_mut().item_spacing.y = 4.;
+                                if let Some(path) =
+                                    self.places.sidebar(ui, &self.path, self.remote.pending())
+                                {
+                                    self.open(path);
+                                }
+                            });
+                            y += self.places.height() + 4.;
+                            #[cfg(target_os = "linux")]
+                            {
+                                let rect = Rect::from_min_size(
+                                    pos2(sr.left() + 9., y),
+                                    vec2(sw - 18., nearby_height),
+                                );
+                                self.nearby.sidebar(ui, rect, &self.home, &self.places);
+                                y += nearby_height;
+                            }
+                            self.storage_sidebar(ui, &p, sr, sw, &mut y);
                         });
-                    }
-                    if let Some(src) = h.dnd_release_payload::<PathBuf>() {
-                        let res = if key == "trash" {
-                            fileops::trash(&src)
-                        } else {
-                            fileops::move_into(&src, &dest)
-                        };
-                        match res {
-                            Ok(_) => self.reload(),
-                            Err(e) => self.error = e.to_string(),
-                        }
-                    }
-                    y += row_height;
-                }
-                self.storage_sidebar(ui, &p, sr, sw, &mut y);
+                });
             }
             crate::accessibility::window_controls(ui, bounds.min + vec2(20., 24.));
             let bar = Rect::from_min_size(
@@ -1264,7 +1464,9 @@ impl eframe::App for Browser {
                             self.history(false)
                         }
                     });
-                    let title = if self.path == self.home.join(".local/share/Trash/files") {
+                    let title = if let Some(title) = self.places.display_path(&self.path) {
+                        title
+                    } else if self.path == self.home.join(".local/share/Trash/files") {
                         tr("Trash").into()
                     } else {
                         name(&self.path)
@@ -1336,13 +1538,19 @@ impl eframe::App for Browser {
                         .layout(Layout::right_to_left(Align::Center)),
                     |ui| {
                         if ui
-                            .add_enabled(!self.rows.is_empty(), Button::new(tr("Empty Trash…")))
+                            .add_enabled(
+                                !self.rows.is_empty(),
+                                vetrune_ui::action(tr("Empty Trash…")),
+                            )
                             .clicked()
                         {
                             self.confirm_empty_trash();
                         }
                         if ui
-                            .add_enabled(self.selected.is_some(), Button::new(tr("Put Back")))
+                            .add_enabled(
+                                self.selected.is_some(),
+                                vetrune_ui::action(tr("Put Back")),
+                            )
                             .clicked()
                             && let Some(p) = self.selected.clone()
                         {
@@ -1360,7 +1568,13 @@ impl eframe::App for Browser {
                     |ui| {
                         ui.horizontal(|ui| {
                             for (i, p) in self.tabs.clone().iter().enumerate() {
-                                if ui.selectable_label(i == self.tab, name(p)).clicked() {
+                                if ui
+                                    .selectable_label(
+                                        i == self.tab,
+                                        self.places.display_path(p).unwrap_or_else(|| name(p)),
+                                    )
+                                    .clicked()
+                                {
                                     self.tab = i;
                                     self.open(p.clone());
                                 }
@@ -1383,6 +1597,10 @@ impl eframe::App for Browser {
                 .and_then(|storage| storage.message(ctx));
             let (msg, color) = if self.edit.is_none() && !self.error.is_empty() {
                 (self.error.clone(), Color32::DARK_RED)
+            } else if self.places.busy() {
+                (tr("places.working").to_owned(), crate::theme::accent())
+            } else if let Some(status) = self.remote.status() {
+                (tr(status).to_owned(), crate::theme::accent())
             } else if let Some((message, color)) = message {
                 (message.to_owned(), color)
             } else {
@@ -1390,7 +1608,9 @@ impl eframe::App for Browser {
                     format!(
                         "{}    ·    {}",
                         crate::i18n::item_count(items.len()),
-                        self.path.display()
+                        self.places
+                            .display_path(&self.path)
+                            .unwrap_or_else(|| self.path.display().to_string())
                     ),
                     DIM,
                 )
@@ -1406,7 +1626,8 @@ impl eframe::App for Browser {
             body.max.y -= 34.;
             ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
                 ui.set_clip_rect(body);
-                if self.view != 2 || items.is_empty() {
+                let network_dir = self.places.is_remote(&self.path);
+                if self.view != 2 || network_dir || items.is_empty() {
                     self.background(ui, body, &self.path.clone());
                 }
                 if items.is_empty() {
@@ -1414,7 +1635,9 @@ impl eframe::App for Browser {
                         ui.painter(),
                         body.center(),
                         Align2::CENTER_CENTER,
-                        if q.is_empty() {
+                        if self.remote.loading() {
+                            tr("places.loading")
+                        } else if q.is_empty() {
                             if trash {
                                 tr("Trash is empty")
                             } else {
@@ -1428,7 +1651,7 @@ impl eframe::App for Browser {
                     );
                     return;
                 }
-                if self.view == 2 {
+                if self.view == 2 && !network_dir {
                     ui.columns(3, |cols| {
                         let current = self.path.clone();
                         let parent = current.parent().unwrap_or(&current);
@@ -1543,7 +1766,7 @@ impl eframe::App for Browser {
                     });
                     return;
                 }
-                if self.view == 1 {
+                if self.view == 1 || (network_dir && self.view == 2) {
                     ui.horizontal(|ui| {
                         for (i, t, w) in [
                             (0, "Name", body.width() - 241.),
@@ -1591,15 +1814,24 @@ impl eframe::App for Browser {
                 });
             });
         });
+        #[cfg(target_os = "linux")]
+        if let Some(path) = self.nearby.show(ctx)
+            && let Some(folder) = path.parent()
+        {
+            self.open(folder.to_owned());
+            self.selected = Some(path);
+        }
+        self.places.show(ctx);
         if let Some(p) = self.preview.as_mut()
             && !p.show(ctx)
         {
             self.preview = None;
         }
         if self.prefs {
+            let mut prefs = true;
             Window::new(tr("Files Settings"))
                 .frame(dialog())
-                .open(&mut self.prefs)
+                .open(&mut prefs)
                 .resizable(false)
                 .show(ctx, |ui| {
                     ui.label(tr("Default view"));
@@ -1617,10 +1849,10 @@ impl eframe::App for Browser {
                         .checkbox(&mut self.hidden, tr("Show hidden files"))
                         .changed()
                     {
-                        self.rows =
-                            Rc::new(files::list(&self.path, self.hidden).unwrap_or_default());
+                        self.reload();
                     }
                 });
+            self.prefs = prefs;
         }
         if let Some(paths) = self.confirm.clone() {
             Modal::new(Id::new("empty-trash"))
@@ -1634,13 +1866,13 @@ impl eframe::App for Browser {
                         tr("This cannot be undone.")
                     ));
                     ui.horizontal(|ui| {
-                        if ui.button(tr("Cancel")).clicked()
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked()
                             || ctx.input(|i| i.key_pressed(Key::Escape))
                         {
                             self.confirm = None;
                         }
                         if ui
-                            .button(RichText::new(tr("Empty Trash")).color(Color32::DARK_RED))
+                            .add(crate::theme::palette().destructive_action(tr("Empty Trash")))
                             .clicked()
                         {
                             self.confirm = None;
@@ -1678,7 +1910,7 @@ impl eframe::App for Browser {
                         ui.colored_label(Color32::DARK_RED, tr("Storage operation in progress"));
                     }
                     ui.horizontal(|ui| {
-                        if ui.button(tr("Cancel")).clicked()
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked()
                             || ctx.input(|i| i.key_pressed(Key::Escape))
                         {
                             self.storage_confirm = None;
@@ -1686,9 +1918,7 @@ impl eframe::App for Browser {
                         if ui
                             .add_enabled(
                                 !busy,
-                                Button::new(
-                                    RichText::new(tr("Safely Remove")).color(Color32::DARK_RED),
-                                ),
+                                crate::theme::palette().primary_action(tr("Safely Remove")),
                             )
                             .clicked()
                         {
@@ -1709,6 +1939,7 @@ impl eframe::App for Browser {
                     Edit::NewFolder(dir) | Edit::NewFile(dir) => dir.as_path(),
                     Edit::Rename(path) => path.parent().unwrap_or(&self.path),
                 };
+                let remote_target = self.places.is_remote(parent);
                 ui.add(Label::new(RichText::new(parent.display().to_string()).weak()).truncate())
                     .on_hover_text(parent.display().to_string());
                 ui.add_space(6.);
@@ -1730,23 +1961,22 @@ impl eframe::App for Browser {
                 };
                 let ready = !self.name.trim().is_empty();
                 ui.allocate_ui_with_layout(
-                    vec2(ui.available_width(), 28.),
+                    vec2(ui.available_width(), 36.),
                     Layout::right_to_left(Align::Center),
                     |ui| {
                         let save = ui
-                            .add_enabled(
-                                ready,
-                                crate::theme::palette()
-                                    .primary(tr(submit))
-                                    .min_size(vec2(90., 28.)),
-                            )
+                            .add_enabled(ready, crate::theme::palette().primary_action(tr(submit)))
                             .clicked();
-                        if ui.button(tr("Cancel")).clicked()
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked()
                             || ui.input(|i| i.key_pressed(Key::Escape))
                         {
                             self.edit = None;
                             self.error.clear();
                         } else if ready && (save || enter) {
+                            if remote_target {
+                                self.remote_edit(target.clone());
+                                return;
+                            }
                             match target.apply(&self.name) {
                                 Ok(path) => {
                                     self.edit = None;

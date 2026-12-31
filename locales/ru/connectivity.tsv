@@ -6,7 +6,7 @@ device.linux	Требуется сеанс Linux
 device.sound	Звук
 device.bluetooth_settings	Настройки Bluetooth
 device.mixer	Открыть микшер
-device.network	Профили сети
+device.network	Сеть
 proxy.title	Прокси
 proxy.mode	Режим подключения
 proxy.direct	Без прокси
@@ -31,7 +31,9 @@ vpn.text	Вставить конфигурацию
 vpn.config	Конфигурация с ключами (текст скрыт)
 vpn.interface	Имя профиля (до 15 символов)
 vpn.invalid_interface	До 15 латинских букв, цифр и знаков - . _ . Начните с буквы или цифры.
-vpn.warning	Импортируйте только доверенные конфигурации. NetworkManager сохранит профиль и может подключить его автоматически. Для WireGuard имя файла задаёт имя интерфейса.
+vpn.warning	Используйте настройки из доверенного источника. VPN может подключиться сразу после импорта.
+vpn.wg_filename	WireGuard использует имя файла как имя интерфейса.
+vpn.edit_title	Параметры подключения
 vpn.invalid_file	Выберите доступный локальный файл конфигурации.
 vpn.import_failed	Ошибка импорта. Проверьте конфигурацию, имя интерфейса WireGuard или модуль OpenVPN для NetworkManager.
 vpn.changed	Профиль изменился. Обновите список и повторите попытку.
@@ -54,3 +56,9 @@ vpn.dns6	DNS для IPv6
 vpn.dns_hint	Укажите адреса DNS через запятую.
 vpn.invalid_dns	Проверьте адреса DNS-серверов.
 vpn.save	Сохранить профиль
+vpn.inactive	Отключено
+vpn.file_hint	Выберите файл VPN (.conf или .ovpn)
+vpn.path	Путь к файлу
+vpn.format	Тип подключения
+vpn.unknown_format	Не удалось определить тип подключения. Выберите WireGuard или OpenVPN в разделе «Дополнительно».
+vpn.imported	Профиль VPN добавлен.

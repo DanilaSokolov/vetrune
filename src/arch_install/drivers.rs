@@ -392,7 +392,14 @@ fn supported_gpu_count(gpus: &[Gpu]) -> usize {
 pub(crate) fn graphics_candidates(root: &Path) -> serde_json::Value {
     let mut drivers = Drivers::with_gpus(false, detect_gpus(root));
     let mut choices = std::collections::BTreeMap::new();
-    for kernel in ["linux", "linux-lts", "linux-zen", "linux-hardened", "linux-rt", "linux-rt-lts"] {
+    for kernel in [
+        "linux",
+        "linux-lts",
+        "linux-zen",
+        "linux-hardened",
+        "linux-rt",
+        "linux-rt-lts",
+    ] {
         drivers.select_module(kernel, |_| true);
         choices.insert(kernel, drivers.packages());
     }

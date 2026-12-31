@@ -36,3 +36,9 @@ Bluetooth pairing cancelled	Bluetooth pairing cancelled
 Waiting for the Bluetooth device…	Waiting for the Bluetooth device…
 bluetooth.from_settings	Open Bluetooth settings to pair a new device.
 bluetooth.ambiguous	Multiple adapters see this device. Leave one adapter connected and try again.
+Connected devices	Connected devices
+Saved devices	Saved devices
+New devices	New devices
+Search devices	Search devices
+No matching Bluetooth devices	No matching Bluetooth devices
+Details	Details

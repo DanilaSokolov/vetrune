@@ -22,6 +22,7 @@ fn hz(rate: u32) -> String {
 
 #[derive(Default)]
 pub struct DisplayPanel {
+    pub(super) scale_control: super::scale_control::ScaleControl,
     client: screens::Client,
     snapshot: Option<Snapshot>,
     selected: usize,
@@ -116,6 +117,18 @@ impl DisplayPanel {
                 ui.set_width(ui.available_width());
                 ui.add_enabled_ui(snapshot.remaining == 0, |ui| {
                     ui.vertical(|ui| {
+                        let selected = self.selected;
+                        // Scale is part of the mutable display draft. Clone the
+                        // primary only for the mirrored read-only presentation;
+                        // never overwrite a mirror's own saved scale.
+                        let primary = self.monitors().iter().find(|m| !m.mirror).cloned();
+                        let scale_control = &mut self.scale_control;
+                        if let Some(layout) = self.draft.as_mut()
+                            && let Some(monitor) = layout.get_mut(selected)
+                        {
+                            scale_control.show_monitor(ui, monitor, primary.as_ref());
+                            ui.separator();
+                        }
                         ui.strong(tr("Arrange Displays"));
                         ui.label(
                             RichText::new(tr("Drag displays to arrange them"))
@@ -383,10 +396,6 @@ impl DisplayPanel {
                         }
                     });
                 ui.end_row();
-                ui.label(tr("Interface scale"));
-                let zoom = super::pixels::scale(monitor.mode.width, monitor.mode.height);
-                ui.label(format!("{:.0}%", zoom * 100.));
-                ui.end_row();
                 ui.label(tr("Refresh rate"));
                 ComboBox::from_id_salt(("refresh", selected_index))
                     .selected_text(hz(monitor.mode.refresh))
@@ -419,7 +428,7 @@ impl DisplayPanel {
                 if monitor.mirror {
                     ui.weak(tr("Mirrored display"));
                 } else if ui
-                    .add(crate::theme::palette().secondary(if self.selected == 0 {
+                    .add(vetrune_ui::action(if self.selected == 0 {
                         tr("Main display")
                     } else {
                         tr("Set as main display")
@@ -495,21 +504,31 @@ impl DisplayPanel {
 
     fn actions(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
         ui.horizontal_wrapped(|ui| {
-            if snapshot.remaining > 0 {
+            if snapshot.presenting {
+                ui.strong(tr("projector.active"));
+                if ui.add(vetrune_ui::action(tr("projector.stop"))).clicked() {
+                    self.client.revert(snapshot.generation);
+                }
+            } else if snapshot.remaining > 0 {
                 ui.strong(format!(
                     "{} {} {}",
                     tr("Reverting in"),
                     snapshot.remaining,
                     tr("sec")
                 ));
-                if ui.button(tr("Keep Changes")).clicked() {
+                if ui
+                    .add(crate::theme::palette().primary_action(tr("Keep Changes")))
+                    .clicked()
+                {
                     self.client.confirm(snapshot.generation);
                 }
-                if ui.button(tr("Revert")).clicked() {
+                if ui.add(vetrune_ui::action(tr("Revert"))).clicked() {
                     self.client.revert(snapshot.generation);
                 }
             } else {
-                if ui.button(tr("Reset arrangement")).clicked()
+                if ui
+                    .add(vetrune_ui::action(tr("Reset arrangement")))
+                    .clicked()
                     && let Some(layout) = self.monitors_mut()
                 {
                     let mut x = 0;
@@ -524,10 +543,11 @@ impl DisplayPanel {
                         }
                     }
                 }
-                let changed =
-                    self.monitors() != snapshot.outputs && monitors::valid(self.monitors());
+                let changed = self.scale_control.valid_draft()
+                    && self.monitors() != snapshot.outputs
+                    && monitors::valid(self.monitors());
                 if ui
-                    .add_enabled(changed, crate::theme::palette().primary(tr("Apply")))
+                    .add_enabled(changed, crate::theme::palette().primary_action(tr("Apply")))
                     .clicked()
                 {
                     self.client

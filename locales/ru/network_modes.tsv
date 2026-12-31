@@ -1,0 +1,30 @@
+network_modes.title	Рабочее подключение
+network_modes.hint	Переключайте сохранённое подключение дома, в школе или офисе одним действием.
+network_modes.home	Дом
+network_modes.school	Школа
+network_modes.office	Офис
+network_modes.connection	Сеть
+network_modes.vpn	Рабочий VPN
+network_modes.printer	Принтер по умолчанию
+network_modes.places	Сетевые папки
+network_modes.places_hint	Закреплённые папки через запятую
+network_modes.places_note	Папки остаются доступны в «Файлах» и подключаются там с подтверждением.
+network_modes.places_empty	Сохранённых сетевых папок нет. Сначала добавьте папку в «Файлах».
+network_modes.place_connected	Подключено
+network_modes.place_open	Открыть в «Файлах»
+network_modes.proxy	Прокси для новых приложений
+network_modes.proxy_hint	http://proxy.example.org:8080
+network_modes.none	Не менять
+network_modes.start	Включить режим
+network_modes.stop	Выйти из режима
+network_modes.running	Режим включён
+network_modes.refresh	Обновить список
+network_modes.applied	Режим сети применён
+network_modes.failed	Не удалось применить режим сети
+network_modes.save_error	Не удалось сохранить режим
+network_modes.proxy_error	Не удалось передать настройки прокси сеансу
+network_modes.restore_pending	Восстанавливаем прежнее подключение…
+network_modes.retry_restore	Повторить восстановление
+network_modes.no_default	Сначала выберите основной принтер в «Печати», чтобы его можно было восстановить.
+network_modes.working	Применяем изменения…
+network_modes.restored	Предыдущие настройки восстановлены.

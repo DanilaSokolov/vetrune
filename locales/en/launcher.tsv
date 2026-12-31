@@ -14,3 +14,10 @@ Add to Dock	Add to Dock
 Remove from Dock	Remove from Dock
 Add to Desktop	Add to Desktop
 Remove from Desktop	Remove from Desktop
+launcher.open_isolated	Open offline (isolated)
+launcher.offline_explanation	Private home, no network, no session bus. Some apps may not support this mode.
+launcher.bwrap_missing	Bubblewrap is not installed.
+launcher.wayland_missing	The active Wayland socket is unavailable.
+launcher.isolated_failed	The isolated application could not be started.
+launcher.isolated_linux_only	Offline isolation is available on Linux only.
+launcher.offline_badge	Offline · temporary files

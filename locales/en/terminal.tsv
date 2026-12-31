@@ -1,4 +1,26 @@
 terminal.title	Terminal Settings
+terminal.local	Local
+terminal.profiles	Connections
+terminal.profiles_hint	SSH and containers. Verify a new SSH host fingerprint with the server owner.
+terminal.connect	Connect
+terminal.open_in_files	Open in Files
+terminal.remove	Remove
+terminal.add_profile	Add connection
+terminal.new_profile	New connection
+terminal.profile_name	Name
+terminal.profile_kind	Type
+terminal.profile_target	Host or container
+terminal.profile_user	User
+terminal.profile_port	Port
+terminal.profile_color	Color
+terminal.ssh	SSH
+terminal.container	Container
+terminal.profile.target_required	Enter a host or container name.
+terminal.profile.ssh_missing	OpenSSH was not found.
+terminal.profile.container_missing	Docker or Podman was not found.
+terminal.profile.not_found	The saved connection was not found.
+terminal.profile.launch_failed	Could not start a new terminal window.
+terminal.profile.save_failed	Could not save the connection profiles.
 terminal.session	Session
 terminal.style	Appearance
 terminal.config	Configuration file

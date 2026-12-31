@@ -74,6 +74,13 @@ optdepends=(
     'arch-audit: security advisories in the update center'
     'reflector: rank HTTPS package mirrors'
     'networkmanager-openvpn: connect saved OpenVPN profiles'
+    'rclone>=1.60: mount SMB, SFTP and WebDAV places through FUSE'
+    'fuse3: FUSE support and fusermount3 for rclone mounts'
+    'nfs-utils: NFS mount helper for network places'
+    'cups: print server and CUPS administration'
+    'cups-filters: common print filters'
+    'sane: scanner backend and scanimage'
+    'poppler: PDF tools for preview and conversion'
     'bluez: Bluetooth service'
     'bluez-utils: Bluetooth controls'
     'brightnessctl: screen backlight'
@@ -145,6 +152,8 @@ package() {
     install -Dm755 arch/vetrune-arch.sh "$pkgdir/usr/lib/vetrune/arch/vetrune-arch.sh"
     install -Dm644 themes/Iris/theme.json "$pkgdir/usr/lib/vetrune/themes/Iris/theme.json"
     install -Dm644 src/vetrune.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/vetrune.svg"
+    install -Dm644 share/icons/hicolor/scalable/apps/vetrune-print.svg \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/vetrune-print.svg"
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 compositor/LICENSE-Smithay.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE-Smithay.txt"
     install -Dm644 /dev/stdin "$pkgdir/usr/share/wayland-sessions/vetrune.desktop" <<'SESSION'
@@ -158,9 +167,14 @@ DesktopNames=Vetrune
 Icon=vetrune
 SESSION
     install -Dm644 -t "$pkgdir/usr/lib/vetrune/share/applications" share/applications/*
+    install -Dm644 -t "$pkgdir/usr/share/applications" share/applications/vetrune-print.desktop
     install -Dm644 share/systemd/user/vetrune-session.target "$pkgdir/usr/lib/systemd/user/vetrune-session.target"
     cp -a share/xdg-desktop-portal "$pkgdir/usr/share/"
     install -Dm644 share/xdg-desktop-portal/Vetrune "$pkgdir/etc/xdg/xdg-desktop-portal-wlr/Vetrune"
     cp -a share/vetrune "$pkgdir/usr/lib/vetrune/share/"
     install -Dm755 arch/vetrune-desktop "$pkgdir/usr/bin/vetrune-desktop"
+    for app in vetrune-files vetrune-settings vetrune-terminal vetrune-apps vetrune-store \
+        vetrune-editor vetrune-monitor vetrune-calendar vetrune-notes vetrune-mail vetrune-print vetrune-teleport; do
+        ln -s /usr/lib/vetrune/bin/desktop "$pkgdir/usr/bin/$app"
+    done
 }

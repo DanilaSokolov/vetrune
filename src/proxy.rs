@@ -66,7 +66,7 @@ impl ProxyPanel {
                     self.status = None;
                 }
             }
-            if ui.button(tr("proxy.same")).clicked() {
+            if ui.add(vetrune_ui::action(tr("proxy.same"))).clicked() {
                 draft.https.clone_from(&draft.http);
                 self.status = None;
             }
@@ -78,7 +78,7 @@ impl ProxyPanel {
         ui.add_enabled_ui(self.worker.is_none(), |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add(crate::theme::palette().primary(tr("proxy.save")))
+                    .add(crate::theme::palette().primary_action(tr("proxy.save")))
                     .clicked()
                 {
                     if !draft.manual && draft.normalized().is_err() {
@@ -107,7 +107,7 @@ impl ProxyPanel {
                         Err(error) => self.status = Some(Err(error)),
                     }
                 }
-                if ui.button(tr("proxy.reset")).clicked() {
+                if ui.add(vetrune_ui::action(tr("proxy.reset"))).clicked() {
                     *draft = Proxy::load().unwrap_or_default();
                     self.status = None;
                 }

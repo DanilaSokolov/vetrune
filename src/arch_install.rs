@@ -170,8 +170,14 @@ fn open(preview: bool, debian: bool) -> eframe::Result {
                 debian,
                 fingerprint: false,
                 #[cfg(target_os = "linux")]
-                choice: debian
-                    .then(|| crate::distro_install::selection::Selection::new(true, true, preview, &cc.egui_ctx)),
+                choice: debian.then(|| {
+                    crate::distro_install::selection::Selection::new(
+                        true,
+                        true,
+                        preview,
+                        &cc.egui_ctx,
+                    )
+                }),
                 preview,
                 disks: Vec::new(),
                 selected: None,
@@ -548,7 +554,7 @@ impl LiveInstall {
             ui.strong(tr("Target disk"));
             if !self.preview
                 && ui
-                    .add_enabled(!self.busy, Button::new(tr("Refresh disks")))
+                    .add_enabled(!self.busy, vetrune_ui::action(tr("Refresh disks")))
                     .clicked()
             {
                 self.scan(ui.ctx());
@@ -617,39 +623,82 @@ impl LiveInstall {
     }
 
     fn account(&mut self, ui: &mut Ui) {
-        vetrune_ui::frames::card().inner_margin(17).show(ui,|ui| {
+        vetrune_ui::frames::card().inner_margin(17).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().interact_size.y=28.;
-                    Grid::new("arch-account").min_col_width(158.).spacing([12.,9.]).show(ui, |ui|{
-                        ui.label(tr("Username"));
-                        ui.add(TextEdit::singleline(&mut self.username).char_limit(31).desired_width(230.).hint_text("alex"));
-                        ui.end_row();
-                        ui.label(tr("Computer name"));
-                        ui.add(TextEdit::singleline(&mut self.hostname).char_limit(63).desired_width(230.).hint_text("vetrune"));
-                        ui.end_row();
-                        ui.label(tr("Locale"));
-                        ComboBox::from_id_salt("arch-locale").width(234.).selected_text(&self.locale).show_ui(ui,|ui|{
-                            for locale in ["ru_RU.UTF-8","en_US.UTF-8"] {
-                                ui.selectable_value(&mut self.locale,locale.into(),locale);
+            ui.spacing_mut().interact_size.y = 28.;
+            Grid::new("arch-account")
+                .min_col_width(158.)
+                .spacing([12., 9.])
+                .show(ui, |ui| {
+                    ui.label(tr("Username"));
+                    ui.add(
+                        TextEdit::singleline(&mut self.username)
+                            .char_limit(31)
+                            .desired_width(230.)
+                            .hint_text("alex"),
+                    );
+                    ui.end_row();
+                    ui.label(tr("Computer name"));
+                    ui.add(
+                        TextEdit::singleline(&mut self.hostname)
+                            .char_limit(63)
+                            .desired_width(230.)
+                            .hint_text("vetrune"),
+                    );
+                    ui.end_row();
+                    ui.label(tr("Locale"));
+                    ComboBox::from_id_salt("arch-locale")
+                        .width(234.)
+                        .selected_text(&self.locale)
+                        .show_ui(ui, |ui| {
+                            for locale in ["ru_RU.UTF-8", "en_US.UTF-8"] {
+                                ui.selectable_value(&mut self.locale, locale.into(), locale);
                             }
                         });
+                    ui.end_row();
+                    ui.label(tr("Time zone"));
+                    ui.add(
+                        TextEdit::singleline(&mut self.timezone)
+                            .char_limit(80)
+                            .desired_width(230.)
+                            .hint_text("Europe/Moscow"),
+                    );
+                    ui.end_row();
+                    for (name, field) in [
+                        ("Password", &mut self.password),
+                        ("Repeat password", &mut self.confirm_password),
+                    ] {
+                        ui.label(tr(name));
+                        ui.add_enabled(
+                            !self.preview,
+                            TextEdit::singleline(field)
+                                .password(true)
+                                .char_limit(128)
+                                .desired_width(230.)
+                                .hint_text(if self.preview {
+                                    "••••••••••••"
+                                } else {
+                                    ""
+                                }),
+                        );
                         ui.end_row();
-                        ui.label(tr("Time zone"));
-                        ui.add(TextEdit::singleline(&mut self.timezone).char_limit(80).desired_width(230.).hint_text("Europe/Moscow"));
-                        ui.end_row();
-                        for (name,field) in [("Password",&mut self.password), ("Repeat password",&mut self.confirm_password)] {
-                            ui.label(tr(name));
-                            ui.add_enabled(!self.preview,TextEdit::singleline(field).password(true).char_limit(128).desired_width(230.).hint_text(if self.preview {"••••••••••••"} else {""}));
-                            ui.end_row();
-                        }
-                    });
-                    ui.add_space(10.);
-                    ui.label(RichText::new(tr("Use 12–128 characters without colons for your password.")).size(13.).weak());
-                    if !self.confirm_password.is_empty() && self.password!=self.confirm_password {
-                        ui.colored_label(Color32::DARK_RED,tr("Passwords do not match."));
                     }
+                });
+            ui.add_space(10.);
+            ui.label(
+                RichText::new(tr(
+                    "Use 12–128 characters without colons for your password.",
+                ))
+                .size(13.)
+                .weak(),
+            );
+            if !self.confirm_password.is_empty() && self.password != self.confirm_password {
+                ui.colored_label(Color32::DARK_RED, tr("Passwords do not match."));
+            }
             if !self.valid() {
-                ui.small(tr("Use lowercase Latin letters for both names. Begin each name with a letter."));
+                ui.small(tr(
+                    "Use lowercase Latin letters for both names. Begin each name with a letter.",
+                ));
             }
         });
     }
@@ -657,80 +706,78 @@ impl LiveInstall {
         let Some(disk) = self.selected.and_then(|i| self.disks.get(i)) else {
             return;
         };
-        vetrune_ui::frames::card()
-            .inner_margin(18)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.strong(disk.label());
-                ui.add_space(8.);
-                ui.label(self.plan.summary(disk.size));
-                #[cfg(target_os = "linux")]
-                if let Some(choice) = &self.choice {
-                    choice.summary(ui);
-                    if choice.laptop.boost {
-                        ui.label(tr("Performance on AC, Power Saver on battery"));
-                    }
-                    if self.fingerprint {
-                        ui.label(tr("Fingerprint support"));
-                    }
+        vetrune_ui::frames::card().inner_margin(18).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.strong(disk.label());
+            ui.add_space(8.);
+            ui.label(self.plan.summary(disk.size));
+            #[cfg(target_os = "linux")]
+            if let Some(choice) = &self.choice {
+                choice.summary(ui);
+                if choice.laptop.boost {
+                    ui.label(tr("Performance on AC, Power Saver on battery"));
                 }
-                if !self.debian {
-                    self.software.summary(ui);
-                    if self.software.laptop.boost {
-                        ui.label(tr("Performance on AC, Power Saver on battery"));
-                    }
-                    let mut drivers = self.drivers.packages();
-                    drivers.push("vulkan-swrast");
-                    let mode = if self.drivers.automatic() {
-                        tr("Automatic")
-                    } else {
-                        tr("Manual")
-                    };
-                    ui.label(format!(
-                        "{} ({})  ·  {}",
-                        tr("Drivers"),
-                        mode,
-                        drivers.join(", ")
-                    ));
+                if self.fingerprint {
+                    ui.label(tr("Fingerprint support"));
                 }
-                if self.wifi.profile().is_some() {
-                    ui.label(format!(
-                        "{}  ·  {}",
-                        tr("Save Wi-Fi connection"),
-                        self.wifi.ssid().unwrap_or("Wi-Fi")
-                    ));
+            }
+            if !self.debian {
+                self.software.summary(ui);
+                if self.software.laptop.boost {
+                    ui.label(tr("Performance on AC, Power Saver on battery"));
                 }
-                ui.label(tr("The system and home partitions will not be encrypted."));
-                ui.add_space(8.);
-                ui.label(format!(
-                    "{}@{}   ·   {}   ·   {}",
-                    self.username, self.hostname, self.locale, self.timezone
-                ));
-                ui.add_space(10.);
-                ui.separator();
-                ui.add_space(10.);
-                if self.preview {
-                    ui.label(tr(
-                        "The next screen simulates installation. No commands will run.",
-                    ));
+                let mut drivers = self.drivers.packages();
+                drivers.push("vulkan-swrast");
+                let mode = if self.drivers.automatic() {
+                    tr("Automatic")
                 } else {
-                    ui.colored_label(
-                        Color32::DARK_RED,
-                        tr("Everything on this disk will be erased."),
-                    );
-                    ui.label(tr("Type the phrase exactly to enable installation."));
-                    ui.monospace(format!("ERASE {}", disk.path));
-                    ui.add(
-                        TextEdit::singleline(&mut self.confirmation)
-                            .char_limit(64)
-                            .desired_width(300.),
-                    );
-                    ui.checkbox(
-                        &mut self.accepted,
-                        tr("I understand that all data on the selected disk will be erased."),
-                    );
-                }
-            });
+                    tr("Manual")
+                };
+                ui.label(format!(
+                    "{} ({})  ·  {}",
+                    tr("Drivers"),
+                    mode,
+                    drivers.join(", ")
+                ));
+            }
+            if self.wifi.profile().is_some() {
+                ui.label(format!(
+                    "{}  ·  {}",
+                    tr("Save Wi-Fi connection"),
+                    self.wifi.ssid().unwrap_or("Wi-Fi")
+                ));
+            }
+            ui.label(tr("The system and home partitions will not be encrypted."));
+            ui.add_space(8.);
+            ui.label(format!(
+                "{}@{}   ·   {}   ·   {}",
+                self.username, self.hostname, self.locale, self.timezone
+            ));
+            ui.add_space(10.);
+            ui.separator();
+            ui.add_space(10.);
+            if self.preview {
+                ui.label(tr(
+                    "The next screen simulates installation. No commands will run.",
+                ));
+            } else {
+                ui.colored_label(
+                    Color32::DARK_RED,
+                    tr("Everything on this disk will be erased."),
+                );
+                ui.label(tr("Type the phrase exactly to enable installation."));
+                ui.monospace(format!("ERASE {}", disk.path));
+                ui.add(
+                    TextEdit::singleline(&mut self.confirmation)
+                        .char_limit(64)
+                        .desired_width(300.),
+                );
+                ui.checkbox(
+                    &mut self.accepted,
+                    tr("I understand that all data on the selected disk will be erased."),
+                );
+            }
+        });
     }
 
     fn progress(&self, ui: &mut Ui) {
@@ -812,11 +859,11 @@ impl LiveInstall {
                 ui.label(tr("Preview mode: no disk can be changed."));
                 ui.add_space(14.);
                 if ui
-                    .button(tr(if self.finished {
+                    .add(vetrune_ui::action(tr(if self.finished {
                         "Show failure example"
                     } else {
                         "Show success example"
-                    }))
+                    })))
                     .clicked()
                 {
                     self.finished = !self.finished;
@@ -841,7 +888,9 @@ impl LiveInstall {
         }
         ui.horizontal(|ui| {
             if self.page == RESULT {
-                if (self.preview || !self.finished) && ui.button(tr("Start over")).clicked() {
+                if (self.preview || !self.finished)
+                    && ui.add(vetrune_ui::action(tr("Start over"))).clicked()
+                {
                     self.review = false;
                     self.finished = false;
                     self.page = LANGUAGE;
@@ -851,7 +900,7 @@ impl LiveInstall {
                     self.confirmation.clear();
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(tr("Close")).clicked() {
+                    if ui.add(vetrune_ui::action(tr("Close"))).clicked() {
                         ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                     }
                 });
@@ -861,9 +910,7 @@ impl LiveInstall {
                 && ui
                     .add_enabled(
                         !self.busy && !(self.page == NETWORK && self.wifi.busy()),
-                        theme::palette().secondary(tr("Back"))
-                            .min_size(vec2(85., 33.))
-                            .corner_radius(16),
+                        vetrune_ui::action(tr("Back")),
                     )
                     .clicked()
             {
@@ -904,10 +951,11 @@ impl LiveInstall {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let caption = RichText::new(tr(label)).size(15.);
                 let button = if self.review && !self.preview {
-                    theme::palette().destructive(caption)
+                    theme::palette().destructive_action(caption)
                 } else {
-                    theme::palette().primary(caption)
-                }.min_size(vec2(153., 35.));
+                    theme::palette().primary_action(caption)
+                }
+                .min_size(vec2(153., 35.));
                 if ui.add_enabled(enabled, button).clicked() {
                     match self.page {
                         LANGUAGE | KERNEL | DRIVERS | DISK => self.page += 1,
@@ -967,10 +1015,7 @@ impl eframe::App for LiveInstall {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
         CentralPanel::default()
-            .frame(
-                theme::palette().window()
-                    .inner_margin(8.),
-            )
+            .frame(theme::palette().window().inner_margin(8.))
             .show(ctx, |ui| {
                 let bounds = ui.max_rect();
                 let side = Rect::from_min_size(bounds.min, vec2(219., bounds.height()));

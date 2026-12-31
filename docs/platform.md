@@ -66,20 +66,73 @@ The shell owns the panel, tray, launcher and permission windows. It uses Linux s
 - [Layer surfaces](../compositor/src/layers.rs) use wlr-layer-shell. Output selection, reserved space, pointer input and keyboard focus are separate from normal window management.
 - [Fonts](../src/theme.rs) use outline fallbacks after the primary family, including compatible TTC faces. Install Noto Sans CJK and an outline emoji or symbol face for broader coverage. Fractional zoom is applied when sizing the window and its contents. The egui atlas is monochrome. Color emoji, LCD subpixel rendering and platform-specific hinting are still open work.
 
+## Vetrune Nearby
+
+Nearby is part of Linux Files. It requires no background daemon or cloud account. **Nearby devices** opens a search on one directly connected IPv4 interface. Use the network selector if the computer has several eligible links. A right-click on a local file, a drop onto the sidebar or **Choose file** selects a file. Choose **Send…** to offer it to one device.
+
+- **Visibility.** Search alone does not advertise the computer as a receiver. **Receive files for 10 minutes** advertises the hostname, address, port and a fresh public key fingerprint. A green dot in the sidebar marks an active receiver. Closing the panel leaves reception on for the remaining time. Turn off the checkbox or close that Files window to stop listening. A new offer needs fresh consent even from the same computer.
+- **Discovery.** The built-in DNS-SD service is `_vetrune-nearby._tcp.local` on UDP 5353. A separate UDP 39743 announcement uses IPv4 multicast and subnet broadcast. Entries expire after seven seconds without an announcement. TCP 39744 is bound to the selected local address and interface during reception. Guest Wi-Fi, firewalls and client isolation can block discovery or transfers. Nearby has no internet relay.
+- **Consent.** Device names and discovery packets are untrusted. The sender pins the advertised key for the TLS 1.3 connection. Selecting a device discloses the sender name, filename and size to that endpoint before user confirmation. Compare the six digits generated locally from the TLS session on both screens. Decline if they differ or the request is unexpected. Each side has 60 seconds to decide. The official sender waits for both approvals before streaming file contents.
+- **Files.** One regular file up to 4 GiB per transfer. No directories, symbolic links, Trash or Vetrune Places items. File data streams in bounded chunks. The receiver checks the length and SHA-256 before saving to `~/Downloads`. Files with the same name receive a numeric suffix. Incoming files are never opened automatically. **Show in Downloads** selects the saved file.
+- **Verification.** Two Linux Files sessions in separate Debian containers on an internal Docker bridge exercised discovery, drag and drop, the context menu, matching codes, refusal, successful delivery, duplicate filenames and cancellation. Real Wi-Fi, interoperability with other mDNS implementations and suspend/resume still need physical testing.
+
+## Vetrune Print
+
+Launch `vetrune-print` or `vetrune-print /path/to/document.pdf`. A source build accepts `desktop --print [file]`. Printing always requires the **Print** button. **Ctrl+O** opens the native file chooser. **Ctrl+P** in Files uses the selected file. The editor sends up to 16 MiB of current text through a pipe to a private temporary document. Printing does not save edits to the source file.
+
+| Distribution | Print and discovery | PDF preview | Scan |
+| --- | --- | --- | --- |
+| Arch Linux | `cups cups-filters` | `poppler` | `sane` |
+| Debian | `cups cups-client cups-ipp-utils cups-filters` | `poppler-utils` | `sane-utils` |
+| Fedora | `cups cups-client cups-filters` | `poppler-utils` | `sane-backends` |
+
+- **Printers** reads configured CUPS queues. With a local spooler, start the CUPS service or enable socket activation. Check `lpstat -t` in the same user session. Add a driverless device by its `ipp://` or `ipps://` address, for example `ipps://office.local/ipp/print`. Use a queue name containing only ASCII letters, digits, dots, underscores and hyphens. **Find nearby** uses DNS-SD via `ippfind`, with `lpinfo -v` as a fallback when the tool is missing. Discovery depends on multicast support. Configure legacy USB printers and vendor drivers in CUPS first.
+- **Print** supports PDF, JPEG, PNG and TXT. The preview shows document content, with the beginning of text files only. CUPS filters and the printer determine the actual output. Color, long-edge duplex, page ranges and paper settings depend on the queue and device. The default printer applies to the current user. CUPS access policy determines who can add, pause or remove printers and manage other users' jobs.
+- **Print queue** refreshes automatically while open. Pausing a queue keeps its jobs pending. Holding a job pauses just that item. Removing a printer or cancelling a job requires confirmation.
+- **Scan to PDF** enumerates SANE devices on demand. Check `scanimage -L` if the list is empty. Pick a supported resolution and color or grayscale mode. Scan one page at a time. Each page becomes a JPEG image on a portrait or landscape A4 sheet. The PDF has no OCR layer. Choose a new filename because existing documents are never overwritten. Temporary pages are removed when the document is cleared or the application exits normally.
+
+### Print verification
+
+An isolated Debian 13 session used CUPS with a loopback `ippeveprinter` and the SANE test backend. Checks covered printer addition by address, default selection and removal, a paused queue, job hold, release and cancellation, PDF delivery, and preview of unsaved editor text. Two pages in different color modes were reordered, saved, checked with `pdfinfo`, rendered with `pdftoppm` and reopened from Files. Physical output, network discovery across devices, hardware-specific scanner modes and the sandboxed Print portal remain unverified or pending. The Docker preview does not automatically expose the host's printers or scanners.
+
+## Vetrune Places
+
+Open **Files → Network folder** or press **Ctrl+K**. Network folders use the active Linux session. Install the optional helpers for the protocols you need.
+
+| Distribution | SMB, SFTP and WebDAV | NFS |
+| --- | --- | --- |
+| Arch Linux | `rclone fuse3` | `nfs-utils` |
+| Debian | `rclone fuse3` | `nfs-common` |
+| Fedora | `rclone fuse3` | `nfs-utils` |
+
+[SMB support](https://rclone.org/smb/) requires rclone 1.60 or later. The three [FUSE backends](https://rclone.org/commands/rclone_mount/) require access to `/dev/fuse` and `fusermount3`. The default unprivileged Docker preview lacks this device. NFS uses [systemd-mount](https://www.freedesktop.org/software/systemd/man/latest/systemd-mount.html) and the system authorization policy. NFS mounts use hard retries, so an operation can remain pending while a server is unreachable.
+
+Enter the server and absolute folder path separately. SMB paths start with the share name. [SFTP](https://rclone.org/sftp/) requires a verified server key in `~/.ssh/known_hosts` and uses the SSH agent when the password is blank. WebDAV uses HTTPS and the system trust store. Only use servers and exports you trust.
+
+Bookmarks in `$XDG_CONFIG_HOME/vetrune/places/` (default `~/.config/vetrune/places/`) contain the address, user, protocol, label and optional port or domain. Passwords are passed to rclone through standard input for encoding. The short-lived rclone configuration uses an unlinked file under `$XDG_RUNTIME_DIR`. A mount under `$XDG_RUNTIME_DIR/vetrune-places/` can be reopened from another Files window. Closing Files leaves connections available. Unpinning removes a bookmark. Disconnecting unmounts the share and returns affected tabs to Home.
+
+Use **Refresh** after external changes. The column view falls back to a single list for network folders. Use Quick Look for images. Files skips automatic remote thumbnails and avoids cross-volume moves and local trash for network items. Copies may leave incomplete data at the destination after a failure. Verify the destination before removing an original elsewhere.
+
+### Places verification
+
+A Debian 13 arm64 QEMU guest ran local Samba, SFTP, HTTPS WebDAV and NFS servers on loopback. A temporary command-line entry point called the Files mount backend. All four mounted, listed a directory, read a sample file, wrote a different file verified on the server and unmounted. The three FUSE mounts used a regular account. NFS used administrator privileges. An occupied SFTP folder refused to unmount until released, then reconnected successfully. The separate Debian UI check covered the connection form, bookmark reopening and removal, and the missing FUSE error. Physical Wi-Fi loss, a graphical NFS authorization prompt, SSH agent login and recovery after suspend still need verification.
+
 ## Device controls
 
 Vetrune 0.11.1 includes the following Settings pages. Use the installed `vetrune-settings` command with one option to open a page directly.
 
 | Option | What to check | Linux service |
 | --- | --- | --- |
-| `--sound` | Play two streams, mute one, change its destination and select a microphone. | PulseAudio or PipeWire with the PulseAudio server and JSON-capable `pactl` |
-| `--bluetooth` | Enable discovery, pair a device, inspect its trust status, disconnect and forget it. | BlueZ over the system bus |
+| `--sound` | Switch output and microphone, then route an application. Check recording sources, ports and profiles under Advanced. | PulseAudio or PipeWire with the PulseAudio server and JSON-capable `pactl` |
+| `--bluetooth` | Start discovery, pair a new device and check its group after disconnecting. Inspect trust and forget it under Details. | BlueZ over the system bus |
 | `--wifi` | Scan, connect to a visible or hidden network, or disconnect. | NetworkManager and `nmcli` |
 | `--network` | Add an Ethernet profile or edit an existing Wi-Fi or Ethernet profile. Reconnect to apply DNS, addresses and static routes. | NetworkManager and `nmcli` |
 | `--vpn` | Import a WireGuard or OpenVPN file, edit DNS and default routes, then connect or disconnect. | NetworkManager and its OpenVPN plugin for OpenVPN |
 | `--proxy` | Apply manual HTTP, HTTPS or SOCKS5 settings. Start a new terminal to inspect the resulting environment. | Vetrune session |
 
 On Arch Linux install `networkmanager networkmanager-openvpn bluez bluez-utils libpulse`. For a PipeWire session include `pipewire-pulse wireplumber`. Debian and Fedora provide `pactl` in `pulseaudio-utils`. The NetworkManager OpenVPN package is `network-manager-openvpn` on Debian and `NetworkManager-openvpn` on Fedora. Device access and editing system connections remain subject to local permissions.
+
+The VPN chooser accepts `.conf` and `.ovpn` files. Vetrune treats `.ovpn` as OpenVPN and checks the first 16 KiB of other files for a WireGuard interface section or common OpenVPN directives. If the format is unclear, choose it under **Advanced** before importing. The same section offers manual entry. For an existing profile, open **Edit → Advanced** to adjust DNS and default routes.
 
 Import trusted VPN configurations only. NetworkManager stores the imported profile and may activate it immediately. Use a file when the configuration refers to other files by relative path. The optional OpenVPN connection password is passed to `nmcli` via standard input.
 
@@ -88,6 +141,8 @@ Proxy settings live in `$XDG_CONFIG_HOME/vetrune/proxy.json` (default `~/.config
 ### Validation in isolation
 
 The Debian container check used two virtual outputs and an active playback client on both PulseAudio and PipeWire with WirePlumber. Changing the stream level and moving playback to the second output were confirmed with `pactl`. The PulseAudio run also checked muting a recording stream. NetworkManager managed test profiles only. Two Ethernet profiles shared a name containing a colon. Changing DNS on one left the other profile and the existing IPv6 route unchanged. The WireGuard file chooser, profile import and DNS and default-route edits were checked against NetworkManager. A new terminal inherited the saved proxy variables.
+
+A separate Debian UI check used simulated devices and command responses. It verified output and microphone selection after a device disappeared, filtering two Bluetooth devices with identical names, and the import type passed to `nmcli` for both kinds of `.conf` file. An unrecognized file triggered no import until a format was selected manually.
 
 Hardware pairing, real Wi-Fi association, Bluetooth audio profiles, authenticated VPN traffic, proxy server connectivity and a managed login still need end-to-end verification.
 

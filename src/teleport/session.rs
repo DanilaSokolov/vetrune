@@ -41,6 +41,8 @@ pub(super) struct Window {
 }
 pub(super) enum Job {
     List,
+    Sources,
+    Idle,
     Browse,
     Share(Window, Lan),
     Classroom(Window, Lan),
@@ -130,6 +132,7 @@ impl Session {
                     let key = match e.to_string().as_str() {
                         "class-cert" => "teleport.classCert",
                         "class-identity" => "teleport.classSecureFailed",
+                        "presenting" => "share.busy",
                         "class-bind" => "teleport.classBind",
                         "timeout" => "teleport.timeout",
                         "compositor" => "teleport.compositor",
@@ -173,7 +176,7 @@ fn control(command: &str, max: u64) -> Result<String> {
     result.truncate(result.trim_end().len());
     Ok(result)
 }
-fn epoch() -> Result<String> {
+pub(crate) fn epoch() -> Result<String> {
     let value: serde_json::Value = serde_json::from_str(&control("teleport-epoch", 256)?)?;
     Ok(value["epoch"].as_str().ok_or("compositor")?.into())
 }
@@ -320,11 +323,14 @@ impl Worker {
         Ok(())
     }
     fn windows(&self) -> Result<Vec<Window>> {
+        self.list("teleport-list")
+    }
+    fn list(&self, command: &str) -> Result<Vec<Window>> {
         // The first list may coincide with shader compilation on a cold start.
         // Retry only an explicit busy reply, never a denial or a lock.
         for attempt in 0..3 {
             self.check()?;
-            let list = control("teleport-list", 1 << 20)?;
+            let list = control(command, 1 << 20)?;
             self.check()?;
             if list != "busy" {
                 return Ok(serde_json::from_str(&list)?);
@@ -336,12 +342,20 @@ impl Worker {
         Err("render".into())
     }
     fn run(&mut self, job: Job) -> Result<()> {
+        if matches!(job, Job::Idle) {
+            return Ok(());
+        }
         self.epoch = epoch().map_err(|_| "compositor")?;
         match job {
-            Job::List => {
+            Job::Idle => Ok(()),
+            Job::List | Job::Sources => {
                 let mut last = None;
                 loop {
-                    let current = (self.windows()?, lan::interfaces());
+                    let mut windows = self.windows()?;
+                    if matches!(job, Job::Sources) {
+                        windows.extend(self.list("teleport-outputs")?);
+                    }
+                    let current = (windows, lan::interfaces());
                     if last.as_ref() != Some(&current) {
                         self.notify(Event::Windows(current.0.clone(), current.1.clone()))?;
                         last = Some(current);
@@ -538,4 +552,39 @@ impl Worker {
             stream.flush()?;
         }
     }
+}
+
+pub(crate) fn import_invitation(path: &std::path::Path) -> Result<std::path::PathBuf> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err("invalid file".into());
+    }
+    let mut text = String::new();
+    file.take(128 * 1024).read_to_string(&mut text)?;
+    #[derive(Deserialize)]
+    struct Invite {
+        ip: Ipv4Addr,
+        hash: String,
+    }
+    let data = text
+        .lines()
+        .find_map(|l| {
+            l.trim()
+                .strip_prefix("const invitation = ")?
+                .strip_suffix(';')
+        })
+        .ok_or("missing invitation")?;
+    let invite: Invite = serde_json::from_str(data)?;
+    if !lan::interfaces().iter().any(|l| l.permits(invite.ip)) {
+        return Err("network".into());
+    }
+    Ok(ClassAccess::Invitation {
+        ip: invite.ip.to_string(),
+        hash: invite.hash,
+    }
+    .save()?)
 }

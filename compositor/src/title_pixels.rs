@@ -11,31 +11,35 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-const HEIGHT: usize = 40;
+const BASE_HEIGHT: usize = 40;
 const SAMPLE_POS: [f32; 4] = [0.125, 0.375, 0.625, 0.875];
 
 type Pixel = [f32; 4];
 
 static UI_FONT: OnceLock<Option<FontArc>> = OnceLock::new();
 
-/// Paint a 40-pixel-high, light Vetrune title strip.
+/// Paint a light Vetrune title strip at its physical pixel height.
 ///
-/// The returned bytes are top-to-bottom RGBA premultiplied pixels.  The
+/// The returned bytes are top-to-bottom RGBA premultiplied pixels. The
 /// channel order is the byte order of `Fourcc::Abgr8888` on little-endian
 /// Linux, which is the target used by the compositor.
-pub fn paint(
-    width: i32,
+pub fn paint_scaled(
+    logical_width: i32,
+    display_scale: f64,
     title: &str,
     active: bool,
     hover: Option<usize>,
     maximized: bool,
     colors: style::ButtonColors,
 ) -> Vec<u8> {
-    if width <= 0 {
+    if logical_width <= 0 || !display_scale.is_finite() || display_scale <= 0. {
         return Vec::new();
     }
-    let width = width as usize;
-    let Some(pixel_count) = width.checked_mul(HEIGHT) else {
+    let scale64 = display_scale.clamp(0.25, 8.);
+    let width = (logical_width as f64 * scale64).round().max(1.) as usize;
+    let height = (BASE_HEIGHT as f64 * scale64).round().max(1.) as usize;
+    let scale = scale64 as f32;
+    let Some(pixel_count) = width.checked_mul(height) else {
         return Vec::new();
     };
     let Some(byte_count) = pixel_count.checked_mul(4) else {
@@ -43,30 +47,32 @@ pub fn paint(
     };
 
     let width_f = width as f32;
-    let radius = 17.5_f32.min(width_f * 0.5);
+    let radius = (17.5 * scale).min(width_f * 0.5);
     let mut pixels = vec![[0.0; 4]; pixel_count];
 
-    paint_background(&mut pixels, width, radius);
-    paint_outline(&mut pixels, width, radius);
+    paint_background(&mut pixels, width, height, radius);
+    paint_outline(&mut pixels, width, height, radius);
 
     for (index, fill) in colors.into_iter().enumerate() {
-        let cx = 24. + 20. * index as f32;
+        let cx = (24. + 20. * index as f32) * scale;
+        let cy = 20. * scale;
         let (fill, ink) = style::colors(fill, active, hover == Some(index));
         let rgb = |c: [u8; 3]| c.map(|v| f32::from(v) / 255.);
-        paint_button(&mut pixels, width, cx, rgb(fill));
+        paint_button(&mut pixels, width, height, cx, cy, scale, rgb(fill));
         for &([x1, y1], [x2, y2]) in style::glyph(index, maximized) {
             draw_line(
                 &mut pixels,
                 width,
-                [cx + x1, 20. + y1],
-                [cx + x2, 20. + y2],
-                style::STROKE,
+                height,
+                [cx + x1 * scale, cy + y1 * scale],
+                [cx + x2 * scale, cy + y2 * scale],
+                style::STROKE * scale,
                 rgb(ink),
                 1.,
             );
         }
     }
-    paint_title(&mut pixels, width, title, active);
+    paint_title(&mut pixels, width, height, scale, title, active);
 
     let mut out = Vec::with_capacity(byte_count);
     for pixel in pixels {
@@ -78,21 +84,21 @@ pub fn paint(
     out
 }
 
-fn paint_background(pixels: &mut [Pixel], width: usize, radius: f32) {
-    for y in 0..HEIGHT {
+fn paint_background(pixels: &mut [Pixel], width: usize, height: usize, radius: f32) {
+    for y in 0..height {
         for x in 0..width {
             let coverage =
                 if y >= radius.ceil() as usize || x.min(width - 1 - x) >= radius.ceil() as usize {
                     1.0
                 } else {
                     coverage(x, y, |sx, sy| {
-                        top_round_contains(sx, sy, width as f32, radius)
+                        top_round_contains(sx, sy, width as f32, height as f32, radius)
                     })
                 };
             if coverage == 0.0 {
                 continue;
             }
-            let t = (y as f32 / (HEIGHT - 1) as f32).clamp(0.0, 1.0);
+            let t = (y as f32 / height.saturating_sub(1).max(1) as f32).clamp(0.0, 1.0);
             let top = [250.0 / 255.0, 252.0 / 255.0, 255.0 / 255.0];
             let bottom = [228.0 / 255.0, 234.0 / 255.0, 242.0 / 255.0];
             let colour = [
@@ -105,18 +111,20 @@ fn paint_background(pixels: &mut [Pixel], width: usize, radius: f32) {
     }
 }
 
-fn paint_outline(pixels: &mut [Pixel], width: usize, radius: f32) {
-    for y in 0..HEIGHT {
+fn paint_outline(pixels: &mut [Pixel], width: usize, height: usize, radius: f32) {
+    for y in 0..height {
         for x in 0..width {
-            if y >= 2 && x.min(width - 1 - x) >= radius.ceil() as usize {
+            if y >= (2. * height as f32 / BASE_HEIGHT as f32).ceil() as usize
+                && x.min(width - 1 - x) >= radius.ceil() as usize
+            {
                 continue;
             }
             let outer = coverage(x, y, |sx, sy| {
-                top_round_contains(sx, sy, width as f32, radius)
+                top_round_contains(sx, sy, width as f32, height as f32, radius)
                     && edge_distance(sx, sy, width as f32, radius) < 0.9
             });
             let inner = coverage(x, y, |sx, sy| {
-                top_round_contains(sx, sy, width as f32, radius)
+                top_round_contains(sx, sy, width as f32, height as f32, radius)
                     && edge_distance(sx, sy, width as f32, radius) > 0.35
                     && edge_distance(sx, sy, width as f32, radius) < 1.45
             });
@@ -127,18 +135,30 @@ fn paint_outline(pixels: &mut [Pixel], width: usize, radius: f32) {
     }
 }
 
-fn paint_button(pixels: &mut [Pixel], width: usize, cx: f32, fill: [f32; 3]) {
-    let half = style::SIDE * 0.5;
-    let inset = half - style::RADIUS;
-    for y in (20. - half).floor() as usize..(20. + half).ceil() as usize {
-        for x in (cx - half).floor() as usize..width.min((cx + half).ceil() as usize) {
+fn paint_button(
+    pixels: &mut [Pixel],
+    width: usize,
+    height: usize,
+    cx: f32,
+    cy: f32,
+    scale: f32,
+    fill: [f32; 3],
+) {
+    let half = style::SIDE * 0.5 * scale;
+    let inset = half - style::RADIUS * scale;
+    let x0 = ((cx - half).floor() as i32).max(0) as usize;
+    let x1 = width.min((cx + half).ceil().max(0.) as usize);
+    let y0 = ((cy - half).floor() as i32).max(0) as usize;
+    let y1 = height.min((cy + half).ceil().max(0.) as usize);
+    for y in y0..y1 {
+        for x in x0..x1 {
             let inside = |sx: f32, sy: f32, radius: f32| {
                 let dx = ((sx - cx).abs() - inset).max(0.);
-                let dy = ((sy - 20.).abs() - inset).max(0.);
+                let dy = ((sy - cy).abs() - inset).max(0.);
                 dx * dx + dy * dy <= radius * radius
             };
-            let outer = coverage(x, y, |sx, sy| inside(sx, sy, style::RADIUS));
-            let inner = coverage(x, y, |sx, sy| inside(sx, sy, style::RADIUS - 0.7));
+            let outer = coverage(x, y, |sx, sy| inside(sx, sy, style::RADIUS * scale));
+            let inner = coverage(x, y, |sx, sy| inside(sx, sy, (style::RADIUS - 0.7) * scale));
             let pixel = &mut pixels[y * width + x];
             over(pixel, fill, outer);
             over(pixel, [0.; 3], (outer - inner) * 28. / 255.);
@@ -146,13 +166,20 @@ fn paint_button(pixels: &mut [Pixel], width: usize, cx: f32, fill: [f32; 3]) {
     }
 }
 
-fn paint_title(pixels: &mut [Pixel], width: usize, title: &str, active: bool) {
+fn paint_title(
+    pixels: &mut [Pixel],
+    width: usize,
+    height: usize,
+    scale: f32,
+    title: &str,
+    active: bool,
+) {
     let Some(font) = ui_font() else {
         return;
     };
 
-    let scale = PxScale::from(13.0);
-    let scaled = font.as_scaled(scale);
+    let text_scale = PxScale::from(13.0 * scale);
+    let scaled = font.as_scaled(text_scale);
     let mut chars: Vec<char> = title
         .chars()
         .take(257)
@@ -166,7 +193,7 @@ fn paint_title(pixels: &mut [Pixel], width: usize, title: &str, active: bool) {
 
     // Keep the title centred in the window while leaving the window controls
     // a comfortable amount of room at the left edge.
-    let max_width = (width as f32 - 166.0).max(0.0);
+    let max_width = (width as f32 - 166.0 * scale).max(0.0);
     if max_width == 0.0 {
         return;
     }
@@ -186,7 +213,7 @@ fn paint_title(pixels: &mut [Pixel], width: usize, title: &str, active: bool) {
 
     let total_width = measure_text(&scaled, &chars);
     let mut pen_x = width as f32 * 0.5 - total_width * 0.5;
-    let baseline = 20.0 + (scaled.ascent() + scaled.descent()) * 0.5;
+    let baseline = 20.0 * scale + (scaled.ascent() + scaled.descent()) * 0.5;
     let text_colour = if active {
         [34.0 / 255.0, 42.0 / 255.0, 52.0 / 255.0]
     } else {
@@ -200,7 +227,7 @@ fn paint_title(pixels: &mut [Pixel], width: usize, title: &str, active: bool) {
         if let Some(previous_id) = previous {
             pen_x += scaled.kern(previous_id, id);
         }
-        let glyph = id.with_scale_and_position(scale, point(pen_x, baseline));
+        let glyph = id.with_scale_and_position(text_scale, point(pen_x, baseline));
         if let Some(outline) = font.outline_glyph(glyph) {
             let bounds = outline.px_bounds();
             let min_x = bounds.min.x.floor() as i32;
@@ -208,7 +235,7 @@ fn paint_title(pixels: &mut [Pixel], width: usize, title: &str, active: bool) {
             outline.draw(|gx, gy, coverage| {
                 let x = min_x + gx as i32;
                 let y = min_y + gy as i32;
-                if x >= 0 && x < width as i32 && y >= 0 && y < HEIGHT as i32 {
+                if x >= 0 && x < width as i32 && y >= 0 && y < height as i32 {
                     over(
                         &mut pixels[y as usize * width + x as usize],
                         text_colour,
@@ -273,8 +300,8 @@ where
     covered * (1.0 / 16.0)
 }
 
-fn top_round_contains(x: f32, y: f32, width: f32, radius: f32) -> bool {
-    if x < 0.0 || x > width || y < 0.0 || y > HEIGHT as f32 {
+fn top_round_contains(x: f32, y: f32, width: f32, height: f32, radius: f32) -> bool {
+    if x < 0.0 || x > width || y < 0.0 || y > height {
         return false;
     }
     if y >= radius {
@@ -309,6 +336,7 @@ fn edge_distance(x: f32, y: f32, width: f32, radius: f32) -> f32 {
 fn draw_line(
     pixels: &mut [Pixel],
     width: usize,
+    height: usize,
     a: [f32; 2],
     b: [f32; 2],
     stroke: f32,
@@ -318,7 +346,7 @@ fn draw_line(
     let x0 = ((a[0].min(b[0]) - stroke - 1.0).floor() as i32).max(0);
     let x1 = ((a[0].max(b[0]) + stroke + 1.0).ceil() as i32).min(width as i32 - 1);
     let y0 = ((a[1].min(b[1]) - stroke - 1.0).floor() as i32).max(0);
-    let y1 = ((a[1].max(b[1]) + stroke + 1.0).ceil() as i32).min(HEIGHT as i32 - 1);
+    let y1 = ((a[1].max(b[1]) + stroke + 1.0).ceil() as i32).min(height as i32 - 1);
     for y in y0..=y1 {
         for x in x0..=x1 {
             let cov = coverage(x as usize, y as usize, |sx, sy| {

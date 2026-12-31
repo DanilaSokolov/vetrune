@@ -29,7 +29,7 @@ fn fingerprint(bytes: &[u8]) -> String {
         .collect()
 }
 
-pub(super) fn identity() -> Result<(Arc<ServerConfig>, String)> {
+pub(crate) fn identity() -> Result<(Arc<ServerConfig>, String)> {
     let secret =
         Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|_| "no random key")?;
     let key = rustls::crypto::ring::sign::any_supported_type(
@@ -94,14 +94,14 @@ impl ServerCertVerifier for Pin {
     }
 }
 
-pub(super) fn server(
+pub(crate) fn server(
     sock: TcpStream,
     config: Arc<ServerConfig>,
 ) -> Result<StreamOwned<ServerConnection, TcpStream>> {
     Ok(StreamOwned::new(ServerConnection::new(config)?, sock))
 }
 
-pub(super) fn client(
+pub(crate) fn client(
     sock: TcpStream,
     pin: String,
 ) -> Result<StreamOwned<ClientConnection, TcpStream>> {

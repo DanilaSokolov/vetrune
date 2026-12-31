@@ -159,8 +159,9 @@ fn measure(seconds: &str) -> Result {
     Ok(())
 }
 fn count() -> Result<u64> {
-    let mut stream =
-        UnixStream::connect(std::env::var_os("VETRUNE_SOCKET").ok_or("VETRUNE_SOCKET is not set")?)?;
+    let mut stream = UnixStream::connect(
+        std::env::var_os("VETRUNE_SOCKET").ok_or("VETRUNE_SOCKET is not set")?,
+    )?;
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.write_all(b"frames\n")?;
     stream.shutdown(std::net::Shutdown::Write)?;

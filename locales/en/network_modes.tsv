@@ -1,0 +1,30 @@
+network_modes.title	Work connection
+network_modes.hint	Switch your saved home, school or office connection in one step.
+network_modes.home	Home
+network_modes.school	School
+network_modes.office	Office
+network_modes.connection	Network
+network_modes.vpn	Work VPN
+network_modes.printer	Default printer
+network_modes.places	Network folders
+network_modes.places_hint	Pinned folders separated by commas
+network_modes.places_note	Folders stay available in Files and are connected there with confirmation.
+network_modes.places_empty	No saved network folders yet. Add one in Files first.
+network_modes.place_connected	Connected
+network_modes.place_open	Open in Files
+network_modes.proxy	Proxy for newly opened apps
+network_modes.proxy_hint	http://proxy.example.org:8080
+network_modes.none	Do not change
+network_modes.start	Use this mode
+network_modes.stop	Leave mode
+network_modes.running	Mode is active
+network_modes.refresh	Refresh choices
+network_modes.applied	Network mode applied
+network_modes.failed	Could not apply network mode
+network_modes.save_error	Could not save this mode
+network_modes.proxy_error	Could not publish proxy settings to the session
+network_modes.restore_pending	Restoring the previous connection…
+network_modes.retry_restore	Retry restore
+network_modes.no_default	Choose a default printer in Print first so it can be restored.
+network_modes.working	Working…
+network_modes.restored	Previous settings restored.

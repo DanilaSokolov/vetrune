@@ -1,0 +1,52 @@
+places.connect_title	Подключить сетевую папку
+places.connect_hint	Выберите протокол и укажите адрес папки.
+places.protocol	Протокол
+places.name	Название
+places.name_hint	Например, «Учебные материалы»
+places.host	Сервер
+places.host_hint	Имя узла или локальный IP-адрес
+places.path	Путь к папке
+places.smb_path_hint	Например, /shared
+places.sftp_path_hint	Например, /home/user/shared
+places.webdav_path_hint	Например, /remote.php/dav/files/user
+places.nfs_path_hint	Например, /exports/shared
+places.port	Порт
+places.port_hint	Необязательный порт
+places.domain	Домен
+places.domain_hint	Необязательный домен или рабочая группа SMB
+places.user	Пользователь
+places.smb_user_hint	Оставьте пустым для гостевого входа
+places.sftp_user_hint	Имя пользователя SSH
+places.webdav_user_hint	Необязательное имя пользователя WebDAV
+places.password	Пароль
+places.password_hint	Пароль (необязательно)
+places.password_help	Пароль используется только для этого подключения.
+places.nfs_no_credentials	Для подключения NFS система может запросить права администратора.
+places.sftp_agent_hint	Ключ сервера проверяется по known_hosts. Без пароля используется SSH-агент.
+places.pin	Закрепить место в боковой панели
+places.connect	Подключить
+places.connecting	Подключение…
+places.invalid_host	Укажите только имя сервера или его IP-адрес.
+places.invalid_path	Путь к папке должен начинаться с /.
+places.invalid_port	Введите порт от 1 до 65535.
+places.advanced	Дополнительно
+places.webdav_https_hint	Подключения WebDAV используют только HTTPS.
+places.sftp_user_required	Введите пользователя SSH для SFTP.
+places.sftp_known_hosts_required	Перед подключением SFTP добавьте этот узел в ~/.ssh/known_hosts.
+places.sidebar	Сетевая папка
+places.unpin	Открепить от боковой панели
+places.share	Укажите общую папку, например /shared.
+places.invalid	В параметрах подключения есть недопустимые символы.
+places.runtime	Недоступна личная папка сеанса Linux.
+places.failed	Не удалось подключиться. Проверьте адрес и доступ к папке.
+places.in_use	Закройте открытые файлы и повторите отключение. Проверьте права доступа.
+places.busy	Дождитесь завершения текущей операции.
+places.conflict	В этой папке уже подключён другой ресурс или есть локальные файлы.
+places.save_error	Не удалось обновить закладки. Проверьте права на папку настроек.
+places.offline	Сетевая папка отключена. Подключите её заново.
+places.probe	Папка недоступна. Проверьте адрес, имя пользователя и права доступа.
+places.nfs_error	Не удалось подключить NFS. Проверьте доступ к папке, службу systemd и разрешение на подключение.
+places.fuse	Папка доступна, но подключение не удалось. Проверьте FUSE 3 и доступ к /dev/fuse.
+places.working	Операция с сетевой папкой…
+places.loading	Открываем сетевую папку…
+places.copy_only	Для сетевых папок используйте «Копировать». Исходный файл сохранится.

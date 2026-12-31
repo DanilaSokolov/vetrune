@@ -105,7 +105,7 @@ impl Access {
             if ui
                 .add_enabled(
                     enabled || can_enable,
-                    crate::theme::palette().primary(tr(if enabled {
+                    crate::theme::palette().primary_action(tr(if enabled {
                         "fp_disable"
                     } else {
                         "fp_enable"
@@ -136,7 +136,7 @@ impl Access {
             if ui
                 .add_enabled(
                     enabled || can_enable,
-                    crate::theme::palette().primary(tr(if enabled {
+                    crate::theme::palette().primary_action(tr(if enabled {
                         "fp_polkit_disable"
                     } else {
                         "fp_polkit_enable"

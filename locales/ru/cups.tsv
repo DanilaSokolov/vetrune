@@ -1,0 +1,17 @@
+cups.invalid_input	Проверьте принтер, задание, файл или параметр.
+cups.invalid_file	Выберите существующий файл PDF, JPEG, PNG или текстовый файл.
+cups.job_unknown	CUPS не вернул идентификатор задания.
+cups.printer_exists	Принтер с таким именем уже существует.
+cups.status.idle	Готов к печати
+cups.status.disabled	Печать приостановлена
+cups.status.printing	Печатает
+cups.status.ready	Готов
+cups.printer_added	Принтер добавлен.
+cups.printer_removed	Принтер удалён.
+cups.default_changed	Принтер по умолчанию изменён.
+cups.paused	Печать приостановлена.
+cups.resumed	Печать продолжена.
+cups.job_cancelled	Задание печати отменено.
+cups.job_held	Печать задания приостановлена.
+cups.job_released	Печать задания возобновлена.
+cups.printed	Задание печати

@@ -1,4 +1,4 @@
-use super::config::{self, Config, Cursor, Scheme, Shell};
+use super::config::{self, Config, ConnectionProfile, Cursor, Scheme, Shell};
 use crate::{
     i18n::tr,
     theme::{self, rgb},
@@ -96,6 +96,13 @@ impl Settings {
         }
     }
 
+    pub fn save_profiles(&mut self, profiles: Vec<ConnectionProfile>) -> bool {
+        self.reload();
+        let mut next = self.active.clone();
+        next.profiles = profiles;
+        self.save(next)
+    }
+
     pub fn show(&mut self, ctx: &Context) {
         let warning = self.warning();
         let Some(draft) = &mut self.draft else { return };
@@ -129,8 +136,9 @@ impl Settings {
                             ui.add(Label::new(RichText::new(&path).monospace().small()).truncate())
                                 .on_hover_text(&path);
                             ui.horizontal(|ui| {
-                                edit_file = ui.button(tr("terminal.edit")).clicked();
-                                if ui.button(tr("Copy Path")).clicked() {
+                                edit_file =
+                                    ui.add(vetrune_ui::action(tr("terminal.edit"))).clicked();
+                                if ui.add(vetrune_ui::action(tr("Copy Path"))).clicked() {
                                     ui.ctx().copy_text(path);
                                 }
                             });
@@ -144,17 +152,15 @@ impl Settings {
                 ui.add_space(6.);
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button(tr("terminal.reset")).clicked() {
+                    if ui.add(vetrune_ui::action(tr("terminal.reset"))).clicked() {
                         *draft = Config::default();
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let button = crate::theme::palette()
-                            .primary(tr("Save"))
-                            .min_size(vec2(94., 28.));
+                        let button = crate::theme::palette().primary_action(tr("Save"));
                         save = ui
                             .add_enabled(!self.conflict && self.read_error.is_none(), button)
                             .clicked();
-                        cancel = ui.button(tr("Cancel")).clicked();
+                        cancel = ui.add(vetrune_ui::action(tr("Cancel"))).clicked();
                     });
                 });
             });

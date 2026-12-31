@@ -182,6 +182,12 @@ impl Guest {
 
 impl Worker {
     pub(super) fn classroom(&self, win: Window, lan: Lan) -> Result<()> {
+        let screen = win.id.starts_with("screen-");
+        let source_list = if screen {
+            "teleport-outputs"
+        } else {
+            "teleport-list"
+        };
         let tls = web::config(lan.ip).map_err(|_| "class-cert")?;
         let preview = capture(&win.id, &mut 0)?.ok_or("window")?;
         self.check()?;
@@ -199,9 +205,10 @@ impl Worker {
                 Err(_) => return Ok(()),
             }
         }
-        if !self.windows()?.iter().any(|w| w.id == win.id) {
+        if !self.list(source_list)?.iter().any(|w| w.id == win.id) {
             return Err("window".into());
         }
+        let lease = crate::share::Lease::start(Some(0)).map_err(|_| "presenting")?;
         let authority = format!("{}:{PORT}", lan.ip);
         let host = Host(Arc::new(Room {
             state: Mutex::new(State {
@@ -209,7 +216,7 @@ impl Worker {
                 until: Instant::now() + JOIN_WINDOW,
                 failures: HashMap::new(),
                 viewers: 0,
-                paused: false,
+                paused: screen,
                 generation: 0,
                 latest: None,
                 sockets: HashMap::new(),
@@ -243,6 +250,9 @@ impl Worker {
         let mut check_source = due;
         let room = &host.0;
         loop {
+            if lease.stopped() {
+                return Err("stopped".into());
+            }
             if self.cancelled.load(Ordering::Acquire) {
                 return Ok(());
             }
@@ -265,7 +275,11 @@ impl Worker {
                 }
                 for command in self.class.try_iter() {
                     match command {
-                        ClassCommand::Admission(true) if s.viewers >= CAPACITY => continue,
+                        ClassCommand::Admission(true)
+                            if (screen && !s.paused) || s.viewers >= CAPACITY =>
+                        {
+                            continue;
+                        }
                         ClassCommand::Admission(true) => {
                             s.code = new_code()?;
                             s.until = now + JOIN_WINDOW;
@@ -273,6 +287,9 @@ impl Worker {
                         }
                         ClassCommand::Admission(false) => s.until = now,
                         ClassCommand::Pause(paused) => {
+                            if screen && !paused {
+                                s.until = now;
+                            }
                             s.paused = paused;
                             s.latest = None;
                             s.generation += 1;
@@ -298,6 +315,7 @@ impl Worker {
                 (status, !s.paused && s.viewers > 0)
             };
             if previous.as_ref() != Some(&status) {
+                lease.update(status.0)?;
                 self.notify(Event::Classroom {
                     access: access.clone(),
                     viewers: status.0,
@@ -386,7 +404,7 @@ impl Worker {
                 frames = None;
                 waiting = None;
                 if now >= check_source {
-                    if !self.windows()?.iter().any(|w| w.id == win.id) {
+                    if !self.list(source_list)?.iter().any(|w| w.id == win.id) {
                         return Err("window".into());
                     }
                     check_source = now + Duration::from_secs(1);

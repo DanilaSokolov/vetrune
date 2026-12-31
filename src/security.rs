@@ -71,19 +71,17 @@ impl SecurityPanel {
             .show(ui, |ui| {
                 card.show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.strong(crate::i18n::tr("security.vault"));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .add_enabled(
-                                    self.worker.is_none(),
-                                    crate::theme::palette().secondary(crate::i18n::tr("Refresh")),
-                                )
-                                .clicked()
-                            {
-                                self.start(ui.ctx(), Request::Refresh);
-                            }
-                        });
+                        if ui
+                            .add_enabled(
+                                self.worker.is_none(),
+                                vetrune_ui::action(crate::i18n::tr("Refresh")),
+                            )
+                            .clicked()
+                        {
+                            self.start(ui.ctx(), Request::Refresh);
+                        }
                     });
                     ui.add_space(7. * scale);
                     if self.snapshot.vault_available {
@@ -103,7 +101,7 @@ impl SecurityPanel {
                                     .add_enabled(
                                         self.worker.is_none(),
                                         crate::theme::palette()
-                                            .primary(crate::i18n::tr("security.unlock")),
+                                            .primary_action(crate::i18n::tr("security.unlock")),
                                     )
                                     .clicked()
                                 {
@@ -112,8 +110,7 @@ impl SecurityPanel {
                             } else if ui
                                 .add_enabled(
                                     self.worker.is_none(),
-                                    crate::theme::palette()
-                                        .secondary(crate::i18n::tr("security.lock")),
+                                    vetrune_ui::action(crate::i18n::tr("security.lock")),
                                 )
                                 .clicked()
                             {
@@ -128,14 +125,13 @@ impl SecurityPanel {
                         ui.add_space(8. * scale);
                         ui.strong(crate::i18n::tr("security.saved_items"));
                         for item in &self.snapshot.secrets {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label(&item.label);
                                 ui.small(crate::i18n::tr("security.vetrune_only"));
                                 if ui
                                     .add_enabled(
                                         self.worker.is_none(),
-                                        crate::theme::palette()
-                                            .secondary(crate::i18n::tr("security.delete")),
+                                        vetrune_ui::action(crate::i18n::tr("security.delete")),
                                     )
                                     .clicked()
                                 {
@@ -148,7 +144,7 @@ impl SecurityPanel {
                 ui.add_space(10. * scale);
                 card.show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.strong(crate::i18n::tr("security.permissions"));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.small(format!(
@@ -182,8 +178,7 @@ impl SecurityPanel {
                                 if ui
                                     .add_enabled(
                                         self.worker.is_none(),
-                                        crate::theme::palette()
-                                            .secondary(crate::i18n::tr("security.revoke")),
+                                        vetrune_ui::action(crate::i18n::tr("security.revoke")),
                                     )
                                     .clicked()
                                 {
@@ -217,12 +212,21 @@ impl SecurityPanel {
                     if let Some(item) = self.snapshot.secrets.iter().find(|s| s.path == path) {
                         ui.strong(&item.label);
                     }
-                    ui.horizontal(|ui| {
-                        if ui.button(crate::i18n::tr("security.delete")).clicked() {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add(
+                                crate::theme::palette()
+                                    .destructive_action(crate::i18n::tr("security.delete")),
+                            )
+                            .clicked()
+                        {
                             self.confirm_secret = None;
                             self.start(ui.ctx(), Request::DeleteSecret(path.clone()));
                         }
-                        if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        if ui
+                            .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
+                            .clicked()
+                        {
                             self.confirm_secret = None;
                         }
                     });
@@ -242,8 +246,14 @@ impl SecurityPanel {
                         "{} / {} / {}",
                         permission.table, permission.id, permission.app
                     ));
-                    ui.horizontal(|ui| {
-                        if ui.button(crate::i18n::tr("security.revoke")).clicked() {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add(
+                                crate::theme::palette()
+                                    .destructive_action(crate::i18n::tr("security.revoke")),
+                            )
+                            .clicked()
+                        {
                             self.confirm_permission = None;
                             self.start(
                                 ui.ctx(),
@@ -254,7 +264,10 @@ impl SecurityPanel {
                                 },
                             );
                         }
-                        if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        if ui
+                            .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
+                            .clicked()
+                        {
                             self.confirm_permission = None;
                         }
                     });

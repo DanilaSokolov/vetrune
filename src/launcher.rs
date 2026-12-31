@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone)]
 enum LaunchTarget {
     #[cfg(target_os = "linux")]
+    Share,
+    #[cfg(target_os = "linux")]
     Teleport,
     Gallery,
     Tour,
@@ -141,6 +143,8 @@ impl AppEntry {
             LaunchTarget::Command(cmd) => cmd.to_string(),
             LaunchTarget::Gallery => crate::gallery::ID.into(),
             #[cfg(target_os = "linux")]
+            LaunchTarget::Share => crate::share::ID.into(),
+            #[cfg(target_os = "linux")]
             LaunchTarget::Teleport => crate::teleport::ID.into(),
             LaunchTarget::Tour => "vetrune-tour".into(),
             LaunchTarget::DesktopFile(path) => format!(
@@ -153,6 +157,16 @@ impl AppEntry {
 
 fn catalog() -> Vec<AppEntry> {
     let mut apps = builtin_apps();
+    #[cfg(target_os="linux")]
+    apps.push(AppEntry {
+        startup_class: Some(crate::share::ID.into()),
+        name: crate::share::TITLE.into(),
+        detail: tr("share.title").into(),
+        icon: "teleport".into(),
+        category: Category::Education,
+        search: "vetrune share projector class presentation screen проектор урок трансляция экрана показать классу".into(),
+        target: LaunchTarget::Share,
+    });
     #[cfg(target_os = "linux")]
     apps.push(AppEntry {
         startup_class: Some(crate::teleport::ID.into()),
@@ -160,7 +174,8 @@ fn catalog() -> Vec<AppEntry> {
         detail: tr("teleport.share").into(),
         icon: "teleport".into(),
         category: Category::Utilities,
-        search: "vetrune teleport share window present receive показать окно телепорт трансляция".into(),
+        search: "vetrune teleport share window present receive показать окно телепорт трансляция"
+            .into(),
         target: LaunchTarget::Teleport,
     });
     apps.push(AppEntry {
@@ -178,7 +193,8 @@ fn catalog() -> Vec<AppEntry> {
         detail: tr("Component library").into(),
         icon: "ui-gallery".into(),
         category: Category::Development,
-        search: "vetrune ui gallery egui rust components галерея интерфейс компоненты библиотека".into(),
+        search: "vetrune ui gallery egui rust components галерея интерфейс компоненты библиотека"
+            .into(),
         target: LaunchTarget::Gallery,
     });
     apps.extend(discover_desktop_apps());
@@ -464,7 +480,12 @@ fn builtin_apps() -> Vec<AppEntry> {
     [
         ("Files", "File manager", "files", "vetrune-files"),
         ("App Store", "Software catalog", "store", "vetrune-store"),
-        ("System Monitor", "Performance", "monitor", "vetrune-monitor"),
+        (
+            "System Monitor",
+            "Performance",
+            "monitor",
+            "vetrune-monitor",
+        ),
         (
             "System Settings",
             "Preferences",
@@ -475,6 +496,7 @@ fn builtin_apps() -> Vec<AppEntry> {
         ("Text Editor", "Documents", "editor", "vetrune-editor"),
         ("Calendar", "Day planner", "calendar", "vetrune-calendar"),
         ("Notes", "Quick notes", "notes", "vetrune-notes"),
+        ("print.title", "print.detail", "print", "vetrune-print"),
         ("Mail", "Email", "mail", "vetrune-mail"),
         ("Thunar", "File manager", "files", "thunar"),
         ("Foot", "Wayland terminal", "terminal", "foot"),
@@ -484,7 +506,7 @@ fn builtin_apps() -> Vec<AppEntry> {
     .map(|(name, detail, icon, command)| AppEntry {
         startup_class: None,
         category: match icon {
-            "calendar" | "notes" | "editor" => Category::Productivity,
+            "calendar" | "notes" | "editor" | "print" => Category::Productivity,
             "mail" => Category::Social,
             _ => Category::Utilities,
         },
@@ -492,7 +514,9 @@ fn builtin_apps() -> Vec<AppEntry> {
         detail: tr(detail).into(),
         icon: icon.into(),
         search: format!(
-            "{name} {detail} {command} {} {}",
+            "{name} {detail} {command} {} {} {} {}",
+            i18n::for_language(name, false),
+            i18n::for_language(detail, false),
             i18n::russian(name),
             i18n::russian(detail)
         ),
@@ -532,6 +556,7 @@ fn discover_desktop_apps() -> Vec<AppEntry> {
                     | "vetrune-editor.desktop"
                     | "vetrune-calendar.desktop"
                     | "vetrune-notes.desktop"
+                    | "vetrune-print.desktop"
                     | "vetrune-mail.desktop"
             ) || is_blocked_service(&id, &None)
                 || !seen_ids.insert(id.clone())
@@ -721,7 +746,9 @@ fn parse_bool(value: &str) -> bool {
 
 fn desktop_icon(icon: Option<&str>) -> &'static str {
     let icon = icon.unwrap_or_default().to_ascii_lowercase();
-    if icon.contains("vetrune-store") {
+    if icon.contains("vetrune-print") {
+        "print"
+    } else if icon.contains("vetrune-store") {
         "store"
     } else if icon.contains("monitor") || icon.contains("resources") {
         "monitor"
@@ -871,6 +898,8 @@ fn launch_target(target: &LaunchTarget) -> Result<(), String> {
             .map_err(|error| format!("{} {command} — {error}", tr("Unable to open"))),
         LaunchTarget::Gallery => crate::gallery::launch().map_err(|e| e.to_string()),
         #[cfg(target_os = "linux")]
+        LaunchTarget::Share => crate::share::launch().map_err(|e| e.to_string()),
+        #[cfg(target_os = "linux")]
         LaunchTarget::Teleport => crate::teleport::launch().map_err(|e| e.to_string()),
         LaunchTarget::Tour => crate::tour::launch(false).map_err(|e| e.to_string()),
         LaunchTarget::DesktopFile(path) => {
@@ -879,6 +908,198 @@ fn launch_target(target: &LaunchTarget) -> Result<(), String> {
             }
             gio("launch", path)
         }
+    }
+}
+
+fn isolatable_command(target: &LaunchTarget) -> Option<String> {
+    match target {
+        // Desktop files are intentionally excluded because their Exec line is
+        // not retained as a validated argv vector by the catalog parser.
+        LaunchTarget::Command(command)
+            if [
+                "vetrune-files",
+                "vetrune-store",
+                "vetrune-settings",
+                "vetrune-monitor",
+                "vetrune-terminal",
+                "vetrune-editor",
+                "vetrune-calendar",
+                "vetrune-notes",
+                "vetrune-mail",
+                "vetrune-print",
+            ]
+            .contains(command)
+                && resolve_command(command).is_some() =>
+        {
+            resolve_command(command).map(|path| path.display().to_string())
+        }
+        _ => None,
+    }
+}
+
+fn resolve_command(command: &str) -> Option<PathBuf> {
+    let path = Path::new(command);
+    if path.is_absolute() {
+        return path.is_file().then(|| path.to_owned());
+    }
+    std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|paths| std::env::split_paths(&paths).collect::<Vec<_>>())
+        .map(|directory| directory.join(command))
+        .find(|candidate| candidate.is_file())
+}
+
+pub(crate) fn bubblewrap_path() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        ["/usr/bin/bwrap", "/bin/bwrap"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|path| path.is_file())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Launch a fixed catalog command in a disposable bubblewrap namespace.
+/// Only the current Wayland socket is passed through. The session bus, X11,
+/// host home and network are intentionally absent. A failed setup aborts the
+/// launch instead of falling back to the normal host process.
+pub(crate) fn launch_isolated(command: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let bwrap = bubblewrap_path().ok_or_else(|| tr("launcher.bwrap_missing").to_owned())?;
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or_else(|| tr("launcher.wayland_missing").to_owned())?;
+        let display = std::env::var_os("WAYLAND_DISPLAY")
+            .map(PathBuf::from)
+            .filter(|display| display.is_relative() && display.components().count() == 1)
+            .ok_or_else(|| tr("launcher.wayland_missing").to_owned())?;
+        let socket = runtime.join(display);
+        let runtime_meta = fs::symlink_metadata(&runtime).ok();
+        let socket_meta = fs::symlink_metadata(&socket).ok();
+        if runtime_meta
+            .as_ref()
+            .is_none_or(|meta| meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0)
+            || socket_meta.as_ref().is_none_or(|meta| {
+                meta.uid() != unsafe { libc::geteuid() } || !meta.file_type().is_socket()
+            })
+        {
+            return Err(tr("launcher.wayland_missing").to_owned());
+        }
+        let uid = unsafe { libc::geteuid() };
+        let sandbox_runtime = format!("/run/user/{uid}");
+        let sandbox_socket = format!("{sandbox_runtime}/wayland-0");
+        let mut child = std::process::Command::new(bwrap);
+        child.args([
+            "--new-session",
+            "--unshare-net",
+            "--unshare-pid",
+            "--clearenv",
+            "--ro-bind",
+            "/usr",
+            "/usr",
+            "--ro-bind",
+            "/bin",
+            "/bin",
+            "--ro-bind",
+            "/lib",
+            "/lib",
+            "--dir",
+            "/etc",
+            "--proc",
+            "/proc",
+            "--dev",
+            "/dev",
+            "--tmpfs",
+            "/tmp",
+            "--tmpfs",
+            "/home",
+            "--dir",
+            "/home/vetrune",
+            "--dir",
+            "/run",
+            "--dir",
+            "/run/user",
+            "--dir",
+            &sandbox_runtime,
+            "--chmod",
+            "0700",
+            &sandbox_runtime,
+        ]);
+        for path in [
+            "/etc/ld.so.cache",
+            "/etc/passwd",
+            "/etc/group",
+            "/etc/localtime",
+            "/etc/fonts",
+        ] {
+            if Path::new(path).exists() {
+                child.args(["--ro-bind", path, path]);
+            }
+        }
+        if Path::new("/lib64").exists() {
+            child.args(["--ro-bind", "/lib64", "/lib64"]);
+        }
+        child.arg("--bind").arg(&socket).arg(&sandbox_socket);
+        child.args([
+            "--setenv",
+            "HOME",
+            "/home/vetrune",
+            "--setenv",
+            "USER",
+            "vetrune",
+            "--setenv",
+            "XDG_RUNTIME_DIR",
+            &sandbox_runtime,
+            "--setenv",
+            "WAYLAND_DISPLAY",
+            "wayland-0",
+            "--setenv",
+            "GDK_BACKEND",
+            "wayland",
+            "--setenv",
+            "QT_QPA_PLATFORM",
+            "wayland",
+            "--setenv",
+            "ELECTRON_OZONE_PLATFORM_HINT",
+            "wayland",
+            "--setenv",
+            "VETRUNE_ISOLATED",
+            "1",
+            "--setenv",
+            "VETRUNE_NETWORK_POLICY",
+            "offline",
+            "--setenv",
+            "VETRUNE_ISOLATED_LABEL",
+            tr("launcher.open_isolated"),
+            "--setenv",
+            "PATH",
+            "/usr/local/bin:/usr/bin:/bin",
+            "--",
+            command,
+        ]);
+        let mut process = child
+            .spawn()
+            .map_err(|error| format!("{} — {error}", tr("launcher.isolated_failed")))?;
+        std::thread::spawn(move || {
+            if let Ok(status) = process.wait()
+                && !status.success()
+            {
+                eprintln!("Vetrune isolated application exited with status {status}");
+            }
+        });
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = command;
+        Err(tr("launcher.isolated_linux_only").to_owned())
     }
 }
 

@@ -2,7 +2,7 @@
 //! UUID even when a provider supplies several profiles with identical names.
 use crate::{device_cmd, i18n::tr};
 use std::{
-    io::Write,
+    io::{Read, Write},
     net::IpAddr,
     path::{Path, PathBuf},
 };
@@ -45,8 +45,8 @@ pub(super) struct Details {
 
 pub(super) enum Action {
     List,
-    Choose(Kind),
-    Import(Kind, PathBuf),
+    Choose,
+    Import(Option<Kind>, PathBuf),
     Create(Kind, String, Zeroizing<String>),
     Connect(Profile, Zeroizing<String>),
     Disconnect(Profile),
@@ -187,11 +187,47 @@ fn save(p: &Profile, old: &Details, new: &Details) -> Result<(), String> {
     Ok(())
 }
 
-fn import(kind: Kind, file: &Path) -> Result<(), String> {
+// Both clients use .conf. Inspect only the beginning of a profile selected
+// for import, on the worker, and never put configuration lines into errors.
+fn detect_kind(file: &Path) -> Result<Kind, String> {
+    if file
+        .extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("ovpn"))
+    {
+        return Ok(Kind::OpenVpn);
+    }
+    const HEADER_LIMIT: usize = 16 * 1024;
+    let mut bytes = Zeroizing::new(Vec::with_capacity(HEADER_LIMIT));
+    std::fs::File::open(file)
+        .and_then(|f| f.take(HEADER_LIMIT as u64).read_to_end(&mut bytes))
+        .map_err(|_| tr("vpn.invalid_file").to_owned())?;
+    for line in bytes.split(|b| *b == b'\n') {
+        let Ok(line) = std::str::from_utf8(line) else {
+            continue;
+        };
+        let line = line.trim_start_matches('\u{feff}').trim();
+        if line.eq_ignore_ascii_case("[Interface]") {
+            return Ok(Kind::WireGuard);
+        }
+        if matches!(
+            line.split_ascii_whitespace().next(),
+            Some("client" | "dev" | "remote" | "tls-client" | "proto")
+        ) {
+            return Ok(Kind::OpenVpn);
+        }
+    }
+    Err(tr("vpn.unknown_format").into())
+}
+
+fn import(kind: Option<Kind>, file: &Path) -> Result<(), String> {
     let path = file
         .to_str()
         .filter(|_| file.is_absolute() && file.is_file())
         .ok_or_else(|| tr("vpn.invalid_file").to_owned())?;
+    let kind = match kind {
+        Some(kind) => kind,
+        None => detect_kind(file)?,
+    };
     let t = if kind == Kind::WireGuard {
         "wireguard"
     } else {
@@ -206,14 +242,11 @@ fn import(kind: Kind, file: &Path) -> Result<(), String> {
 pub(super) fn execute(action: Action) -> Result<Response, String> {
     match action {
         Action::List => {}
-        Action::Choose(kind) => {
+        Action::Choose => {
             #[cfg(target_os = "linux")]
-            return crate::portal::vpn_file(kind == Kind::WireGuard).map(Response::File);
+            return crate::portal::vpn_file().map(Response::File);
             #[cfg(not(target_os = "linux"))]
-            {
-                let _ = kind;
-                return Err(tr("device.linux").into());
-            }
+            return Err(tr("device.linux").into());
         }
         Action::Import(kind, file) => import(kind, &file)?,
         Action::Create(kind, name, config) => {
@@ -247,7 +280,7 @@ pub(super) fn execute(action: Action) -> Result<Response, String> {
                 .map_err(err)?;
             file.write_all(config.as_bytes()).map_err(err)?;
             drop(file);
-            import(kind, &path)?;
+            import(Some(kind), &path)?;
         }
         Action::Edit(p) => return Ok(Response::Editing(p.clone(), read(&p)?)),
         Action::Save(p, old, new) => save(&p, &old, &new)?,

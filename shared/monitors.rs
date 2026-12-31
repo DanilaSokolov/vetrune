@@ -38,6 +38,10 @@ pub struct Monitor {
     /// Reported GPU/adapter label, never sent in a compact apply request.
     #[serde(default)]
     pub gpu: String,
+    /// Per-output UI scale in thousandths. `None` requests automatic scale;
+    /// serializing `null` preserves an explicit automatic choice in profiles.
+    #[serde(default)]
+    pub scale_milli: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -50,6 +54,8 @@ pub struct Snapshot {
     /// CRTC VRR readback, in output order. Empty until the first modeset.
     #[serde(default)]
     pub active_vrr: Vec<bool>,
+    #[serde(default)]
+    pub presenting: bool,
     pub remaining: u32,
     pub error: String,
 }
@@ -57,6 +63,9 @@ pub struct Snapshot {
 #[derive(Serialize, Deserialize, Debug)]
 pub enum Change {
     Apply(u64, Vec<Monitor>),
+    Present(u64, Vec<Monitor>),
+    /// Keep a temporary display transaction alive without writing a profile.
+    Extend(u64),
     Confirm(u64),
     Revert(u64),
 }
@@ -76,6 +85,7 @@ pub fn compact(monitors: &[Monitor]) -> Vec<Monitor> {
             vrr: m.vrr && !m.mirror,
             vrr_capable: false,
             gpu: String::new(),
+            scale_milli: m.scale_milli,
         })
         .collect()
 }
@@ -94,6 +104,8 @@ pub fn valid(layout: &[Monitor]) -> bool {
             || !(1..=8192).contains(&m.mode.width)
             || !(1..=8192).contains(&m.mode.height)
             || m.mode.refresh == 0
+            || m.scale_milli
+                .is_some_and(|scale| !(750..=3000).contains(&scale))
             || layout[..i]
                 .iter()
                 .any(|o| o.name == m.name || (!m.mirror && !o.mirror && overlap(m, o)))

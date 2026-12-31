@@ -393,7 +393,7 @@ impl eframe::App for CalendarApp {
                     ui.set_max_width(380.);
                     ui.heading(tr("Calendar error"));
                     ui.label(error);
-                    if ui.button(tr("Close")).clicked() {
+                    if ui.add(vetrune_ui::action(tr("Close"))).clicked() {
                         if self.store.is_none() {
                             ctx.send_viewport_cmd(ViewportCommand::Close);
                         }
@@ -440,11 +440,8 @@ impl CalendarApp {
         }
         if ui
             .put(
-                Rect::from_center_size(pos2(r.right() - 76., top), vec2(79., 32.)),
-                theme::palette()
-                    .primary(tr("Today"))
-                    .min_size(vec2(79., 32.))
-                    .corner_radius(16),
+                Rect::from_center_size(pos2(r.right() - 79., top), vec2(86., 32.)),
+                theme::palette().primary_action(tr("Today")),
             )
             .clicked()
         {
@@ -571,7 +568,7 @@ impl CalendarApp {
                 ui.add_space(40.);
                 ui.weak(tr("No events"));
                 ui.add_space(8.);
-                if ui.button(tr("New event")).clicked() {
+                if ui.add(vetrune_ui::action(tr("New event"))).clicked() {
                     self.open_editor(None);
                 }
             });
@@ -688,11 +685,15 @@ impl CalendarApp {
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape))
+                    if ui.add(vetrune_ui::action(tr("Cancel"))).clicked()
+                        || ui.input(|i| i.key_pressed(Key::Escape))
                     {
                         cancel = true;
                     }
-                    if ui.add(theme::palette().primary(tr("Save"))).clicked() {
+                    if ui
+                        .add(theme::palette().primary_action(tr("Save")))
+                        .clicked()
+                    {
                         save = true;
                     }
                 });
@@ -713,14 +714,13 @@ impl CalendarApp {
                 ui.heading(tr("Delete event?"));
                 ui.label(tr("This event will be permanently deleted."));
                 ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape))
+                    if ui.add(vetrune_ui::action(tr("Cancel"))).clicked()
+                        || ui.input(|i| i.key_pressed(Key::Escape))
                     {
                         cancel = true;
                     }
                     if ui
-                        .add(
-                            theme::palette().destructive(tr("Delete")),
-                        )
+                        .add(theme::palette().destructive_action(tr("Delete")))
                         .clicked()
                     {
                         remove = true;

@@ -35,3 +35,5 @@ Cannot open as UTF-8 text	Cannot open as UTF-8 text
 File exceeds 4 MiB	File exceeds 4 MiB
 Go to line	Go to line
 Jump to line	Go
+The network folder is unavailable	The network folder is unavailable. Reconnect it in Files, then try again.
+Cannot read folder	Cannot read this folder. Check the path and try again.

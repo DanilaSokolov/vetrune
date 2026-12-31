@@ -33,11 +33,7 @@ fn bounded(value: &str, max: usize) -> String {
 }
 
 fn text(russian: bool, english: &'static str, russian_text: &'static str) -> &'static str {
-    if russian {
-        russian_text
-    } else {
-        english
-    }
+    if russian { russian_text } else { english }
 }
 
 pub(super) fn run(
@@ -279,19 +275,16 @@ impl Dialog {
 
     fn close_button(&mut self, ui: &mut egui::Ui, ctx: &Context) {
         if ui
-            .add(theme_button(
-                crate::theme::palette().secondary(RichText::new(self.tr("Cancel", "Отмена"))),
-            ))
+            .add(
+                vetrune_ui::action(RichText::new(self.tr("Cancel", "Отмена")))
+                    .min_size(Vec2::new(96., 34.)),
+            )
             .clicked()
         {
             self.cancel();
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
     }
-}
-
-fn theme_button(button: egui::Button<'static>) -> egui::Button<'static> {
-    button.min_size(Vec2::new(96., 34.))
 }
 
 impl eframe::App for Dialog {
@@ -363,10 +356,11 @@ impl eframe::App for Dialog {
                         ui.heading(RichText::new(heading).color(color));
                         ui.add_space(20.);
                         if ui
-                            .add(theme_button(
+                            .add(
                                 crate::theme::palette()
-                                    .primary(RichText::new(self.tr("Close", "Закрыть"))),
-                            ))
+                                    .primary_action(RichText::new(self.tr("Close", "Закрыть")))
+                                    .min_size(Vec2::new(96., 34.)),
+                            )
                             .clicked()
                         {
                             ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -408,12 +402,12 @@ impl eframe::App for Dialog {
                                 if ui
                                     .add_enabled(
                                         can_start,
-                                        theme_button(
-                                            crate::theme::palette().primary(
+                                        crate::theme::palette()
+                                            .primary_action(
                                                 RichText::new(self.tr("Authorize", "Авторизовать"))
                                                     .strong(),
-                                            ),
-                                        ),
+                                            )
+                                            .min_size(Vec2::new(96., 34.)),
                                     )
                                     .clicked()
                                 {
@@ -452,10 +446,13 @@ impl eframe::App for Dialog {
                         && self.prompt.is_some()
                         && !self.waiting
                         && ui
-                            .add(theme_button(
+                            .add(
                                 crate::theme::palette()
-                                    .primary(RichText::new(self.tr("Continue", "Продолжить"))),
-                            ))
+                                    .primary_action(RichText::new(
+                                        self.tr("Continue", "Продолжить"),
+                                    ))
+                                    .min_size(Vec2::new(96., 34.)),
+                            )
                             .clicked()
                     {
                         self.submit();

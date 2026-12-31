@@ -4,7 +4,7 @@
 //! `nmcli --ask` through stdin and never become command arguments or error
 //! text. Preview mode is entirely local and does not start a worker.
 
-use eframe::egui::{Button, RichText, TextEdit, Ui};
+use eframe::egui::{RichText, TextEdit, Ui};
 use std::{
     io::Write,
     process::{Command, Stdio},
@@ -169,7 +169,7 @@ impl Wifi {
             if ui
                 .add_enabled(
                     !self.preview && !self.busy(),
-                    Button::new(crate::i18n::tr("Rescan")),
+                    vetrune_ui::action(crate::i18n::tr("Rescan")),
                 )
                 .clicked()
             {
@@ -227,11 +227,11 @@ impl Wifi {
                             .desired_width(240.),
                     );
                     if ui
-                        .button(crate::i18n::tr(if self.show_password {
+                        .add(vetrune_ui::action(crate::i18n::tr(if self.show_password {
                             "Hide password"
                         } else {
                             "Show password"
-                        }))
+                        })))
                         .clicked()
                     {
                         self.show_password = !self.show_password;
@@ -241,7 +241,7 @@ impl Wifi {
             if ui
                 .add_enabled(
                     !self.preview && !self.busy(),
-                    crate::theme::palette().primary(crate::i18n::tr("Connect")),
+                    crate::theme::palette().primary_action(crate::i18n::tr("Connect")),
                 )
                 .clicked()
             {

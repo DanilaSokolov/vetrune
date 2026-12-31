@@ -5,7 +5,7 @@ COPY Cargo.* ./
 COPY ui/Cargo.toml ui/
 RUN mkdir src ui/src && touch ui/src/lib.rs && echo 'fn main(){}' > src/main.rs && cargo build --release --locked -j 4 && rm src/main.rs ui/src/lib.rs
 COPY ui/src ui/src
-COPY shared/keyboard.rs shared/display.rs shared/preferences.rs shared/landscape.rs shared/monitors.rs shared/
+COPY shared/keyboard.rs shared/display.rs shared/display_scale.rs shared/preferences.rs shared/landscape.rs shared/monitors.rs shared/
 COPY locales locales
 COPY src src
 RUN touch src/main.rs ui/src/lib.rs && cargo build --release --locked -j 4 && strip target/release/desktop
@@ -25,12 +25,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends librsvg2-common
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-bin librsvg2-bin
 COPY --chmod=0440 docker/vetrune-store.sudoers /etc/sudoers.d/vetrune-store
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo && visudo -c && touch /etc/vetrune-demo
-RUN apt-get update && apt-get install -y --no-install-recommends xdg-desktop-portal curl
+RUN apt-get update && apt-get install -y --no-install-recommends xdg-desktop-portal curl cups cups-client cups-ipp-utils cups-filters sane-utils poppler-utils
 COPY --from=build /src/target/release/desktop /usr/local/bin/
 COPY share /usr/local/share/
 COPY share/xdg-desktop-portal /usr/share/xdg-desktop-portal
 ENV XDG_CURRENT_DESKTOP=Vetrune
-RUN for app in editor files settings terminal apps store monitor calendar notes mail; do ln -s /usr/local/bin/desktop "/usr/local/bin/vetrune-$app" || exit 1; done
+RUN for app in editor files settings terminal apps store monitor calendar notes mail print; do ln -s /usr/local/bin/desktop "/usr/local/bin/vetrune-$app" || exit 1; done
 COPY start.sh /start.sh
 COPY LICENSE compositor/LICENSE-Smithay.txt /usr/share/licenses/vetrune-desktop/
 USER demo

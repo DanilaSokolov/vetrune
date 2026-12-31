@@ -5,22 +5,75 @@ use std::{
     env, fs,
     io::{self, Read, Write},
     os::unix::net::UnixStream,
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU32, Ordering},
+    },
     time::Duration,
 };
 
 mod panel;
+mod scale_control;
 #[cfg(target_os = "linux")]
 pub mod xvfb;
 use panel::DisplayPanel;
 
-#[path = "../shared/display.rs"]
+#[path = "../shared/display_scale.rs"]
 mod pixels;
 pub use pixels::{TERMINAL_HEADER, WINDOW_RADIUS};
 
+/// The compositor's fractional Wayland path owns the native output scale.
+/// `zoom_factor` must stay at one there because egui-winit already receives
+/// the compositor scale through the Wayland fractional-scale protocol.
+pub fn fractional_scale_mode() -> bool {
+    matches!(env::var("VETRUNE_FRACTIONAL_SCALE").as_deref(), Ok("1"))
+}
+
+fn parse_scale_120(value: &str) -> Option<u32> {
+    let value = value.trim().parse::<u32>().ok()?;
+    // The compositor contract is an integer multiplier in 1/120 units.
+    // Keep the range conservative enough to avoid absurd window sizes while
+    // covering 75% through 300% output scales.
+    (90..=360).contains(&value).then_some(value)
+}
+
+fn primary_scale_120() -> Option<u32> {
+    env::var("VETRUNE_PRIMARY_SCALE")
+        .ok()
+        .and_then(|value| parse_scale_120(&value))
+}
+
+static LIVE_SCALE_120: AtomicU32 = AtomicU32::new(0);
+
+fn physical_scale() -> f32 {
+    let live = LIVE_SCALE_120.load(Ordering::Relaxed);
+    (live != 0)
+        .then_some(live as f32 / 120.0)
+        .or_else(|| primary_scale_120().map(|value| value as f32 / 120.0))
+        .unwrap_or(1.0)
+}
+
 pub fn scale() -> f32 {
     let (w, h) = size();
-    pixels::scale(w as u32, h as u32)
+    if fractional_scale_mode() {
+        physical_scale()
+    } else {
+        pixels::scale(w as u32, h as u32)
+    }
+}
+
+pub fn zoom() -> f32 {
+    if fractional_scale_mode() {
+        1.0
+    } else {
+        scale()
+    }
+}
+
+pub fn physical_pixels_per_point(ctx: &Context) -> f32 {
+    // Use the density of this frame even when the IPC notification and
+    // Wayland's scale event arrive in different event-loop iterations.
+    ctx.pixels_per_point()
 }
 
 pub fn window([w, h]: [f32; 2]) -> [f32; 2] {
@@ -30,8 +83,22 @@ pub fn window([w, h]: [f32; 2]) -> [f32; 2] {
     // start at half (or less) of its intended content width. egui-winit will
     // account for the zoom on later viewport commands, so callers must pass
     // logical design points here and must not multiply them again.
-    let zoom = scale();
-    [(w.max(1.) * zoom).round(), (h.max(1.) * zoom).round()]
+    let zoom = zoom();
+    let requested = vec2(w, h).max(Vec2::splat(1.));
+    let logical = if fractional_scale_mode() || manual_scale() {
+        requested.min(usable(scale()))
+    } else {
+        requested
+    };
+    [(logical.x * zoom).round(), (logical.y * zoom).round()]
+}
+
+fn usable(physical_scale: f32) -> Vec2 {
+    let (width, height) = size();
+    let logical = vec2(width as f32, height as f32) / physical_scale.max(f32::EPSILON);
+    // Reserve the menu bar. On short screens the Dock can overlap a
+    // floating window, but the title and confirmation must stay reachable.
+    vec2((logical.x - 8.).max(1.), (logical.y - 44.).max(1.))
 }
 
 // One root window per built-in app process. Keep the design minimum in
@@ -44,30 +111,85 @@ pub fn minimum(points: [f32; 2]) -> [f32; 2] {
 }
 
 pub fn output_path() -> Option<std::path::PathBuf> {
-    MINIMUM.get()?;
+    if !fractional_scale_mode() {
+        MINIMUM.get()?;
+    }
     let socket = std::path::PathBuf::from(env::var_os("VETRUNE_SOCKET")?);
     Some(socket.with_file_name(format!("vetrune-output-{}", std::process::id())))
 }
 
-// Existing inotify subscriptions wake the app when its dominant output
-// changes, even when the user is not interacting with its contents.
-pub fn sync_output(ctx: &Context, path: &std::path::Path) {
-    let Some((w, h)) = fs::read_to_string(path).ok().and_then(|s| parse(&s)) else {
+pub(crate) fn scale_path() -> std::path::PathBuf {
+    crate::preferences::path(pixels::FILE)
+}
+
+pub fn manual_scale() -> bool {
+    env::var("VETRUNE_NATIVE_DISPLAYS").as_deref() != Ok("1") && pixels::override_tenths().is_some()
+}
+
+// Accessible from the desktop menu even if a large scale clips Settings.
+pub fn reset_scale() -> io::Result<()> {
+    persist_scale(None)
+}
+
+fn persist_scale(value: Option<u32>) -> io::Result<()> {
+    if value.is_some_and(|n| !(750..=3000).contains(&n)) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let setting = value.map_or_else(|| "auto".to_owned(), |n| n.to_string());
+    crate::preferences::write(pixels::FILE, setting.as_bytes())?;
+    crate::windows::session_command("scale-reload");
+    Ok(())
+}
+
+fn apply_scale(ctx: &Context, value: Option<u32>) -> io::Result<()> {
+    persist_scale(value)?;
+    sync_output(ctx, output_path().as_deref());
+    ctx.request_repaint();
+    Ok(())
+}
+
+// One inotify subscription covers both the per-window output size and
+// the user preference, including shells with no per-window metadata.
+pub fn sync_output(ctx: &Context, path: Option<&std::path::Path>) {
+    let old_zoom = zoom();
+    let old_scale = scale();
+    let old_size = size();
+    if let Some((w, h, output_scale)) = path
+        .and_then(|p| fs::read_to_string(p).ok())
+        .and_then(|s| parse_output(&s))
+    {
+        LIVE.store(
+            ((w as u32) << 16) | h as u32,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        if fractional_scale_mode() {
+            if let Some(output_scale) = output_scale {
+                LIVE_SCALE_120.store(output_scale, Ordering::Relaxed);
+            } else if let Some(primary) = primary_scale_120() {
+                LIVE_SCALE_120.store(primary, Ordering::Relaxed);
+            }
+        }
+    }
+    pixels::reload();
+    let next_zoom = zoom();
+    let next_scale = scale();
+    let next_size = size();
+    if old_zoom == next_zoom && old_scale == next_scale && old_size == next_size {
         return;
-    };
-    let old = scale();
-    LIVE.store(
-        ((w as u32) << 16) | h as u32,
-        std::sync::atomic::Ordering::Relaxed,
-    );
-    let next = scale();
-    if old == next {
-        return;
+    }
+    let ratio = next_zoom / ctx.zoom_factor();
+    if (next_zoom - ctx.zoom_factor()).abs() > 0.001 {
+        ctx.set_zoom_factor(next_zoom);
     }
     let Some(&minimum) = MINIMUM.get() else {
         return;
     };
-    let ratio = next / ctx.zoom_factor();
+    let (w, h) = next_size;
+    let minimum = if fractional_scale_mode() || manual_scale() {
+        minimum.min(usable(next_scale))
+    } else {
+        minimum
+    };
     // egui applies the pending zoom on the next pass. Viewport commands in
     // this pass still use the old scale. Never resize a maximized surface.
     ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(minimum * ratio));
@@ -76,22 +198,29 @@ pub fn sync_output(ctx: &Context, path: &std::path::Path) {
         v.maximized == Some(true) || v.fullscreen == Some(true) || v.minimized == Some(true)
     });
     if !fixed {
-        let available = vec2(w as f32, h as f32) / next - vec2(0., 136.);
+        let content_scale = if fractional_scale_mode() {
+            next_scale
+        } else {
+            next_zoom
+        };
+        let available = vec2(w as f32, h as f32) / content_scale - vec2(0., 136.);
         let logical = ctx
             .screen_rect()
             .size()
             .max(minimum)
             .min(available.max(minimum));
-        ctx.send_viewport_cmd(ViewportCommand::InnerSize(logical * ratio));
+        if !fractional_scale_mode() || logical != ctx.screen_rect().size() {
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(logical * ratio));
+        }
     }
-    ctx.set_zoom_factor(next);
 }
 
 pub fn watch_output(ctx: &Context, watch: &mut crate::watch::Watch) {
-    if let Some(path) = output_path()
-        && watch.update(ctx, std::slice::from_ref(&path))
-    {
-        sync_output(ctx, &path);
+    let output = output_path();
+    let mut paths = vec![scale_path()];
+    paths.extend(output.iter().cloned());
+    if watch.update(ctx, &paths) {
+        sync_output(ctx, output.as_deref());
     }
 }
 
@@ -143,10 +272,25 @@ fn config() -> std::path::PathBuf {
     crate::preferences::path("resolution")
 }
 
+fn valid_size(w: usize, h: usize) -> bool {
+    (1024..=5120).contains(&w.max(h)) && (720..=2880).contains(&w.min(h))
+}
+
 fn parse(s: &str) -> Option<(usize, usize)> {
     let (w, h) = s.trim().split_once('x')?;
     let (w, h) = (w.parse().ok()?, h.parse().ok()?);
-    ((1024..=5120).contains(&w) && (720..=2880).contains(&h)).then_some((w, h))
+    valid_size(w, h).then_some((w, h))
+}
+
+fn parse_output(s: &str) -> Option<(usize, usize, Option<u32>)> {
+    let (dimensions, scale) = s
+        .trim()
+        .split_once('@')
+        .map_or((s.trim(), None), |(size, scale)| {
+            (size, parse_scale_120(scale))
+        });
+    let (w, h) = parse(dimensions)?;
+    Some((w, h, scale))
 }
 
 fn saved() -> Option<(usize, usize)> {
@@ -167,16 +311,24 @@ pub fn resize_shell(ctx: &Context) -> bool {
     if !crate::windows::wayland() {
         return false;
     }
+    if fractional_scale_mode() {
+        // Logical extents use ceil, so multiplying them back by the scale
+        // can overshoot the actual output by a pixel. The monitored output
+        // descriptor supplies the exact physical dimensions.
+        let density = (ctx.pixels_per_point() * 120.).round() as u32;
+        return (90..=360).contains(&density)
+            && LIVE_SCALE_120.swap(density, Ordering::Relaxed) != density;
+    }
     let pixels = ctx.screen_rect().size() * ctx.pixels_per_point();
     let (w, h) = (pixels.x.round() as usize, pixels.y.round() as usize);
-    if !(1024..=5120).contains(&w) || !(720..=2880).contains(&h) || size() == (w, h) {
+    if !valid_size(w, h) || size() == (w, h) {
         return false;
     }
     LIVE.store(
         ((w as u32) << 16) | h as u32,
         std::sync::atomic::Ordering::Relaxed,
     );
-    ctx.set_zoom_factor(scale());
+    ctx.set_zoom_factor(zoom());
     true
 }
 
@@ -205,7 +357,12 @@ pub fn size() -> (usize, usize) {
 
 pub fn viewport() -> [f32; 2] {
     let (w, h) = size();
-    [w as f32, h as f32]
+    if fractional_scale_mode() {
+        let scale = scale();
+        [w as f32 / scale, h as f32 / scale]
+    } else {
+        [w as f32, h as f32]
+    }
 }
 
 fn nested() -> bool {
@@ -262,6 +419,10 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn confirm_scale(&mut self, ctx: &Context) {
+        self.panel.scale_control.confirm(ctx);
+    }
+
     pub fn show(&mut self, ui: &mut Ui) {
         if self.panel.show(ui) {
             return;
@@ -289,16 +450,14 @@ impl Settings {
             }
         }
         let (w, h) = self.current;
+        self.panel.scale_control.show(ui, w as u32, h as u32);
+        ui.add_space(8.);
+        ui.separator();
         ui.strong(tr("Desktop resolution"));
         ui.add_space(8.);
         ui.label(format!("{}   {w} × {h}", tr("Current resolution")));
-        ui.label(format!(
-            "{}   {:.0}%",
-            tr("Interface scale"),
-            pixels::scale(w as u32, h as u32) * 100.
-        ));
         ui.add_space(10.);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(self.pending.is_none(), |ui| {
                 let (w, h) = automatic_size();
                 let auto = format!("{} · {w} × {h}", tr("Automatic"));
@@ -329,7 +488,11 @@ impl Settings {
                         }
                     });
                 if ui
-                    .button(tr(if live { "Apply" } else { "Save resolution" }))
+                    .add(crate::theme::palette().primary_action(tr(if live {
+                        "Apply"
+                    } else {
+                        "Save resolution"
+                    })))
                     .clicked()
                 {
                     if live {

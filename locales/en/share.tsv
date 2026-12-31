@@ -1,0 +1,19 @@
+share.title	Screen sharing and projector
+share.show	Present to class
+share.join	Join a class
+share.joinHint	Open a trusted invitation from your teacher and enter the code in your browser. Both devices must be on the same local network.
+share.invite	Choose HTML invitation
+share.orLink	Or paste your teacher’s local link
+share.open	Open in browser
+share.invalid	Check the invitation and make sure you are on the teacher’s local network.
+share.browser	Unable to open a browser. Open the invitation in Chromium.
+share.projector	Projector
+share.pick	Choose a window or display for up to 30 local viewers in a browser. Only you can control it.
+share.screen	Entire display
+share.busy	Cannot start sharing. End any current presentation and check your session directory.
+share.waiting	Screen sharing paused
+share.live	Your class can see the display
+share.pauseToInvite	Pause and reopen admission with a new code to invite more viewers.
+share.linkHint	Share this link with students on your network.
+share.waitHint	Resuming will close admission and show the screen to connected viewers.
+share.warning	The whole display will be visible, including windows behind Share. Close private documents. Sharing starts paused.

@@ -85,6 +85,7 @@ impl FileDialog {
         let directory = initial
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .filter(|p| p.is_dir())
+            .or_else(|| initial.and_then(|p| p.parent().map(Path::to_path_buf)))
             .unwrap_or(fallback);
         let file_name = initial
             .and_then(|p| p.file_name())
@@ -131,7 +132,13 @@ impl FileDialog {
                 self.entries = entries;
                 self.error.clear();
             }
-            Err(error) => self.error = error.to_string(),
+            Err(error) => {
+                self.error = if let Err(place_error) = crate::places::check_path(&self.directory) {
+                    format!("{}: {place_error}", tr("The network folder is unavailable"))
+                } else {
+                    format!("{}: {error}", tr("Cannot read folder"))
+                };
+            }
         }
     }
 
@@ -143,7 +150,9 @@ impl FileDialog {
             } else {
                 PathBuf::from(text)
             };
-            let directory = if path.is_dir() {
+            let directory = if path == self.directory || text == self.directory.to_string_lossy() {
+                self.directory.clone()
+            } else if path.is_dir() {
                 path
             } else {
                 path.parent()
@@ -183,6 +192,7 @@ struct PendingOverwrite {
     path: PathBuf,
     after: Option<AfterSave>,
     disk_changed: bool,
+    expected: Option<DiskState>,
 }
 
 enum DiscardAction {
@@ -192,7 +202,11 @@ enum DiscardAction {
 
 enum SaveFailure {
     Error(String),
-    Confirm { path: PathBuf, disk_changed: bool },
+    Confirm {
+        path: PathBuf,
+        disk_changed: bool,
+        expected: Option<DiskState>,
+    },
 }
 
 enum DialogAction {
@@ -308,6 +322,8 @@ impl EditorApp {
     }
 
     fn load_document(&mut self, path: PathBuf) -> Result<(), String> {
+        crate::places::check_path(&path)
+            .map_err(|error| format!("{}: {error}", tr("The network folder is unavailable")))?;
         if !crate::files::is_text_file(&path) {
             return Err(tr("Cannot open as UTF-8 text").to_owned());
         }
@@ -391,13 +407,18 @@ impl EditorApp {
     }
 
     fn request_save_to(&mut self, path: PathBuf, after: Option<AfterSave>) {
-        match self.save_to(path, false) {
+        match self.save_to(path, false, None) {
             Ok(()) => self.finish_after_save(after),
-            Err(SaveFailure::Confirm { path, disk_changed }) => {
+            Err(SaveFailure::Confirm {
+                path,
+                disk_changed,
+                expected,
+            }) => {
                 self.overwrite = Some(PendingOverwrite {
                     path,
                     after,
                     disk_changed,
+                    expected,
                 });
             }
             Err(SaveFailure::Error(error)) => {
@@ -436,12 +457,29 @@ impl EditorApp {
         }
     }
 
-    fn save_to(&mut self, path: PathBuf, force: bool) -> Result<(), SaveFailure> {
+    fn save_to(
+        &mut self,
+        path: PathBuf,
+        force: bool,
+        expected: Option<DiskState>,
+    ) -> Result<(), SaveFailure> {
         if path.as_os_str().is_empty() {
             return Err(SaveFailure::Error(tr("A file path is required").to_owned()));
         }
+        crate::places::check_path(&path).map_err(|error| {
+            SaveFailure::Error(format!(
+                "{}: {error}",
+                tr("The network folder is unavailable")
+            ))
+        })?;
         let target = write_target(&path).map_err(|error| {
             SaveFailure::Error(format!("{}: {error}", tr("Cannot resolve file path")))
+        })?;
+        crate::places::check_path(&target).map_err(|error| {
+            SaveFailure::Error(format!(
+                "{}: {error}",
+                tr("The network folder is unavailable")
+            ))
         })?;
         if let Ok(meta) = fs::metadata(&path) {
             if !meta.is_file() {
@@ -462,6 +500,24 @@ impl EditorApp {
             }
         };
         let same_path = self.path.as_deref() == Some(path.as_path());
+        if force {
+            let current = existing
+                .as_deref()
+                .map(|bytes| DiskState::from_bytes(bytes, fs::metadata(&path).ok().as_ref()));
+            let expected_matches = match expected.as_ref() {
+                Some(expected) => current
+                    .as_ref()
+                    .is_some_and(|current| expected.same(current)),
+                None => current.is_none(),
+            };
+            if !expected_matches {
+                return Err(SaveFailure::Confirm {
+                    path,
+                    disk_changed: true,
+                    expected: current,
+                });
+            }
+        }
         if existing.is_some() && !force {
             let current_state = DiskState::from_bytes(
                 existing.as_deref().unwrap_or_default(),
@@ -476,6 +532,7 @@ impl EditorApp {
                 return Err(SaveFailure::Confirm {
                     path,
                     disk_changed: changed,
+                    expected: Some(current_state),
                 });
             }
         }
@@ -483,12 +540,33 @@ impl EditorApp {
             return Err(SaveFailure::Confirm {
                 path,
                 disk_changed: true,
+                expected: None,
             });
         }
         let bytes = encode_newlines(&self.text, self.newline);
-        atomic_write(&target, &bytes).map_err(|error| {
-            SaveFailure::Error(format!("{}: {error}", tr("Could not save file")))
-        })?;
+        let write_expected = if force {
+            expected
+        } else if same_path {
+            self.disk.clone()
+        } else {
+            None
+        };
+        if let Err(error) = atomic_write(&target, &bytes, write_expected.as_ref()) {
+            if error.kind() == io::ErrorKind::WouldBlock {
+                let current = fs::read(&path)
+                    .ok()
+                    .map(|bytes| DiskState::from_bytes(&bytes, fs::metadata(&path).ok().as_ref()));
+                return Err(SaveFailure::Confirm {
+                    path,
+                    disk_changed: true,
+                    expected: current,
+                });
+            }
+            return Err(SaveFailure::Error(format!(
+                "{}: {error}",
+                tr("Could not save file")
+            )));
+        }
         let metadata = fs::metadata(&path).ok();
         self.path = Some(path);
         if self.manual_language.is_none() {
@@ -549,33 +627,44 @@ impl EditorApp {
             vetrune_ui::window::title_bar(&drag);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .add(
-                        crate::theme::palette()
-                            .primary(RichText::new(tr("Save")).strong())
-                            .min_size(vec2(86., 29.)),
-                    )
+                    .add(crate::theme::palette().primary_action(RichText::new(tr("Save")).strong()))
                     .on_hover_text("Ctrl+S")
                     .clicked()
                 {
                     self.request_save();
                 }
                 if ui
-                    .button(tr("Save As"))
+                    .add(vetrune_ui::action(tr("Save As")))
                     .on_hover_text("Ctrl+Shift+S")
                     .clicked()
                 {
                     self.save_as_dialog();
                 }
-                if ui.button(tr("Open")).on_hover_text("Ctrl+O").clicked() {
+                if ui
+                    .add(vetrune_ui::action(tr("Open")))
+                    .on_hover_text("Ctrl+O")
+                    .clicked()
+                {
                     self.request_open();
                 }
-                if ui.button(tr("New")).on_hover_text("Ctrl+N").clicked() {
+                if ui
+                    .add(vetrune_ui::action(tr("New")))
+                    .on_hover_text("Ctrl+N")
+                    .clicked()
+                {
                     self.request_new();
                 }
             });
         });
         ui.add_space(4.);
         ui.horizontal_wrapped(|ui| {
+            if crate::theme::palette()
+                .icon_button(ui, "printer", tr("print.action"), false)
+                .on_hover_text("Ctrl+P")
+                .clicked()
+            {
+                self.print_text();
+            }
             for (label, key, dir) in [("Undo", Key::Z, 1.), ("Redo", Key::Y, -1.)] {
                 let icon = if dir > 0. { "back" } else { "forward" };
                 let hit = crate::theme::palette().icon_button(ui, icon, tr(label), false);
@@ -811,6 +900,12 @@ impl EditorApp {
         );
     }
 
+    fn print_text(&mut self) {
+        if let Err(e) = crate::printing::open_text(&self.text) {
+            self.error = e;
+        }
+    }
+
     fn handle_shortcuts(&mut self, ctx: &Context) {
         let pressed = |m, k| ctx.input_mut(|i| i.consume_key(m, k));
         if pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::S) {
@@ -819,6 +914,8 @@ impl EditorApp {
             self.request_save();
         } else if pressed(Modifiers::COMMAND, Key::N) {
             self.request_new();
+        } else if pressed(Modifiers::COMMAND, Key::P) {
+            self.print_text();
         } else if pressed(Modifiers::COMMAND, Key::O) {
             self.request_open();
         } else if pressed(Modifiers::COMMAND, Key::G) {
@@ -853,8 +950,13 @@ impl EditorApp {
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(tr("Path"));
+                    let actions =
+                        2. * (vetrune_ui::ActionButton::MIN_SIZE.x + ui.spacing().item_spacing.x);
                     let response = ui.add_sized(
-                        [(ui.available_width() - 149.).max(96.), 28.],
+                        [
+                            (ui.available_size_before_wrap().x - actions - 4.).max(96.),
+                            28.,
+                        ],
                         TextEdit::singleline(&mut dialog.path_text),
                     );
                     if response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter)) {
@@ -866,14 +968,14 @@ impl EditorApp {
                             action = Some(DialogAction::Open(dialog.selected_path()));
                         }
                     }
-                    if ui.button(tr("Up")).clicked() {
+                    if ui.add(vetrune_ui::action(tr("Up"))).clicked() {
                         if let Some(parent) = dialog.directory.parent().map(Path::to_path_buf) {
                             dialog.directory = parent;
                             dialog.path_text = dialog.directory.display().to_string();
                             dialog.refresh();
                         }
                     }
-                    if ui.button(tr("Refresh")).clicked() {
+                    if ui.add(vetrune_ui::action(tr("Refresh"))).clicked() {
                         dialog.refresh();
                     }
                 });
@@ -935,7 +1037,7 @@ impl EditorApp {
                     ui.colored_label(Color32::DARK_RED, &dialog.error);
                 }
                 ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked() {
+                    if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                         action = Some(DialogAction::Cancel);
                     }
                     let label = if dialog.mode == FileDialogMode::Open {
@@ -943,7 +1045,10 @@ impl EditorApp {
                     } else {
                         tr("Save")
                     };
-                    if ui.button(label).clicked() {
+                    if ui
+                        .add(crate::theme::palette().primary_action(label))
+                        .clicked()
+                    {
                         let path = dialog.selected_path();
                         if path.is_dir() {
                             dialog.directory = path;
@@ -985,14 +1090,20 @@ impl EditorApp {
             .show(ctx, |ui| {
                 ui.label(tr("Your changes have not been saved."));
                 ui.label(tr("Do you want to save them before continuing?"));
-                ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                         choice = Some(0_u8);
                     }
-                    if ui.button(tr("Discard Changes")).clicked() {
+                    if ui
+                        .add(crate::theme::palette().destructive_action(tr("Discard Changes")))
+                        .clicked()
+                    {
                         choice = Some(1);
                     }
-                    if ui.button(tr("Save")).clicked() {
+                    if ui
+                        .add(crate::theme::palette().primary_action(tr("Save")))
+                        .clicked()
+                    {
                         choice = Some(2);
                     }
                 });
@@ -1039,11 +1150,14 @@ impl EditorApp {
                 }
                 ui.label(path);
                 ui.label(tr("Replace it?"));
-                ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                         choice = Some(false);
                     }
-                    if ui.button(tr("Replace")).clicked() {
+                    if ui
+                        .add(crate::theme::palette().destructive_action(tr("Replace")))
+                        .clicked()
+                    {
                         choice = Some(true);
                     }
                 });
@@ -1054,11 +1168,20 @@ impl EditorApp {
             };
             if replace {
                 let after = pending.after;
-                match self.save_to(pending.path, true) {
+                match self.save_to(pending.path.clone(), true, pending.expected) {
                     Ok(()) => self.finish_after_save(after),
                     Err(SaveFailure::Error(error)) => self.error = error,
-                    Err(SaveFailure::Confirm { .. }) => {
-                        unreachable!("forced save cannot ask twice")
+                    Err(SaveFailure::Confirm {
+                        path,
+                        disk_changed,
+                        expected,
+                    }) => {
+                        self.overwrite = Some(PendingOverwrite {
+                            path,
+                            after,
+                            disk_changed,
+                            expected,
+                        });
                     }
                 }
             }
@@ -1077,14 +1200,20 @@ impl EditorApp {
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 ui.label(tr("Your changes have not been saved."));
-                ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked() {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                         choice = Some(0_u8);
                     }
-                    if ui.button(tr("Discard Changes")).clicked() {
+                    if ui
+                        .add(crate::theme::palette().destructive_action(tr("Discard Changes")))
+                        .clicked()
+                    {
                         choice = Some(1);
                     }
-                    if ui.button(tr("Save")).clicked() {
+                    if ui
+                        .add(crate::theme::palette().primary_action(tr("Save")))
+                        .clicked()
+                    {
                         choice = Some(2);
                     }
                 });
@@ -1209,7 +1338,7 @@ impl eframe::App for EditorApp {
             let modal = Modal::new(Id::new("go-to-line"))
                 .frame(dialog_frame())
                 .show(ctx, |ui| {
-                    ui.set_width((ctx.screen_rect().width() - 48.).clamp(180., 270.));
+                    ui.set_width((ctx.screen_rect().width() - 48.).clamp(180., 320.));
                     ui.heading(tr("Go to line"));
                     let field = ui.add(
                         TextEdit::singleline(line)
@@ -1220,13 +1349,13 @@ impl eframe::App for EditorApp {
                     if !enter {
                         field.request_focus();
                     }
-                    ui.horizontal(|ui| {
-                        if ui.button(tr("Cancel")).clicked() {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                             ui.close();
                         }
                         let number = line.trim().parse::<usize>().ok().filter(|&n| n > 0);
                         if ui
-                            .add_enabled(number.is_some(), Button::new(tr("Jump to line")))
+                            .add_enabled(number.is_some(), vetrune_ui::action(tr("Jump to line")))
                             .clicked()
                             || enter
                         {
@@ -1285,7 +1414,7 @@ fn write_target(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-fn atomic_write(target: &Path, bytes: &[u8]) -> io::Result<()> {
+fn atomic_write(target: &Path, bytes: &[u8], expected: Option<&DiskState>) -> io::Result<()> {
     let parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -1325,6 +1454,26 @@ fn atomic_write(target: &Path, bytes: &[u8]) -> io::Result<()> {
             file.set_permissions(permissions)?;
         }
         drop(file);
+        let current = match fs::read(target) {
+            Ok(bytes) => Some(DiskState::from_bytes(
+                &bytes,
+                fs::metadata(target).ok().as_ref(),
+            )),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        let matches = match expected {
+            Some(expected) => current
+                .as_ref()
+                .is_some_and(|current| expected.same(current)),
+            None => current.is_none(),
+        };
+        if !matches {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "file changed while saving",
+            ));
+        }
         fs::rename(&temp, target)
     })();
     if result.is_err() {

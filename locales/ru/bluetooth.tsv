@@ -36,3 +36,9 @@ Bluetooth pairing cancelled	Сопряжение отменено.
 Waiting for the Bluetooth device…	Ожидание ответа устройства Bluetooth…
 bluetooth.from_settings	Для сопряжения откройте настройки Bluetooth.
 bluetooth.ambiguous	Несколько адаптеров видят это устройство. Оставьте один адаптер и повторите попытку.
+Connected devices	Подключённые устройства
+Saved devices	Сохранённые устройства
+New devices	Новые устройства
+Search devices	Поиск устройств
+No matching Bluetooth devices	Подходящие устройства Bluetooth не найдены
+Details	Подробности

@@ -78,9 +78,12 @@ pub struct Caption {
 }
 
 impl Caption {
-    pub fn pixels(&self) -> Vec<u8> {
-        crate::title_pixels::paint(
+    /// Return physical RGBA pixels for the logical caption at `scale`.
+    /// Client buffers remain in their original logical coordinate space.
+    pub fn pixels(&self, scale: f64) -> Vec<u8> {
+        crate::title_pixels::paint_scaled(
             self.width,
+            scale,
             &self.title,
             self.active,
             self.hover,
@@ -205,7 +208,11 @@ impl Smallvil {
             if client == Some(w) {
                 break;
             }
-            if !is_managed_window(w) || !self.is_visible_window(w) || self.modal_blocks(w) || height(w) == 0 {
+            if !is_managed_window(w)
+                || !self.is_visible_window(w)
+                || self.modal_blocks(w)
+                || height(w) == 0
+            {
                 continue;
             }
             let rect = self.space.element_geometry(w)?;

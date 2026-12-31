@@ -1,0 +1,18 @@
+projector.title	Проектор
+projector.active	Показ идёт
+projector.description	Зеркально показать выбранный дисплей на проекторе или экране класса.
+projector.detecting	Определяем подключённые дисплеи…
+projector.start	Начать показ
+projector.stop	Завершить показ
+projector.applying	Включаем режим проектора…
+projector.restoring	Восстанавливаем раскладку дисплеев…
+projector.started	Проектор показывает выбранный дисплей.
+projector.restored	Исходная раскладка дисплеев восстановлена.
+projector.stopped	Показ завершён.
+projector.busy	Другой показ уже идёт.
+projector.noSecond	Подключите второй дисплей для режима проектора.
+projector.invalid	Этот дисплей нельзя использовать как проектор.
+projector.changed	Настройки дисплеев изменились. Показ остановлен.
+projector.unavailable	Исходная раскладка больше недоступна.
+projector.noDisplays	Нет дисплеев для показа.
+projector.native	Подключите проектор в сеансе Vetrune с прямым выводом на монитор (DRM/KMS). В оконном режиме доступен показ классу.

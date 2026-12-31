@@ -26,3 +26,18 @@ network.state.unmanaged	Вне управления NetworkManager
 network.state.unavailable	Недоступно
 network.hidden	Скрытая сеть
 network.hidden_hint	Введите точное имя сети до 32 байт. Для открытой сети оставьте пароль пустым.
+network.signal	Сигнал
+network.check	Проверить подключение
+network.failed	Не удалось обновить данные сети
+network.details	Технические подробности
+network.advanced	Дополнительно
+network.loading	Получаем состояние сети…
+network.online	Интернет доступен
+network.portal	Требуется вход в сеть
+network.portal_hint	Откройте браузер и войдите в сеть.
+network.limited	Ограниченный доступ
+network.limited_hint	Сеть подключена, но доступ в интернет не подтверждён.
+network.offline	Нет подключения к интернету
+network.offline_hint	Проверьте кабель или выберите сеть Wi-Fi.
+network.unknown	Состояние интернета неизвестно
+network.unknown_hint	NetworkManager не подтвердил доступ. Проверка может быть отключена в системе.

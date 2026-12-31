@@ -292,8 +292,7 @@ impl eframe::App for Greeter {
                             .add_sized(
                                 [inner.width(), 34.],
                                 vetrune_ui::Palette::default()
-                                    .primary(egui::RichText::new(label).strong())
-                                    .corner_radius(16),
+                                    .primary_action(egui::RichText::new(label).strong()),
                             )
                             .clicked();
                         if click && self.demo {

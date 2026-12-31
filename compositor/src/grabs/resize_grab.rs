@@ -393,6 +393,10 @@ impl ResizeSurfaceState {
     }
 }
 
+pub(crate) fn resizing(surface: &WlSurface) -> bool {
+    ResizeSurfaceState::with(surface, |state| !matches!(state, ResizeSurfaceState::Idle))
+}
+
 /// Should be called on `WlSurface::commit`
 pub fn handle_commit(space: &mut Space<Window>, surface: &WlSurface) -> Option<()> {
     let window = space

@@ -352,6 +352,30 @@ pub fn revision() -> u64 {
 
 /// Initialize each native application's egui context before constructing its widgets.
 pub fn init(ctx: &Context) {
+    if std::env::var("VETRUNE_NETWORK_POLICY").as_deref() == Ok("offline") {
+        ctx.on_end_pass(
+            "network isolation",
+            std::sync::Arc::new(|ctx| {
+                let area = ctx.screen_rect();
+                let label = crate::i18n::tr("launcher.offline_badge");
+                let p = ctx.layer_painter(eframe::egui::LayerId::new(
+                    eframe::egui::Order::Foreground,
+                    eframe::egui::Id::new("offline-badge"),
+                ));
+                let text = p.layout_no_wrap(
+                    label.into(),
+                    eframe::egui::FontId::proportional(11.),
+                    Color32::WHITE,
+                );
+                let r = eframe::egui::Rect::from_center_size(
+                    area.center_bottom() - eframe::egui::vec2(0., 12.),
+                    text.size() + eframe::egui::vec2(14., 4.),
+                );
+                p.rect_filled(r, 8, rgb(0x364567));
+                p.galley(r.min + eframe::egui::vec2(7., 2.), text, Color32::WHITE);
+            }),
+        );
+    }
     ctx.set_visuals(Visuals::light());
     refresh(ctx);
     ctx.on_begin_pass("Vetrune caret", std::sync::Arc::new(update_caret));

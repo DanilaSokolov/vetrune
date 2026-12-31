@@ -80,7 +80,7 @@ impl Center {
                 if ui
                     .add_enabled(
                         !self.history.is_empty(),
-                        crate::theme::palette().secondary(tr("Clear all")),
+                        vetrune_ui::action(tr("Clear all")),
                     )
                     .clicked()
                 {
@@ -139,26 +139,26 @@ impl Center {
                 tile.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if entries.len() > 1 {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             let text = if expanded {
                                 tr("Show less")
                             } else {
                                 tr("Show all")
                             };
-                            if ui.button(format!("{text} ({})", entries.len())).clicked() {
+                            if ui
+                                .add(vetrune_ui::action(format!("{text} ({})", entries.len())))
+                                .clicked()
+                            {
                                 if expanded {
                                     self.expanded.remove(app);
                                 } else {
                                     self.expanded.insert(app.to_owned());
                                 }
                             }
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.small_button(tr("Clear group")).clicked() {
-                                    pending.extend(
-                                        entries.iter().map(|e| (e.notice.id, Action::Dismiss)),
-                                    );
-                                }
-                            });
+                            if ui.add(vetrune_ui::action(tr("Clear group"))).clicked() {
+                                pending
+                                    .extend(entries.iter().map(|e| (e.notice.id, Action::Dismiss)));
+                            }
                         });
                         ui.separator();
                     }

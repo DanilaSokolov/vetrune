@@ -60,7 +60,7 @@ impl Actions {
             self.selected = None;
         }
         let enabled = selected.is_some_and(signal::allowed);
-        let controls = Rect::from_min_size(r.right_top() - vec2(320., 0.), vec2(320., 30.));
+        let controls = Rect::from_min_size(r.right_top() - vec2(320., 0.), vec2(320., 32.));
         ui.scope_builder(
             UiBuilder::new()
                 .max_rect(controls)
@@ -74,12 +74,11 @@ impl Actions {
                         theme::accent()
                     });
                     let button = if force {
-                        theme::palette().destructive(label)
+                        theme::palette().destructive_action(label)
                     } else {
-                        theme::palette().primary(label)
+                        theme::palette().primary_action(label)
                     }
-                    .min_size(vec2(if force { 204. } else { 110. }, 30.))
-                    .corner_radius(15);
+                    .min_size(vec2(if force { 204. } else { 110. }, 32.));
                     let resp = ui.add_enabled(enabled, button);
                     if resp.clicked()
                         && let Some(p) = selected
@@ -213,11 +212,11 @@ impl Actions {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if valid {
                         let btn = if *force {
-                            theme::palette().destructive(RichText::new(action(*force)).strong())
+                            theme::palette()
+                                .destructive_action(RichText::new(action(*force)).strong())
                         } else {
-                            theme::palette().primary(RichText::new(action(*force)).strong())
+                            theme::palette().primary_action(RichText::new(action(*force)).strong())
                         }
-                        .corner_radius(16)
                         .min_size(vec2(if *force { 204. } else { 112. }, 32.));
                         if ui.add(btn).clicked() {
                             submit = true;
@@ -225,9 +224,7 @@ impl Actions {
                     }
                     if ui
                         .add(
-                            theme::palette()
-                                .secondary(tr(if valid { "Cancel" } else { "Close" }))
-                                .corner_radius(16)
+                            vetrune_ui::action(tr(if valid { "Cancel" } else { "Close" }))
                                 .min_size(vec2(90., 32.)),
                         )
                         .clicked()

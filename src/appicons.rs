@@ -142,6 +142,7 @@ pub fn draw(p: &Painter, r: Rect, key: &str) {
         "calendar" => productivity::calendar(&mut icon),
         "mail" => productivity::mail(&mut icon),
         "notes" => productivity::notes(&mut icon),
+        "print" => productivity::print(&mut icon),
         "editor" => productivity::editor(&mut icon),
         "files" => system::files(&mut icon),
         "terminal" => system::terminal(&mut icon),

@@ -40,6 +40,10 @@ const CURSOR_MASK: u32 = 0b111 << CURSOR_SHIFT;
 // Bits 13..14 are free between the cursor and tooltip fields in THL1.
 // Zero is the old stream, which only signalled the eco-glass hint.
 const RATE_SHIFT: u32 = 13;
+// On the first non-tooltip layer use the high halfword for a scale
+// in thousandths. The top bit keeps old viewers from mistaking the
+// hint for a valid tooltip height. Older producers send no hint.
+const SCALE_HINT: u32 = 1 << 15;
 // Budget enough room for a 5K desktop and multiple overlapping 5K windows.
 const MAX_BYTES: usize = 384 * 1024 * 1024;
 // Compositor-owned IDs, outside the Wayland object ID space.
@@ -76,6 +80,7 @@ impl CursorIcon {
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Frame {
+    pub scale_milli: u32,
     pub width: u32,
     pub height: u32,
     pub overlay: Option<[i32; 4]>,
@@ -100,6 +105,10 @@ pub struct Layer {
     pub tooltip_rows: u16,
     pub hidden: bool,
     pub pixels: Arc<Vec<u8>>,
+    /// Native compositor only. Keep the shared texture's dimensions intact
+    /// while projecting its logical bounds onto each scanout. Not serialized.
+    pub logical_rect: Option<[i32; 4]>,
+    pub destination: Option<[u32; 2]>,
     /// Decoder-local hint (base revision and x, y, width, height). Never serialized.
     pub damage: Option<(u64, [u32; 4])>,
 }
@@ -172,7 +181,8 @@ fn patch(layer: &Layer, old: Option<&Layer>) -> [u32; 4] {
 }
 impl Frame {
     pub fn same_scene(&self, other: &Self) -> bool {
-        self.width == other.width
+        self.scale_milli == other.scale_milli
+            && self.width == other.width
             && self.height == other.height
             && self.overlay == other.overlay
             && self.flat_overlay == other.flat_overlay
@@ -182,6 +192,8 @@ impl Frame {
             && self.layers.len() == other.layers.len()
             && self.layers.iter().zip(&other.layers).all(|(a, b)| {
                 (
+                    a.logical_rect,
+                    a.destination,
                     a.id,
                     a.revision,
                     a.x,
@@ -193,6 +205,8 @@ impl Frame {
                     a.tooltip_rows,
                     a.hidden,
                 ) == (
+                    b.logical_rect,
+                    b.destination,
                     b.id,
                     b.revision,
                     b.x,
@@ -223,6 +237,7 @@ impl Frame {
         {
             out.write_all(&n.to_le_bytes())?;
         }
+        let mut send_scale = (750..=3000).contains(&self.scale_milli);
         for (index, l) in self.layers.iter().enumerate() {
             let hint = if index == 0 && self.eco_glass {
                 ECO_GLASS
@@ -248,6 +263,12 @@ impl Frame {
             require(len <= remaining && len == l.pixels.len())?;
             remaining -= len;
             let rect = patch(l, previous(old, l));
+            let rows_or_scale = if send_scale && l.tooltip_rows == 0 {
+                send_scale = false;
+                SCALE_HINT | ((0x8000 | self.scale_milli) << 16)
+            } else {
+                u32::from(l.tooltip_rows) << 16
+            };
             out.write_all(&l.id.to_le_bytes())?;
             out.write_all(&l.revision.to_le_bytes())?;
             for n in [
@@ -259,7 +280,7 @@ impl Frame {
                     | hint
                     | cursor
                     | (rate << RATE_SHIFT)
-                    | (u32::from(l.tooltip_rows) << 16)
+                    | rows_or_scale
                     | if l.fullscreen { FULLSCREEN } else { 0 },
                 l.hidden as u32,
             ]
@@ -304,6 +325,7 @@ impl Frame {
         let mut eco_glass = false;
         let mut fps_limit = 180;
         let mut cursor = CursorIcon::default();
+        let mut scale_milli = 0;
         for index in 0..count {
             let tooltip_rows;
             let fullscreen;
@@ -327,7 +349,14 @@ impl Frame {
                         };
                         cursor = CursorIcon::decode((raw & CURSOR_MASK) >> CURSOR_SHIFT);
                     }
-                    tooltip_rows = (raw >> 16) as u16;
+                    tooltip_rows = if raw & SCALE_HINT != 0 {
+                        require(scale_milli == 0)?;
+                        scale_milli = (raw >> 16) & 0x7fff;
+                        require((750..=3000).contains(&scale_milli))?;
+                        0
+                    } else {
+                        (raw >> 16) as u16
+                    };
                     fullscreen = raw & FULLSCREEN != 0;
                     raw as u8
                 },
@@ -372,6 +401,7 @@ impl Frame {
             layers.push(l);
         }
         Ok(Self {
+            scale_milli,
             width,
             height,
             overlay,

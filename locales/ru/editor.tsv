@@ -35,3 +35,5 @@ Cannot open as UTF-8 text	Не удалось открыть файл как т�
 File exceeds 4 MiB	Размер файла превышает 4 МиБ
 Go to line	Перейти к строке
 Jump to line	Перейти
+The network folder is unavailable	Сетевая папка недоступна. Подключите её в «Файлах» и повторите попытку.
+Cannot read folder	Не удалось прочитать папку. Проверьте путь и повторите попытку.

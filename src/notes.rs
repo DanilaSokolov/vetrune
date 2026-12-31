@@ -315,8 +315,7 @@ impl NotesApp {
                     if ui
                         .add(
                             theme::palette()
-                                .primary(tr("New note"))
-                                .corner_radius(15.)
+                                .primary_action(tr("New note"))
                                 .min_size(vec2(165., 32.)),
                         )
                         .clicked()
@@ -501,12 +500,15 @@ impl eframe::App for NotesApp {
                     ui.label(tr("This note will be permanently deleted."));
                     ui.add_space(8.);
                     ui.horizontal(|ui| {
-                        if ui.button(tr("Cancel")).clicked()
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked()
                             || ui.input(|i| i.key_pressed(Key::Escape))
                         {
                             self.confirm_delete = false;
                         }
-                        if ui.add(theme::palette().destructive(tr("Delete"))).clicked() {
+                        if ui
+                            .add(theme::palette().destructive_action(tr("Delete")))
+                            .clicked()
+                        {
                             self.delete();
                         }
                     });
@@ -518,7 +520,7 @@ impl eframe::App for NotesApp {
                 .show(ctx, |ui| {
                     ui.heading(tr("Save failed"));
                     ui.label(error);
-                    if ui.button(tr("Close")).clicked() {
+                    if ui.add(vetrune_ui::action(tr("Close"))).clicked() {
                         self.font_error = None;
                     }
                 });
@@ -531,15 +533,15 @@ impl eframe::App for NotesApp {
                     ui.heading(tr("Notes error"));
                     ui.label(error);
                     if self.store.is_none() {
-                        if ui.button(tr("Close")).clicked() {
+                        if ui.add(vetrune_ui::action(tr("Close"))).clicked() {
                             ctx.send_viewport_cmd(ViewportCommand::Close);
                         }
                     } else {
                         ui.horizontal(|ui| {
-                            if ui.button(tr("Retry")).clicked() {
+                            if ui.add(vetrune_ui::action(tr("Retry"))).clicked() {
                                 self.save();
                             }
-                            if ui.button(tr("Close")).clicked() {
+                            if ui.add(vetrune_ui::action(tr("Close"))).clicked() {
                                 self.error = None;
                             }
                         });

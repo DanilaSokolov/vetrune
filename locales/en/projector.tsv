@@ -1,0 +1,18 @@
+projector.title	Projector
+projector.active	Presentation active
+projector.description	Mirror the selected display for a projector or classroom screen.
+projector.detecting	Detecting connected displays…
+projector.start	Start presentation
+projector.stop	Stop presentation
+projector.applying	Applying projector mode…
+projector.restoring	Restoring the display arrangement…
+projector.started	The projector is showing the selected display.
+projector.restored	The original display arrangement was restored.
+projector.stopped	Presentation stopped.
+projector.busy	A presentation is already active.
+projector.noSecond	Connect a second display to use projector mode.
+projector.invalid	This display cannot be used as a projector.
+projector.changed	Display settings changed. Presentation stopped.
+projector.unavailable	The previous display arrangement is no longer available.
+projector.noDisplays	No displays are available for presentation.
+projector.native	Connect a projector in a native DRM/KMS session. Classroom sharing is available in windowed sessions.

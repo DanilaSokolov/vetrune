@@ -1,0 +1,24 @@
+scale.current	Interface scale
+scale.display	Display
+scale.pending_notice	Scale change is pending. Press Apply below to use it.
+scale.automatic	Automatic
+scale.inherited	Inherited
+scale.inherited_from	Inherited from
+scale.mirror_hint	Mirrored displays use the main display scale and cannot be changed separately.
+scale.inherited_unavailable	The main display is unavailable.
+scale.reset	Restore automatic scale
+scale.manual	Manual
+scale.manual_hint	75–300%
+scale.manual_help	Enter 75–300 with at most one decimal digit, for example 137.5%.
+scale.apply_hint	Apply this interface scale
+scale.defer_hint	Choose a scale for this display
+scale.apply	Apply
+scale.auto	Automatic
+scale.applied	Scale updated.
+scale.invalid	Enter a value from 75% to 300% with no more than one decimal digit.
+scale.apply_error	Could not apply interface scale
+scale.keep_question	Keep this scale?
+scale.reverting	Reverting in
+scale.seconds	s
+scale.revert	Revert
+scale.keep	Keep

@@ -107,7 +107,9 @@ impl Selection {
         self.ranking_loading = Some(ranking_rx);
     }
     pub fn has(&self, name: &str) -> bool {
-        self.catalog.binary_search_by(|p| p.name.as_str().cmp(name)).is_ok()
+        self.catalog
+            .binary_search_by(|p| p.name.as_str().cmp(name))
+            .is_ok()
     }
 
     pub fn poll(&mut self) {
@@ -117,7 +119,11 @@ impl Selection {
                 result => {
                     self.catalog = result.unwrap_or_default();
                     self.laptop.seed(
-                        |name| self.catalog.binary_search_by(|p| p.name.as_str().cmp(name)).is_ok(),
+                        |name| {
+                            self.catalog
+                                .binary_search_by(|p| p.name.as_str().cmp(name))
+                                .is_ok()
+                        },
                         &mut self.selected,
                     );
                     self.dirty = true;

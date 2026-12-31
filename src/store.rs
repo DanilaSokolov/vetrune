@@ -394,7 +394,7 @@ impl Store {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if let Some(cmd) = setup {
                         if ui
-                            .add(theme::palette().secondary(tr("Copy command")))
+                            .add(vetrune_ui::action(tr("Copy command")))
                             .clicked()
                         {
                             ui.ctx().copy_text(cmd.clone());
@@ -409,7 +409,10 @@ impl Store {
                     ) {
                         proceed = true;
                     }
-                    if ui.add(theme::palette().secondary(tr("Cancel"))).clicked() {
+                    if ui
+                        .add(vetrune_ui::action(tr("Cancel")))
+                        .clicked()
+                    {
                         ui.close();
                     }
                 });
@@ -493,7 +496,7 @@ impl Store {
                             .add_enabled_ui(!secret.is_empty(), |ui| primary(ui, tr("Install")))
                             .inner
                             || (enter && !secret.is_empty());
-                        if ui.add(theme::palette().secondary(tr("Cancel"))).clicked() {
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                             ui.close();
                         }
                     });
@@ -679,7 +682,7 @@ impl Store {
                     if ui
                         .add_enabled(
                             self.transaction.is_none() && self.forgetting.is_none(),
-                            theme::palette().secondary(tr("store.auth.forget")),
+                            vetrune_ui::action(tr("store.auth.forget")),
                         )
                         .clicked()
                     {
@@ -737,10 +740,7 @@ impl Store {
             }
             if show_switch
                 && ui
-                    .add_sized(
-                        [ui.available_width(), 30.],
-                        theme::palette().secondary(switch),
-                    )
+                    .add_sized([ui.available_width(), 32.], vetrune_ui::action(switch))
                     .clicked()
             {
                 if let Some(panel) = self.updates.as_mut() {
@@ -777,10 +777,7 @@ impl Store {
             if ui
                 .add_enabled(
                     self.pending.is_none(),
-                    theme::palette()
-                        .primary(tr("Search"))
-                        .corner_radius(14)
-                        .min_size(vec2(73., 29.)),
+                    theme::palette().primary_action(tr("Search")),
                 )
                 .clicked()
                 || enter
@@ -883,7 +880,7 @@ impl Store {
                 }];
                 let r = rect.shrink2(vec2(5., 1.));
                 let button =
-                    Rect::from_center_size(r.right_center() - vec2(61., 0.), vec2(116., 30.));
+                    Rect::from_center_size(r.right_center() - vec2(61., 0.), vec2(116., 32.));
                 let h = ui.interact(
                     Rect::from_min_max(r.min, r.max - vec2(127., 0.)),
                     ui.id().with(("copy", &pkg.source, &pkg.name)),
@@ -1010,23 +1007,15 @@ impl Store {
                     let enabled = self.transaction.is_none()
                         && self.forgetting.is_none()
                         && !self.updates.as_ref().is_some_and(|p| p.upgrading());
-                    let b = Button::new(RichText::new(tr("Install")).size(14.).strong().color(
-                        if enabled {
-                            theme::accent()
-                        } else {
-                            Color32::GRAY
-                        },
-                    ))
-                    .fill(theme::accent().gamma_multiply(0.10))
-                    .stroke(Stroke::NONE)
-                    .corner_radius(15)
-                    .min_size(button.size())
-                    .sense(if enabled {
-                        Sense::click()
-                    } else {
-                        Sense::hover()
+                    let response = ui.add_enabled_ui(enabled, |ui| {
+                        ui.place(
+                            button,
+                            theme::palette()
+                                .primary_action(RichText::new(tr("Install")).size(14.).strong())
+                                .min_size(button.size()),
+                        )
                     });
-                    if ui.place(button, b).clicked() && enabled {
+                    if response.inner.clicked() {
                         self.install_method = installer::preferred_method(self.distro);
                         self.reuse = self.credentials.mode();
                         self.credential_warning = None;
@@ -1183,9 +1172,8 @@ impl eframe::App for Store {
 fn primary(ui: &mut Ui, title: &str) -> bool {
     ui.add(
         theme::palette()
-            .primary(RichText::new(title).strong())
-            .corner_radius(15)
-            .min_size(vec2(114., 30.)),
+            .primary_action(RichText::new(title).strong())
+            .min_size(vec2(114., 32.)),
     )
     .clicked()
 }

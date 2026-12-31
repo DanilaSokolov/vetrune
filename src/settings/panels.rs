@@ -99,7 +99,7 @@ impl Panels {
             if ui
                 .add_enabled(
                     self != &Self::default(),
-                    theme::palette().secondary(tr("panels.reset")),
+                    vetrune_ui::action(tr("panels.reset")),
                 )
                 .clicked()
             {
@@ -245,7 +245,7 @@ impl Panels {
         if ui
             .add_enabled(
                 *self != defaults || *magnify != theme_magnify,
-                palette.secondary(tr("panels.reset_dock")),
+                vetrune_ui::action(tr("panels.reset_dock")),
             )
             .clicked()
         {

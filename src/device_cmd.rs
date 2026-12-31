@@ -80,3 +80,65 @@ pub(crate) fn run(
 pub(crate) fn run(_: &str, _: &[&str], _: Option<&[u8]>, _: u64) -> Result<String, String> {
     Err(crate::i18n::tr("device.linux").into())
 }
+
+// One subscription per visible device panel. Dropping the receiver interrupts a
+// blocked read and drops the child process, including on window close.
+#[cfg(target_os = "linux")]
+pub(crate) fn subscribe(
+    ctx: eframe::egui::Context,
+    program: &'static str,
+    argument: &'static str,
+    accept: fn(&str) -> bool,
+) -> Option<async_channel::Receiver<()>> {
+    use async_process::{Command, Stdio};
+    use futures_lite::{AsyncBufReadExt, StreamExt, future, io::BufReader};
+    use std::os::unix::process::CommandExt;
+
+    let (tx, rx) = async_channel::bounded(1);
+    std::thread::Builder::new()
+        .name(format!("vetrune-{program}-events"))
+        .spawn(move || {
+            let listen = async {
+                let parent = std::process::id() as libc::pid_t;
+                let mut command = std::process::Command::new(program);
+                // Closing the entire app can end the subscription thread before
+                // its futures drop. Also cover a parent exit just before prctl.
+                // SAFETY: no allocation or locking between fork and exec.
+                unsafe {
+                    command.pre_exec(move || {
+                        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        if libc::getppid() != parent {
+                            return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                        }
+                        Ok(())
+                    });
+                }
+                let mut child = Command::from(command)
+                    .arg(argument)
+                    .env("LC_ALL", "C")
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .kill_on_drop(true)
+                    .spawn()?;
+                let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+                while let Some(line) = lines.next().await {
+                    if accept(&line?) && tx.try_send(()).is_ok() {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(80));
+                    }
+                }
+                Ok::<_, std::io::Error>(())
+            };
+            let _ = async_io::block_on(future::or(listen, async {
+                tx.closed().await;
+                Ok(())
+            }));
+            if tx.close() {
+                ctx.request_repaint();
+            }
+        })
+        .ok()?;
+    Some(rx)
+}

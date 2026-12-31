@@ -143,7 +143,7 @@ struct CursorSurface {
 // cursor ioctls, without taking over the primary plane from Vulkan WSI.
 #[allow(deprecated)]
 impl CursorSurface {
-    fn new(card: &Card, output: &Output, icon: CursorIcon) -> io::Result<Self> {
+    fn new(card: &Card, output: &Output, icon: CursorIcon, scale: f64) -> io::Result<Self> {
         // WSI can pick a different route than the one selected by KMS.
         // Never install a pointer on another display's CRTC.
         let encoder = card
@@ -164,8 +164,7 @@ impl CursorSurface {
             dimension(DriverCapability::CursorWidth),
             dimension(DriverCapability::CursorHeight),
         );
-        let (w, h) = output.mode.size();
-        let scale = crate::display::scale(w.into(), h.into());
+        let scale = scale as f32;
         let mut surface = Self {
             card: card.clone(),
             crtc: output.crtc,
@@ -287,7 +286,8 @@ impl Cursors {
         &mut self,
         devices: &Devices,
         modes: &[Output],
-        pos: Option<(i32, i32)>,
+        waylands: &[smithay::output::Output],
+        pos: Option<(f64, f64)>,
         icon: CursorIcon,
     ) -> bool {
         // Mirror destinations share the software pointer with the primary
@@ -297,10 +297,24 @@ impl Cursors {
         }
         let active = pos.and_then(|(x, y)| {
             modes.iter().find_map(|output| {
-                let (w, h) = output.mode.size();
-                let (dx, dy) = (x - output.position.0, y - output.position.1);
-                ((0..i32::from(w)).contains(&dx) && (0..i32::from(h)).contains(&dy))
-                    .then_some((output, (dx, dy)))
+                let smithay = waylands
+                    .iter()
+                    .find(|screen| screen.name() == output.name)?;
+                let mode = smithay.current_mode()?;
+                let scale = smithay.current_scale().fractional_scale();
+                let location = smithay.current_location();
+                let width = (f64::from(mode.size.w) / scale).ceil();
+                let height = (f64::from(mode.size.h) / scale).ceil();
+                let dx = x - f64::from(location.x);
+                let dy = y - f64::from(location.y);
+                if !(0.0..width).contains(&dx) || !(0.0..height).contains(&dy) {
+                    return None;
+                }
+                Some((
+                    output,
+                    ((dx * scale).round() as i32, (dy * scale).round() as i32),
+                    scale,
+                ))
             })
         });
         match self.place(devices, active, icon) {
@@ -317,30 +331,36 @@ impl Cursors {
     fn place(
         &mut self,
         devices: &Devices,
-        active: Option<(&Output, (i32, i32))>,
+        active: Option<(&Output, (i32, i32), f64)>,
         icon: CursorIcon,
     ) -> io::Result<()> {
         for surface in &mut self.surfaces {
-            if active.is_none_or(|(output, _)| {
+            if active.is_none_or(|(output, _, _)| {
                 output.crtc != surface.crtc
                     || !Rc::ptr_eq(&devices.get(output).card.0, &surface.card.0)
             }) {
                 surface.place(None)?;
             }
         }
-        let Some((output, position)) = active else {
+        let Some((output, position, scale)) = active else {
             return Ok(());
         };
         let card = &devices.get(output).card;
-        if let Some(surface) = self
+        if let Some(index) = self
             .surfaces
-            .iter_mut()
-            .find(|s| s.crtc == output.crtc && Rc::ptr_eq(&s.card.0, &card.0))
+            .iter()
+            .position(|s| s.crtc == output.crtc && Rc::ptr_eq(&s.card.0, &card.0))
         {
-            surface.set_icon(icon)?;
-            return surface.place(Some(position));
+            if (self.surfaces[index].scale - scale as f32).abs() <= f32::EPSILON {
+                let surface = &mut self.surfaces[index];
+                surface.set_icon(icon)?;
+                return surface.place(Some(position));
+            }
+            // A live fractional-scale change needs a buffer with the new
+            // hotspot and dimensions. Drop the old plane before recreating it.
+            drop(self.surfaces.remove(index));
         }
-        let mut surface = CursorSurface::new(card, output, icon)?;
+        let mut surface = CursorSurface::new(card, output, icon, scale)?;
         surface.place(Some(position))?;
         eprintln!("Vetrune DRM: hardware cursor on {}", output.name);
         self.surfaces.push(surface);

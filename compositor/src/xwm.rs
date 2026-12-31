@@ -22,12 +22,14 @@ use crate::Smallvil;
 struct ManagedX11Window {
     map_requested: Cell<bool>,
     mapped: Cell<bool>,
+    initial_popup: Cell<Option<smithay::utils::Point<i32, Logical>>>,
 }
 
 fn managed_window(surface: &X11Surface) {
     surface.user_data().insert_if_missing(|| ManagedX11Window {
         map_requested: Cell::new(false),
         mapped: Cell::new(false),
+        initial_popup: Cell::new(None),
     });
 }
 
@@ -36,6 +38,24 @@ fn managed_data(surface: &X11Surface) -> Option<&ManagedX11Window> {
 }
 
 impl Smallvil {
+    // Smithay 0.7 divides by the integer part of client_scale only in
+    // CreateNotify. Subsequent ConfigureNotify events already use f64.
+    #[cfg(target_os = "linux")]
+    fn initial_x11_geometry(&self, window: &X11Surface) -> Option<Rectangle<i32, Logical>> {
+        let scale = self.xserver.as_ref()?.scale();
+        if scale.fract() == 0. {
+            return None;
+        }
+        let mut logical: Rectangle<i32, Logical> = window
+            .geometry()
+            .to_f64()
+            .upscale(scale.floor() / scale)
+            .to_i32_round();
+        logical.size.w = logical.size.w.max(1);
+        logical.size.h = logical.size.h.max(1);
+        Some(logical)
+    }
+
     fn x11_window(&self, surface: &X11Surface) -> Option<Window> {
         self.space
             .elements()
@@ -72,8 +92,13 @@ impl Smallvil {
         let window = self
             .x11_window(surface)
             .unwrap_or_else(|| Window::new_x11_window(surface.clone()));
-        self.space
-            .map_element(window.clone(), surface.geometry().loc, activate);
+        self.space.map_element(
+            window.clone(),
+            data.initial_popup
+                .get()
+                .unwrap_or_else(|| surface.geometry().loc),
+            activate,
+        );
         if activate {
             self.focus_window(&window);
         }
@@ -276,11 +301,23 @@ impl XwmHandler for Smallvil {
 
     fn new_window(&mut self, _xwm: XwmId, window: X11Surface) {
         managed_window(&window);
+        #[cfg(target_os = "linux")]
+        if let Some(logical) = self.initial_x11_geometry(&window) {
+            if let Err(err) = window.configure(logical) {
+                eprintln!("X11 initial geometry: {err:?}");
+            }
+        }
         self.pending_frame = true;
     }
 
     fn new_override_redirect_window(&mut self, _xwm: XwmId, window: X11Surface) {
         managed_window(&window);
+        // An override-redirect popup cannot be reconfigured by the WM.
+        #[cfg(target_os = "linux")]
+        if let Some(data) = managed_data(&window) {
+            data.initial_popup
+                .set(self.initial_x11_geometry(&window).map(|r| r.loc));
+        }
         self.pending_frame = true;
     }
 
@@ -348,6 +385,9 @@ impl XwmHandler for Smallvil {
         geometry: Rectangle<i32, Logical>,
         _above: Option<u32>,
     ) {
+        if let Some(data) = managed_data(&window) {
+            data.initial_popup.set(None);
+        }
         if let Some(managed) = self.x11_window(&window) {
             if self.space.element_location(&managed).is_some() {
                 self.space.map_element(managed, geometry.loc, false);

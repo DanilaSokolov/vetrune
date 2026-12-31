@@ -6,7 +6,7 @@ device.linux	Requires a Linux session
 device.sound	Sound
 device.bluetooth_settings	Bluetooth settings
 device.mixer	Open mixer
-device.network	Network profiles
+device.network	Network
 proxy.title	Proxy
 proxy.mode	Connection mode
 proxy.direct	Direct
@@ -31,7 +31,9 @@ vpn.text	Paste configuration
 vpn.config	Configuration including keys (hidden)
 vpn.interface	Profile name (up to 15 characters)
 vpn.invalid_interface	Use up to 15 letters, digits, dashes, dots or underscores. Start with a letter or digit.
-vpn.warning	Only import trusted configurations. NetworkManager saves the profile and may activate it automatically. WireGuard uses the file name as the interface name.
+vpn.warning	Only use settings from a trusted source. The VPN may connect immediately after import.
+vpn.wg_filename	WireGuard uses the file name as the interface name.
+vpn.edit_title	Connection settings
 vpn.invalid_file	Select a readable local configuration file.
 vpn.import_failed	Import failed. Check the configuration, WireGuard interface name or NetworkManager OpenVPN plugin.
 vpn.changed	Profile changed. Refresh the list and try again.
@@ -54,3 +56,9 @@ vpn.dns6	IPv6 DNS
 vpn.dns_hint	Separate DNS addresses with commas.
 vpn.invalid_dns	Check the DNS server addresses.
 vpn.save	Save profile
+vpn.inactive	Disconnected
+vpn.file_hint	Choose a VPN file (.conf or .ovpn)
+vpn.path	File path
+vpn.format	Connection type
+vpn.unknown_format	Could not identify this profile. Choose WireGuard or OpenVPN under Advanced.
+vpn.imported	VPN profile added.

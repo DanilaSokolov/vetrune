@@ -1,13 +1,18 @@
 mixer.title	Аудиомикшер
 mixer.output	Вывод
+mixer.microphone	Микрофон
 mixer.outputs	Устройства вывода
 mixer.inputs	Устройства ввода
+mixer.additional	Дополнительно
+mixer.ports	Порты
 mixer.applications	Приложения
 mixer.profiles	Профили устройств
 mixer.default	Устройство по умолчанию
 mixer.refresh	Обновить
 mixer.no_outputs	Нет устройств вывода
-mixer.no_devices	Нет аудиоустройств
+mixer.no_mics	Нет микрофонов
+mixer.choose	Выберите устройство
+mixer.all_inputs	Источник записи по умолчанию
 mixer.no_streams	Нет активных потоков приложений
 mixer.recording	Запись
 mixer.no_recordings	Нет активных потоков записи

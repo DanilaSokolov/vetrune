@@ -134,7 +134,7 @@ impl Panel {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(tr("power.capabilities_heading"));
                 refresh = ui
-                    .add_enabled(!busy, theme::palette().secondary(tr("Refresh")))
+                    .add_enabled(!busy, vetrune_ui::action(tr("Refresh")))
                     .clicked();
             });
             if self.data.is_none()
@@ -275,7 +275,7 @@ impl Panel {
                             ("power.restore_auto", "auto")
                         };
                         if ui
-                            .add_enabled(enabled, theme::palette().secondary(tr(label)))
+                            .add_enabled(enabled, vetrune_ui::action(tr(label)))
                             .clicked()
                         {
                             command = Some(vec!["fan".into(), fan.id.clone(), action.into()]);
@@ -350,13 +350,8 @@ fn select<'a>(
 }
 
 fn apply(ui: &mut Ui, enabled: bool) -> bool {
-    ui.add_enabled(
-        enabled,
-        theme::palette()
-            .primary(tr("Apply"))
-            .min_size(egui::vec2(105., 27.)),
-    )
-    .clicked()
+    ui.add_enabled(enabled, theme::palette().primary_action(tr("Apply")))
+        .clicked()
 }
 
 fn mhz(khz: f64) -> String {

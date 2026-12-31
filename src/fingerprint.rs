@@ -294,7 +294,7 @@ impl FingerprintSettings {
                     }
                     ui.label(crate::i18n::tr("No fingerprint reader found"));
                     if ui
-                        .add(crate::theme::palette().primary(crate::i18n::tr("fp_refresh")))
+                        .add(crate::theme::palette().primary_action(crate::i18n::tr("fp_refresh")))
                         .clicked()
                     {
                         self.message = None;
@@ -308,7 +308,7 @@ impl FingerprintSettings {
                 if ui
                     .add_enabled(
                         !self.loading,
-                        crate::theme::palette().primary(crate::i18n::tr("fp_refresh")),
+                        crate::theme::palette().primary_action(crate::i18n::tr("fp_refresh")),
                     )
                     .clicked()
                 {
@@ -392,7 +392,8 @@ impl FingerprintSettings {
                     if ui
                         .add_enabled(
                             !active && !already,
-                            crate::theme::palette().primary(crate::i18n::tr("Add fingerprint")),
+                            crate::theme::palette()
+                                .primary_action(crate::i18n::tr("Add fingerprint")),
                         )
                         .clicked()
                     {
@@ -405,7 +406,7 @@ impl FingerprintSettings {
                     if active
                         && self.operation == Some(Operation::Enroll)
                         && ui
-                            .add(crate::theme::palette().secondary(crate::i18n::tr("Cancel")))
+                            .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
                             .clicked()
                     {
                         self.cancel();
@@ -459,7 +460,7 @@ impl FingerprintSettings {
                     if ui
                         .add_enabled(
                             !active && !self.fingers.is_empty(),
-                            crate::theme::palette().primary(crate::i18n::tr("Verify")),
+                            crate::theme::palette().primary_action(crate::i18n::tr("Verify")),
                         )
                         .clicked()
                     {
@@ -473,7 +474,7 @@ impl FingerprintSettings {
                     if active
                         && self.operation == Some(Operation::Verify)
                         && ui
-                            .add(crate::theme::palette().secondary(crate::i18n::tr("Cancel")))
+                            .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
                             .clicked()
                     {
                         self.cancel();
@@ -483,12 +484,12 @@ impl FingerprintSettings {
                     ui.add_space(6.);
                     let mut delete = None;
                     for finger in &self.fingers {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.label(Self::display_finger(finger));
                             if ui
                                 .add_enabled(
                                     self.operation.is_none(),
-                                    crate::theme::palette().secondary(crate::i18n::tr("Remove")),
+                                    vetrune_ui::action(crate::i18n::tr("Remove")),
                                 )
                                 .clicked()
                             {
@@ -507,14 +508,17 @@ impl FingerprintSettings {
                         );
                         ui.horizontal(|ui| {
                             if ui
-                                .add(crate::theme::palette().destructive(crate::i18n::tr("Remove")))
+                                .add(
+                                    crate::theme::palette()
+                                        .destructive_action(crate::i18n::tr("Remove")),
+                                )
                                 .clicked()
                             {
                                 self.confirm_delete = None;
                                 self.start(Action::Delete(finger), Operation::Delete, ctx);
                             }
                             if ui
-                                .add(crate::theme::palette().secondary(crate::i18n::tr("Cancel")))
+                                .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
                                 .clicked()
                             {
                                 self.confirm_delete = None;

@@ -1,4 +1,26 @@
 terminal.title	Настройки Терминала
+terminal.local	Локально
+terminal.profiles	Подключения
+terminal.profiles_hint	SSH и контейнеры. При первом подключении сверьте отпечаток ключа с владельцем сервера.
+terminal.connect	Подключить
+terminal.open_in_files	Открыть в Файлах
+terminal.remove	Удалить
+terminal.add_profile	Добавить подключение
+terminal.new_profile	Новое подключение
+terminal.profile_name	Название
+terminal.profile_kind	Тип
+terminal.profile_target	Хост или контейнер
+terminal.profile_user	Пользователь
+terminal.profile_port	Порт
+terminal.profile_color	Цвет
+terminal.ssh	SSH
+terminal.container	Контейнер
+terminal.profile.target_required	Укажите имя хоста или контейнера.
+terminal.profile.ssh_missing	OpenSSH не найден.
+terminal.profile.container_missing	Docker или Podman не найден.
+terminal.profile.not_found	Сохранённое подключение не найдено.
+terminal.profile.launch_failed	Не удалось открыть новое окно терминала.
+terminal.profile.save_failed	Не удалось сохранить профили подключений.
 terminal.session	Сеанс
 terminal.style	Оформление
 terminal.config	Файл конфигурации

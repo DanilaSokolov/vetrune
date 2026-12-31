@@ -35,9 +35,11 @@ pub struct Output {
     pub(super) mirror: bool,
     pub(super) vrr: bool,
     pub(super) vrr_capable: bool,
+    /// Per-output logical UI scale in thousandths. `None` is automatic.
+    pub(super) scale_milli: Option<u32>,
     pub(crate) crtc: crtc::Handle,
-    /// Position in the logical DRM desktop.  The first connector starts at
-    /// the origin and additional connectors are laid out left-to-right.
+    /// Position in the physical DRM desktop. The fractional publish path
+    /// derives logical coordinates without changing this persisted layout.
     pub(crate) position: (i32, i32),
     /// All modes advertised by the connector. The selected mode is kept in
     /// mode, while this inventory is retained for display settings and
@@ -360,6 +362,7 @@ pub(super) fn describe(outputs: &[Output]) -> Vec<crate::monitors::Monitor> {
             mirror: output.mirror,
             vrr: output.vrr,
             vrr_capable: output.vrr_capable,
+            scale_milli: output.scale_milli,
             modes: output
                 .available_modes
                 .iter()
@@ -413,6 +416,12 @@ pub(super) fn configure(
                 )
             })?;
         let mut output = current.clone();
+        if setting
+            .scale_milli
+            .is_some_and(|scale| !(750..=3000).contains(&scale))
+        {
+            return Err(format!("invalid scale for {}", setting.name).into());
+        }
         if setting.automatic && mode.size() != current.recommended.size() {
             return Err(format!("stale automatic resolution for {}", setting.name).into());
         }
@@ -426,6 +435,7 @@ pub(super) fn configure(
         };
         output.mirror = setting.mirror;
         output.vrr = setting.vrr && !setting.mirror && output.vrr_capable;
+        output.scale_milli = setting.scale_milli;
         configured.push(output);
         used.insert(index);
     }
@@ -467,6 +477,7 @@ pub(super) fn same_configuration(a: &Output, b: &Output) -> bool {
         && a.mode == b.mode
         && a.mirror == b.mirror
         && a.vrr == b.vrr
+        && a.scale_milli == b.scale_milli
 }
 
 pub(super) fn mode_refresh(mode: Mode) -> u32 {
@@ -670,6 +681,7 @@ pub fn select_all(card: &Card) -> Result<Vec<Output>> {
                 mirror: false,
                 vrr: false,
                 vrr_capable: output_vrr_capable(card, info.handle(), crtc),
+                scale_milli: crate::display::override_tenths(),
                 crtc,
                 position: (0, 0),
                 available_modes,

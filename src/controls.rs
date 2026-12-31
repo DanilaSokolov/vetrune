@@ -180,7 +180,7 @@ impl Panel {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if busy {
                     ui.spinner();
-                } else if ui.button(tr("Refresh")).clicked() {
+                } else if ui.add(vetrune_ui::action(tr("Refresh"))).clicked() {
                     request = Some(k.read());
                 }
             });
@@ -218,12 +218,12 @@ impl Panel {
                     ui.horizontal(|ui| {
                         ui.strong(tr("Networks"));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button(tr("Scan")).clicked() {
+                            if ui.add(vetrune_ui::action(tr("Scan"))).clicked() {
                                 request = Some(Request::Radio(radios::Action::Scan));
                             }
                             if !compact
                                 && self.join.is_none()
-                                && ui.button(tr("network.hidden")).clicked()
+                                && ui.add(vetrune_ui::action(tr("network.hidden"))).clicked()
                             {
                                 self.join = Some(JoinForm::default());
                             }
@@ -266,7 +266,7 @@ impl Panel {
                     let mut cancel = false;
                     ui.horizontal_wrapped(|ui| {
                         let submit = ui
-                            .add_enabled(ready, theme::palette().primary(tr("Join network")))
+                            .add_enabled(ready, theme::palette().primary_action(tr("Join network")))
                             .clicked()
                             || (ready
                                 && field.lost_focus()
@@ -282,11 +282,13 @@ impl Panel {
                             }));
                         }
                         if let Some(id) = network_id
-                            && ui.button(tr("Use saved password")).clicked()
+                            && ui
+                                .add(vetrune_ui::action(tr("Use saved password")))
+                                .clicked()
                         {
                             request = Some(Request::Radio(radios::Action::Connect(id.clone())));
                         }
-                        cancel = ui.button(tr("Cancel")).clicked();
+                        cancel = ui.add(vetrune_ui::action(tr("Cancel"))).clicked();
                     });
                     if cancel {
                         self.join = None;
@@ -313,7 +315,10 @@ impl Panel {
                             ui.push_id(&e.id, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.vertical(|ui| {
-                                        ui.set_width((ui.available_width() - 115.).max(110.));
+                                        let scale = vetrune_ui::ActionButton::scale(ui);
+                                        ui.set_width(
+                                            (ui.available_width() - 118. * scale).max(110.),
+                                        );
                                         ui.add(
                                             Label::new(RichText::new(&e.name).strong()).truncate(),
                                         )
@@ -339,11 +344,11 @@ impl Panel {
                                     });
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         if ui
-                                            .button(tr(if e.connected {
+                                            .add(vetrune_ui::action(tr(if e.connected {
                                                 "Disconnect"
                                             } else {
                                                 "Connect"
-                                            }))
+                                            })))
                                             .clicked()
                                         {
                                             let requires_password = !e.connected

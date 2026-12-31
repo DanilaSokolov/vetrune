@@ -1,15 +1,103 @@
 use crate::{Palette, glyph, rgb};
 use egui::*;
 
+/// A text action. Keep icon buttons, menu entries and segmented controls compact.
+#[must_use = "Add the action with ui.add or ui.add_enabled"]
+pub struct ActionButton {
+    text: RichText,
+    fill: Option<Color32>,
+    minimum: Vec2,
+}
+
+/// A secondary action using the current egui interaction colors.
+pub fn action(text: impl Into<RichText>) -> ActionButton {
+    ActionButton {
+        text: text.into(),
+        fill: None,
+        minimum: Vec2::ZERO,
+    }
+}
+
+impl ActionButton {
+    /// Minimum footprint in logical points before any local font enlargement.
+    pub const MIN_SIZE: Vec2 = vec2(86., 32.);
+
+    /// Relative enlargement for controls sharing a row with action buttons.
+    /// The display scale is already included in egui's logical points.
+    pub fn scale(ui: &Ui) -> f32 {
+        (TextStyle::Button.resolve(ui.style()).size
+            / TextStyle::Button.resolve(&ui.ctx().style()).size)
+            .max(1.)
+    }
+
+    /// Reserve more space for a call to action or a fixed-width column.
+    pub fn min_size(mut self, size: Vec2) -> Self {
+        self.minimum = size;
+        self
+    }
+
+    fn filled(mut self, color: Color32) -> Self {
+        self.fill = Some(color);
+        self
+    }
+}
+
+impl Widget for ActionButton {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let scale = Self::scale(ui);
+        let minimum = self.minimum.max(Self::MIN_SIZE * scale);
+        let padding = vec2(12., 7.) * scale;
+        // Measure once before allocating the row so a wrapped toolbar moves
+        // the complete button to the next line. Reuse the galley for painting.
+        // Only elide labels wider than an entire row (e.g. notification
+        // actions supplied by external programs), not the remaining space.
+        let row_width = ui.max_rect().width().max(minimum.x);
+        let text = WidgetText::from(self.text).into_galley(
+            ui,
+            Some(TextWrapMode::Truncate),
+            row_width - 2. * padding.x,
+            TextStyle::Button,
+        );
+        let full_label = text.elided.then(|| text.text().to_owned());
+        let size = minimum.max(text.size() + 2. * padding);
+        let mut button = Button::new(WidgetText::Galley(text))
+            .wrap_mode(TextWrapMode::Extend)
+            .corner_radius(12. * scale);
+        if let Some(fill) = self.fill {
+            button = button.fill(fill).stroke(Stroke::NONE);
+        }
+        // add_sized centers both axes even in left-aligned or right-to-left
+        // layouts, retaining egui's native focus, access and disabled behavior.
+        let response = ui.add_sized(size, button);
+        if let Some(label) = full_label {
+            response.on_hover_text(label)
+        } else {
+            response
+        }
+    }
+}
+
 impl Palette {
-    /// A native egui button that can be sized and enabled by its caller.
-    pub fn primary(self, text: impl Into<RichText>) -> Button<'static> {
+    fn primary_text(self, text: impl Into<RichText>) -> RichText {
         let ink = if self.accent.intensity() > 0.66 {
             rgb(0x152238)
         } else {
             Color32::WHITE
         };
-        Button::new(text.into().color(ink))
+        text.into().color(ink)
+    }
+
+    pub fn primary_action(self, text: impl Into<RichText>) -> ActionButton {
+        action(self.primary_text(text)).filled(self.accent)
+    }
+
+    pub fn destructive_action(self, text: impl Into<RichText>) -> ActionButton {
+        action(text.into().color(Color32::WHITE)).filled(rgb(0xbf3433))
+    }
+
+    /// A native egui button that can be sized and enabled by its caller.
+    pub fn primary(self, text: impl Into<RichText>) -> Button<'static> {
+        Button::new(self.primary_text(text))
             .fill(self.accent)
             .stroke(Stroke::NONE)
             .corner_radius(12)

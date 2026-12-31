@@ -117,7 +117,7 @@ impl Panel {
                         if ui
                             .add_enabled(
                                 cap.suspend && self.worker.is_none(),
-                                Button::new(tr("power.suspend")),
+                                crate::theme::palette().primary_action(tr("power.suspend")),
                             )
                             .clicked()
                         {
@@ -126,7 +126,7 @@ impl Panel {
                         if ui
                             .add_enabled(
                                 cap.hibernate && self.worker.is_none(),
-                                Button::new(tr("power.hibernate")),
+                                crate::theme::palette().primary_action(tr("power.hibernate")),
                             )
                             .clicked()
                         {

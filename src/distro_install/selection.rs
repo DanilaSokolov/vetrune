@@ -123,13 +123,21 @@ pub struct Selection {
 
 impl Selection {
     pub fn new(debian: bool, live: bool, preview: bool, ctx: &Context) -> Self {
-        let os = if debian { crate::laptop::Os::Debian } else { crate::laptop::Os::Fedora };
+        let os = if debian {
+            crate::laptop::Os::Debian
+        } else {
+            crate::laptop::Os::Fedora
+        };
         let mut laptop = crate::laptop::Plan::new(os, preview);
         if live {
             laptop.fresh_install(os);
         }
         let gpus = if preview {
-            vec![Gpu { vendor: GpuVendor::Amd, vendor_id: 0x1002, device_id: 0x1681 }]
+            vec![Gpu {
+                vendor: GpuVendor::Amd,
+                vendor_id: 0x1002,
+                device_id: 0x1681,
+            }]
         } else {
             detect_gpus()
         };
@@ -138,7 +146,10 @@ impl Selection {
         let repaint = ctx.clone();
         std::thread::spawn(move || {
             let mut packages = if preview {
-                recommended(debian).iter().map(|name| name.to_string()).collect()
+                recommended(debian)
+                    .iter()
+                    .map(|name| name.to_string())
+                    .collect()
             } else {
                 query_repository(debian)
             };
@@ -483,7 +494,13 @@ impl Selection {
         }
         if self.loading.is_none() {
             self.laptop.seed(
-                |name| self.repository_available && self.catalog.binary_search_by(|p| p.as_str().cmp(name)).is_ok(),
+                |name| {
+                    self.repository_available
+                        && self
+                            .catalog
+                            .binary_search_by(|p| p.as_str().cmp(name))
+                            .is_ok()
+                },
                 &mut self.software,
             );
         }

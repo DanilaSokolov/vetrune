@@ -1,0 +1,39 @@
+nearby.title	Nearby devices
+nearby.send	Send to nearby device…
+nearby.choose	Choose file…
+nearby.drop	Or drag a file onto Nearby devices
+nearby.visible	Receive files for 10 minutes
+nearby.active	Visible on this network. Each file requires your approval.
+nearby.close	Close
+nearby.devices	Ready to receive
+nearby.offer	Send…
+nearby.receive	Incoming file
+nearby.outgoing	Send file
+nearby.compare	Compare this code on both screens. Continue only if the codes match and you recognize the other device.
+nearby.destination	The file will be saved in Downloads. Existing files will be kept.
+nearby.decline	Decline
+nearby.accept	Codes match, accept
+nearby.confirm	Codes match, send
+nearby.wait	Waiting for the other device…
+nearby.connecting	Connecting…
+nearby.saved	File received
+nearby.sent	File saved on the other device
+nearby.reveal	Show in Downloads
+nearby.none	Enable receiving on the other device and join the same Wi-Fi or wired network. Some guest and school networks isolate devices.
+nearby.no_lan	Connect to a local Wi-Fi or Ethernet network and refresh the list.
+nearby.bind	Unable to receive files. Check if another Files window is already receiving.
+nearby.discovery_failed	Could not search this network. Refresh the list or choose a different connection.
+nearby.invalid	Choose a local file outside the Trash.
+nearby.invalid_file	Choose a regular file up to 4 GiB with a valid name. Folders and symbolic links cannot be sent.
+nearby.invalid_destination	Cannot save to Downloads. Check access and available space.
+nearby.exists	Could not find a free name in Downloads. Existing files were kept.
+nearby.disconnected	The other device ended the connection.
+nearby.network	Connection lost. Check that both devices are still on the same local network.
+nearby.transfer	The other device did not confirm saving the file.
+nearby.protocol	The device did not respond as expected. Start a new transfer.
+nearby.declined	Transfer declined.
+nearby.timeout	Transfer timed out. Try again.
+nearby.cancelled	Transfer cancelled.
+nearby.expired	Visibility has expired. Enable receiving again if needed.
+nearby.secure	Could not establish a secure connection.
+nearby.changed	The file changed during transfer. Please send it again.

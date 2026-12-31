@@ -74,6 +74,13 @@ optdepends=(
     'arch-audit: security advisories in the update center'
     'reflector: rank HTTPS package mirrors'
     'networkmanager-openvpn: connect saved OpenVPN profiles'
+    'rclone>=1.60: mount SMB, SFTP and WebDAV places through FUSE'
+    'fuse3: FUSE support and fusermount3 for rclone mounts'
+    'nfs-utils: NFS mount helper for network places'
+    'cups: print server and CUPS administration'
+    'cups-filters: common print filters'
+    'sane: scanner backend and scanimage'
+    'poppler: PDF tools for preview and conversion'
     'bluez: Bluetooth service'
     'bluez-utils: Bluetooth controls'
     'brightnessctl: screen backlight'
@@ -137,6 +144,10 @@ DesktopNames=Vetrune
 Icon=vetrune
 SESSION
     install -Dm644 -t "$pkgdir/usr/lib/vetrune/share/applications" share/applications/*
+    install -Dm644 -t "$pkgdir/usr/share/applications" share/applications/vetrune-print.desktop
+    install -Dm644 -t "$pkgdir/usr/share/icons/hicolor/scalable/apps" share/icons/hicolor/scalable/apps/vetrune-print.svg
+    install -dm755 "$pkgdir/usr/bin"
+    ln -s /usr/lib/vetrune/bin/desktop "$pkgdir/usr/bin/vetrune-print"
     install -Dm644 share/systemd/user/vetrune-session.target "$pkgdir/usr/lib/systemd/user/vetrune-session.target"
     cp -a share/xdg-desktop-portal "$pkgdir/usr/share/"
     install -Dm644 share/xdg-desktop-portal/Vetrune "$pkgdir/etc/xdg/xdg-desktop-portal-wlr/Vetrune"

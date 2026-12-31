@@ -1,6 +1,6 @@
 //! A local greetd client. Authentication, account checks and privileges stay with PAM/greetd.
 use eframe::egui::Context;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     io::{self, Read, Write},
     os::unix::net::UnixStream,

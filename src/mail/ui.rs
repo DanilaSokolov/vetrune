@@ -6,11 +6,8 @@ use crate::{
 use chrono::{DateTime, Local};
 use vetrune_ui::frames;
 
-fn primary(text: &str) -> Button<'static> {
-    theme::palette()
-        .primary(RichText::new(text).size(14.))
-        .corner_radius(15)
-        .min_size(vec2(100., 31.))
+fn primary(text: &str) -> vetrune_ui::ActionButton {
+    theme::palette().primary_action(RichText::new(text).size(14.))
 }
 fn heading(value: &str) -> &str {
     if value.trim().is_empty() {
@@ -71,11 +68,16 @@ impl Mail {
                 vetrune_ui::window::resizable_frame(ui);
                 let r = ui.max_rect();
                 let compact = r.width() < 860.;
-                let split = r.left()
-                    + (r.width() * if compact { 0.32 } else { 0.355 }).clamp(
-                        if compact { 220. } else { 274. },
-                        if compact { 310. } else { 390. },
-                    );
+                let mut sidebar_width = (r.width() * if compact { 0.32 } else { 0.355 }).clamp(
+                    if compact { 220. } else { 274. },
+                    if compact { 310. } else { 390. },
+                );
+                // The workspace header shares a row with Compose and the
+                // three localized folder tabs need room below it.
+                if !self.setup {
+                    sidebar_width = sidebar_width.max(284.);
+                }
+                let split = r.left() + sidebar_width;
                 let top = r.top() + 27.;
                 let mut rail = r;
                 rail.max.x = split;
@@ -90,7 +92,8 @@ impl Mail {
                     FontId::proportional(16.),
                     rgb(0x20252c),
                 );
-                let drag = Rect::from_min_max(r.min + vec2(80., 0.), pos2(split - 113., top + 20.));
+                let drag_end = if self.setup { split } else { split - 119. };
+                let drag = Rect::from_min_max(r.min + vec2(80., 0.), pos2(drag_end, top + 20.));
                 vetrune_ui::window::drag_area(ui, drag, ui.id().with("drag"));
                 if let Some(error) = &self.fatal {
                     ui.centered_and_justified(|ui| {
@@ -116,7 +119,7 @@ impl Mail {
                 );
                 if self.failed_save {
                     line.colored_label(Color32::DARK_RED, tr("Save failed"));
-                    if line.button(tr("Retry")).clicked() {
+                    if line.add(vetrune_ui::action(tr("Retry"))).clicked() {
                         self.save();
                     }
                 } else if let Some((job, _)) = &self.job {
@@ -185,9 +188,8 @@ impl Mail {
             .add_enabled(
                 !busy,
                 theme::palette()
-                    .primary(tr("Open local mail"))
-                    .corner_radius(14)
-                    .min_size(vec2(160., 30.)),
+                    .primary_action(tr("Open local mail"))
+                    .min_size(vec2(160., 32.)),
             )
             .clicked()
         {
@@ -282,12 +284,16 @@ impl Mail {
                                 }
                                 self.start(ui.ctx(), Job::Connect);
                             }
-                            if !self.password.is_empty() && ui.button(tr("Cancel")).clicked() {
+                            if !self.password.is_empty()
+                                && ui.add(vetrune_ui::action(tr("Cancel"))).clicked()
+                            {
                                 self.secret.zeroize();
                                 self.setup = false;
                                 self.status = "";
                             }
-                            if !self.password.is_empty() && ui.button(tr("Disconnect")).clicked() {
+                            if !self.password.is_empty()
+                                && ui.add(vetrune_ui::action(tr("Disconnect"))).clicked()
+                            {
                                 self.disconnect();
                             }
                         });
@@ -302,7 +308,7 @@ impl Mail {
         let mut left = ui.new_child(UiBuilder::new().max_rect(rail.shrink2(vec2(12., 12.))));
         left.add_enabled_ui(!busy, |ui| {
             let button =
-                Rect::from_min_size(pos2(rail.right() - 119., rail.top() + 12.), vec2(106., 31.));
+                Rect::from_min_size(pos2(rail.right() - 119., rail.top() + 12.), vec2(106., 32.));
             if ui.put(button, primary(tr("Compose"))).clicked() {
                 self.compose(false);
             }
@@ -484,21 +490,9 @@ impl Mail {
         });
         let mut right = ui.new_child(UiBuilder::new().max_rect(pane));
         right.horizontal(|ui| {
-            let title = if online {
-                self.local.account.email.as_str()
-            } else {
-                tr("Offline")
-            };
-            let action_reserve = if online { 150. } else { 82. };
-            ui.add_sized(
-                [(ui.available_width() - action_reserve).max(48.), 28.],
-                Label::new(RichText::new(title).color(rgb(0x536379)).size(14.))
-                    .truncate()
-                    .halign(Align::Min),
-            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .add_enabled(!busy, Button::new(tr("Account")).corner_radius(12))
+                    .add_enabled(!busy, vetrune_ui::action(tr("Account")))
                     .clicked()
                     && self.save()
                 {
@@ -509,11 +503,22 @@ impl Mail {
                 }
                 if online
                     && ui
-                        .add_enabled(!busy, Button::new(tr("Refresh")).corner_radius(12))
+                        .add_enabled(!busy, vetrune_ui::action(tr("Refresh")))
                         .clicked()
                 {
                     self.start(ui.ctx(), Job::Refresh);
                 }
+                let title = if online {
+                    self.local.account.email.as_str()
+                } else {
+                    tr("Offline")
+                };
+                ui.add_sized(
+                    [ui.available_width(), 28.],
+                    Label::new(RichText::new(title).color(rgb(0x536379)).size(14.))
+                        .truncate()
+                        .halign(Align::Min),
+                );
             });
         });
         right.add_space(9.);
@@ -582,7 +587,10 @@ impl Mail {
                 if ui.add_enabled(ok, primary(tr("Send mail"))).clicked() {
                     self.confirm = Some(true);
                 }
-                if ui.button(tr("Delete")).clicked() {
+                if ui
+                    .add(theme::palette().destructive_action(tr("Delete")))
+                    .clicked()
+                {
                     self.confirm = Some(false);
                 }
             });
@@ -661,14 +669,17 @@ impl Mail {
                 ui.label(heading(&d.subject));
                 ui.add_space(10.);
                 ui.horizontal(|ui| {
-                    if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape))
+                    if ui.add(vetrune_ui::action(tr("Cancel"))).clicked()
+                        || ui.input(|i| i.key_pressed(Key::Escape))
                     {
                         self.confirm = None;
                     }
-                    if ui
-                        .add(primary(tr(if send { "Send mail" } else { "Delete" })))
-                        .clicked()
-                    {
+                    let confirm_action = if send {
+                        theme::palette().primary_action(tr("Send mail"))
+                    } else {
+                        theme::palette().destructive_action(tr("Delete"))
+                    };
+                    if ui.add(confirm_action).clicked() {
                         self.confirm = None;
                         if send {
                             self.start(ctx, Job::Send);
@@ -710,7 +721,7 @@ fn reading(
             ui.label(RichText::new(from).size(14.).strong());
             ui.horizontal(|ui| {
                 ui.weak(time(date, true));
-                if reply && ui.button(tr("Reply")).clicked() {
+                if reply && ui.add(vetrune_ui::action(tr("Reply"))).clicked() {
                     answer = true;
                 }
             });

@@ -1,7 +1,8 @@
 //! Bluetooth controls for Vetrune. Discovery and pairing run off the egui thread.
 
-use eframe::egui::{self, Button, Context, RichText, ScrollArea, Ui};
+use eframe::egui::{self, Context, RichText, ScrollArea, Ui};
 use std::{
+    collections::HashMap,
     sync::mpsc::{self, Receiver, TryRecvError},
     time::Duration,
 };
@@ -49,6 +50,7 @@ pub struct Bluetooth {
     pair_session: Option<agent::PairSession>,
     pair_prompt: Option<PairPrompt>,
     pair_notice: Option<String>,
+    search: String,
 }
 
 impl Bluetooth {
@@ -56,6 +58,7 @@ impl Bluetooth {
         self.visible = false;
         self.confirm_remove = None;
         self.confirm_pair = None;
+        self.search.clear();
         self.cancel_pairing();
     }
 
@@ -78,7 +81,7 @@ impl Bluetooth {
                 ui.spinner();
             }
             if ui
-                .add_enabled(!self.busy, Button::new(crate::i18n::tr("Refresh")))
+                .add_enabled(!self.busy, vetrune_ui::action(crate::i18n::tr("Refresh")))
                 .clicked()
             {
                 self.start(ui.ctx(), Job::Refresh);
@@ -101,7 +104,10 @@ impl Bluetooth {
         ui.horizontal(|ui| {
             if !compact
                 && ui
-                    .add_enabled(!self.busy && powered, Button::new(crate::i18n::tr("Scan")))
+                    .add_enabled(
+                        !self.busy && powered,
+                        vetrune_ui::action(crate::i18n::tr("Scan")),
+                    )
                     .clicked()
             {
                 self.start(ui.ctx(), Job::Scan);
@@ -122,77 +128,171 @@ impl Bluetooth {
             .max_height(if compact { 230. } else { 430. })
             .auto_shrink([false, true])
             .show(ui, |ui| {
+                let mut name_counts = HashMap::new();
+                for device in &snapshot.devices {
+                    *name_counts
+                        .entry(device.name.to_lowercase())
+                        .or_insert(0_usize) += 1;
+                }
+                let mut devices = snapshot.devices;
+                let search_enabled = !compact && devices.len() >= 8;
+                if search_enabled {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.search)
+                            .desired_width(ui.available_width())
+                            .hint_text(crate::i18n::tr("Search devices")),
+                    );
+                    let query = self.search.trim().to_lowercase();
+                    if !query.is_empty() {
+                        devices.retain(|device| device.name.to_lowercase().contains(&query));
+                    }
+                }
                 if compact {
                     ui.weak(crate::i18n::tr("bluetooth.from_settings"));
-                } else if snapshot.devices.is_empty() {
-                    ui.weak(crate::i18n::tr("No Bluetooth devices found"));
+                    for device in devices {
+                        if device.paired || device.connected {
+                            let duplicate = name_counts
+                                .get(&device.name.to_lowercase())
+                                .is_some_and(|count| *count > 1);
+                            self.device_row(ui, device, compact, duplicate);
+                        }
+                    }
+                    return;
                 }
-                for device in snapshot.devices {
-                    if !compact || device.paired || device.connected {
-                        self.device_row(ui, device, compact);
+                if devices.is_empty() {
+                    ui.weak(crate::i18n::tr(
+                        if search_enabled && !self.search.trim().is_empty() {
+                            "No matching Bluetooth devices"
+                        } else {
+                            "No Bluetooth devices found"
+                        },
+                    ));
+                    return;
+                }
+                let mut connected = Vec::new();
+                let mut saved = Vec::new();
+                let mut new = Vec::new();
+                for device in devices {
+                    if device.connected {
+                        connected.push(device);
+                    } else if device.paired {
+                        saved.push(device);
+                    } else {
+                        new.push(device);
+                    }
+                }
+                for (title, group) in [
+                    ("Connected devices", connected),
+                    ("Saved devices", saved),
+                    ("New devices", new),
+                ] {
+                    if group.is_empty() {
+                        continue;
+                    }
+                    ui.strong(crate::i18n::tr(title));
+                    for device in group {
+                        let duplicate = name_counts
+                            .get(&device.name.to_lowercase())
+                            .is_some_and(|count| *count > 1);
+                        self.device_row(ui, device, compact, duplicate);
                     }
                 }
             });
     }
 
-    fn device_row(&mut self, ui: &mut Ui, device: Device, compact: bool) {
+    fn device_row(&mut self, ui: &mut Ui, device: Device, compact: bool, duplicate_name: bool) {
         ui.push_id(&device.address, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width((ui.available_width() - 190.).max(140.));
-                    ui.label(RichText::new(&device.name).strong());
-                    ui.small(format!(
-                        "{} · {}",
-                        device.address,
-                        if device.connected {
+                    let base_name = if device.name.trim().is_empty() {
+                        device.address.clone()
+                    } else {
+                        device.name.clone()
+                    };
+                    let name = if duplicate_name {
+                        format!("{} · {base_name}", short_address(&device.address))
+                    } else {
+                        base_name
+                    };
+                    ui.add(egui::Label::new(RichText::new(name).strong()).truncate())
+                        .on_hover_text(&device.address);
+                    if compact {
+                        ui.small(if device.connected {
                             crate::i18n::tr("Connected")
                         } else if device.paired {
                             crate::i18n::tr("Paired")
                         } else {
                             crate::i18n::tr("Discovered")
-                        }
-                    ));
+                        });
+                    }
                 });
                 if device.connected {
                     if ui
-                        .add_enabled(!self.busy, Button::new(crate::i18n::tr("Disconnect")))
+                        .add_enabled(
+                            !self.busy,
+                            crate::theme::palette().primary_action(crate::i18n::tr("Disconnect")),
+                        )
                         .clicked()
                     {
                         self.start(ui.ctx(), Job::Disconnect(device.address.clone()));
                     }
                 } else if device.paired {
                     if ui
-                        .add_enabled(!self.busy, Button::new(crate::i18n::tr("Connect")))
+                        .add_enabled(
+                            !self.busy,
+                            crate::theme::palette().primary_action(crate::i18n::tr("Connect")),
+                        )
                         .clicked()
                     {
                         self.start(ui.ctx(), Job::Connect(device.address.clone()));
                     }
                 } else if ui
-                    .add_enabled(!self.busy, Button::new(crate::i18n::tr("Pair")))
+                    .add_enabled(
+                        !self.busy,
+                        crate::theme::palette().primary_action(crate::i18n::tr("Pair")),
+                    )
                     .clicked()
                 {
                     self.confirm_pair = Some(device.clone());
                 }
-                if device.paired && !compact {
-                    let text = if device.trusted {
-                        crate::i18n::tr("Untrust")
-                    } else {
-                        crate::i18n::tr("Trust")
-                    };
-                    if ui.add_enabled(!self.busy, Button::new(text)).clicked() {
-                        self.start(
-                            ui.ctx(),
-                            Job::Trust(device.address.clone(), !device.trusted),
-                        );
-                    }
-                    if ui
-                        .add_enabled(!self.busy, Button::new(crate::i18n::tr("Forget")))
-                        .clicked()
-                    {
-                        self.confirm_remove = Some(device.clone());
-                    }
-                }
             });
+            if !compact {
+                ui.collapsing(crate::i18n::tr("Details"), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(
+                            egui::Label::new(RichText::new(&device.address).monospace()).truncate(),
+                        )
+                        .on_hover_text(&device.address);
+                        if device.paired {
+                            let text = if device.trusted {
+                                crate::i18n::tr("Untrust")
+                            } else {
+                                crate::i18n::tr("Trust")
+                            };
+                            if ui
+                                .add_enabled(!self.busy, vetrune_ui::action(text))
+                                .clicked()
+                            {
+                                self.start(
+                                    ui.ctx(),
+                                    Job::Trust(device.address.clone(), !device.trusted),
+                                );
+                            }
+                            if ui
+                                .add_enabled(
+                                    !self.busy,
+                                    crate::theme::palette()
+                                        .destructive_action(crate::i18n::tr("Forget")),
+                                )
+                                .clicked()
+                            {
+                                self.confirm_remove = Some(device.clone());
+                            }
+                        }
+                    });
+                });
+            }
             ui.separator();
         });
     }
@@ -214,11 +314,17 @@ impl Bluetooth {
                     "Only pair a device you control. A PIN or confirmation may appear from BlueZ.",
                 ));
                 ui.horizontal(|ui| {
-                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                    if ui
+                        .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
+                        .clicked()
+                    {
                         self.confirm_pair = None;
                     }
                     if ui
-                        .add_enabled(!self.busy, Button::new(crate::i18n::tr("Pair")))
+                        .add_enabled(
+                            !self.busy,
+                            crate::theme::palette().primary_action(crate::i18n::tr("Pair")),
+                        )
                         .clicked()
                     {
                         self.confirm_pair = None;
@@ -241,7 +347,10 @@ impl Bluetooth {
                     .default_width(360.)
                     .show(ui.ctx(), |ui| {
                         ui.label(notice);
-                        if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        if ui
+                            .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
+                            .clicked()
+                        {
                             self.cancel_pairing();
                         }
                     });
@@ -285,13 +394,17 @@ impl Bluetooth {
                                 .hint_text(crate::i18n::tr("PIN")),
                         );
                         ui.horizontal(|ui| {
-                            if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                            if ui
+                                .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
+                                .clicked()
+                            {
                                 cancelled = true;
                             }
                             if ui
                                 .add_enabled(
                                     valid_pin(&prompt.input),
-                                    Button::new(crate::i18n::tr("Continue")),
+                                    crate::theme::palette()
+                                        .primary_action(crate::i18n::tr("Continue")),
                                 )
                                 .clicked()
                             {
@@ -309,13 +422,17 @@ impl Bluetooth {
                                 .hint_text(crate::i18n::tr("Passkey")),
                         );
                         ui.horizontal(|ui| {
-                            if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                            if ui
+                                .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
+                                .clicked()
+                            {
                                 cancelled = true;
                             }
                             if ui
                                 .add_enabled(
                                     valid_passkey(&prompt.input),
-                                    Button::new(crate::i18n::tr("Continue")),
+                                    crate::theme::palette()
+                                        .primary_action(crate::i18n::tr("Continue")),
                                 )
                                 .clicked()
                             {
@@ -331,10 +448,19 @@ impl Bluetooth {
                             crate::i18n::tr("Confirm this passkey on both devices")
                         ));
                         ui.horizontal(|ui| {
-                            if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                            if ui
+                                .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
+                                .clicked()
+                            {
                                 cancelled = true;
                             }
-                            if ui.button(crate::i18n::tr("Confirm")).clicked() {
+                            if ui
+                                .add(
+                                    crate::theme::palette()
+                                        .primary_action(crate::i18n::tr("Confirm")),
+                                )
+                                .clicked()
+                            {
                                 decision = Some(agent::AgentDecision::Accept);
                             }
                         });
@@ -351,10 +477,19 @@ impl Bluetooth {
                             ));
                         }
                         ui.horizontal(|ui| {
-                            if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                            if ui
+                                .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
+                                .clicked()
+                            {
                                 cancelled = true;
                             }
-                            if ui.button(crate::i18n::tr("Allow")).clicked() {
+                            if ui
+                                .add(
+                                    crate::theme::palette()
+                                        .primary_action(crate::i18n::tr("Allow")),
+                                )
+                                .clicked()
+                            {
                                 decision = Some(agent::AgentDecision::Accept);
                             }
                         });
@@ -389,11 +524,17 @@ impl Bluetooth {
                 ));
                 ui.monospace(&device.address);
                 ui.horizontal(|ui| {
-                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                    if ui
+                        .add(vetrune_ui::action(crate::i18n::tr("Cancel")))
+                        .clicked()
+                    {
                         self.confirm_remove = None;
                     }
                     if ui
-                        .add_enabled(!self.busy, Button::new(crate::i18n::tr("Forget")))
+                        .add_enabled(
+                            !self.busy,
+                            crate::theme::palette().destructive_action(crate::i18n::tr("Forget")),
+                        )
                         .clicked()
                     {
                         self.confirm_remove = None;
@@ -524,6 +665,12 @@ fn request_address(request: &agent::AgentRequest) -> &str {
         | agent::AgentRequest::RequestAuthorization { address }
         | agent::AgentRequest::AuthorizeService { address, .. } => address,
     }
+}
+
+fn short_address(address: &str) -> String {
+    let mut parts = address.rsplit(':').take(2).collect::<Vec<_>>();
+    parts.reverse();
+    parts.join(":")
 }
 
 fn valid_pin(pin: &str) -> bool {

@@ -121,7 +121,7 @@ impl Panel {
     }
     fn actions(&mut self, ui: &mut Ui, working: bool, current: bool) {
         if ui
-            .add_enabled(!working, theme::palette().secondary(tr("updates.check")))
+            .add_enabled(!working, vetrune_ui::action(tr("updates.check")))
             .clicked()
         {
             self.check(ui.ctx());
@@ -130,7 +130,7 @@ impl Panel {
         if ui
             .add_enabled(
                 !working && current && self.error.is_none(),
-                theme::palette().primary(tr("updates.upgrade")),
+                theme::palette().primary_action(tr("updates.upgrade")),
             )
             .clicked()
         {
@@ -138,24 +138,21 @@ impl Panel {
         }
         if updates::backend() == Some(updates::Backend::Apt)
             && ui
-                .add_enabled(!working, theme::palette().secondary(tr("updates.refresh")))
+                .add_enabled(!working, vetrune_ui::action(tr("updates.refresh")))
                 .clicked()
         {
             self.upgrade(ui.ctx(), "--refresh-apt");
         }
         if updates::firmware_available()
             && ui
-                .add_enabled(!working, theme::palette().secondary(tr("updates.devices")))
+                .add_enabled(!working, vetrune_ui::action(tr("updates.devices")))
                 .clicked()
         {
             self.upgrade(ui.ctx(), "--firmware-check");
         }
         if updates::firmware_available()
             && ui
-                .add_enabled(
-                    !working,
-                    theme::palette().secondary(tr("updates.install_devices")),
-                )
+                .add_enabled(!working, vetrune_ui::action(tr("updates.install_devices")))
                 .clicked()
         {
             self.firmware_confirm = true;
@@ -164,7 +161,7 @@ impl Panel {
             && ui
                 .add_enabled(
                     !working && updates::paccache_available(),
-                    theme::palette().secondary(tr("updates.paccache")),
+                    vetrune_ui::action(tr("updates.paccache")),
                 )
                 .clicked()
         {
@@ -174,7 +171,7 @@ impl Panel {
             && ui
                 .add_enabled(
                     !working && updates::available(),
-                    theme::palette().secondary(tr("updates.reflector")),
+                    vetrune_ui::action(tr("updates.reflector")),
                 )
                 .clicked()
         {
@@ -564,11 +561,14 @@ impl Panel {
                     ui.label(tr("updates.devices.warn"));
                     ui.monospace("fwupdmgr update");
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button(tr("Cancel")).clicked() {
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                             self.firmware_confirm = false;
                         }
                         if ui
-                            .add_enabled(!working, theme::palette().primary(tr("updates.continue")))
+                            .add_enabled(
+                                !working,
+                                theme::palette().primary_action(tr("updates.continue")),
+                            )
                             .clicked()
                         {
                             self.firmware_confirm = false;
@@ -591,11 +591,11 @@ impl Panel {
                     ui.label(tr("updates.paccache.keep"));
                     ui.add_space(10.);
                     ui.horizontal_wrapped(|ui| {
-                        if ui.button(tr("Cancel")).clicked() {
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                             self.paccache_confirm = false;
                         }
                         if ui
-                            .add(theme::palette().primary(tr("updates.continue")))
+                            .add(theme::palette().primary_action(tr("updates.continue")))
                             .clicked()
                         {
                             self.paccache_confirm = false;

@@ -73,6 +73,8 @@ install_runtime() {
     install -m 0755 "$root/linux/session" "$staging/usr/lib/vetrune/session"
     install -m 0644 "$root/themes/Iris/theme.json" "$staging/usr/lib/vetrune/themes/Iris/theme.json"
     install -m 0644 "$root/src/vetrune.svg" "$staging/usr/share/icons/hicolor/scalable/apps/vetrune.svg"
+    install -m 0644 "$root/share/icons/hicolor/scalable/apps/vetrune-print.svg" \
+        "$staging/usr/share/icons/hicolor/scalable/apps/vetrune-print.svg"
     install -Dm644 "$root/share/systemd/user/vetrune-session.target" "$staging/usr/lib/systemd/user/vetrune-session.target"
     cp -a "$root/share/xdg-desktop-portal" "$staging/usr/share/"
     install -Dm644 "$root/share/xdg-desktop-portal/Vetrune" "$staging/etc/xdg/xdg-desktop-portal-wlr/Vetrune"
@@ -113,7 +115,7 @@ LAUNCHER
     chmod 0755 "$staging/usr/bin/vetrune-desktop"
 
     for app in vetrune-files vetrune-settings vetrune-terminal vetrune-apps vetrune-store \
-        vetrune-editor vetrune-monitor vetrune-calendar vetrune-notes vetrune-mail vetrune-teleport; do
+        vetrune-editor vetrune-monitor vetrune-calendar vetrune-notes vetrune-mail vetrune-print vetrune-teleport; do
         ln -s ../lib/vetrune/bin/desktop "$staging/usr/bin/$app"
     done
 }
@@ -134,7 +136,7 @@ Architecture: amd64
 Maintainer: Vetrune Desktop contributors
 Depends: coreutils, sudo, apt, curl, ca-certificates, dbus-daemon, dbus-bin, at-spi2-core, udisks2, xdg-desktop-portal, xdg-desktop-portal-wlr, cage, libdrm2, libinput10, libseat1, libudev1, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6, libxrandr2, libxtst6, xkb-data, libwayland-client0, libwayland-cursor0, libwayland-egl1, libegl1, libgl1, libgl1-mesa-dri, libvulkan1, mesa-vulkan-drivers | vulkan-icd, xauth, xdotool, xserver-xorg-core, xvfb, fonts-dejavu-core, util-linux, libglib2.0-0t64, libpam0g, libpam-modules, libpam-modules-bin, polkitd, pkexec, libpolkit-agent-1-0, xwayland, bluez, libspa-0.2-bluetooth, network-manager, network-manager-openvpn
 Recommends: pulseaudio-utils, upower, grim, slurp
-Suggests: pipewire, pipewire-pulse, wireplumber, pulseaudio, cups, cups-client, cups-filters, power-profiles-daemon, iw, brightnessctl, fwupd, mesa-utils, wayland-utils, x11-utils, fonts-noto-cjk, fonts-symbola, orca, fprintd, libpam-fprintd
+Suggests: pipewire, pipewire-pulse, wireplumber, pulseaudio, cups, cups-client, cups-ipp-utils, cups-filters, sane-utils, poppler-utils, power-profiles-daemon, iw, brightnessctl, fwupd, mesa-utils, wayland-utils, x11-utils, fonts-noto-cjk, fonts-symbola, orca, fprintd, libpam-fprintd, rclone (>= 1.60), fuse3, nfs-common, systemd
 Description: Vetrune native Linux desktop session
  A Rust-based Wayland desktop session with a DRM/KMS compositor,
  native applications and selectable monitor configuration.
@@ -228,8 +230,14 @@ Suggests:       pulseaudio
 Suggests:       cups
 Suggests:       cups-client
 Suggests:       cups-filters
+Suggests:       sane-backends
+Suggests:       poppler-utils
 Suggests:       power-profiles-daemon
 Suggests:       tuned-ppd
+Suggests:       rclone >= 1.60
+Suggests:       fuse3
+Suggests:       nfs-utils
+Suggests:       systemd
 Suggests:       iw
 Suggests:       grim
 Suggests:       slurp
@@ -268,6 +276,7 @@ cp -a payload/. %{buildroot}/
 /usr/share/xdg-desktop-portal/vetrune-portals.conf
 /usr/lib/systemd/user/vetrune-session.target
 /usr/share/icons/hicolor/scalable/apps/vetrune.svg
+/usr/share/icons/hicolor/scalable/apps/vetrune-print.svg
 %license /usr/share/licenses/vetrune-desktop/LICENSE
 %license /usr/share/licenses/vetrune-desktop/LICENSE-Smithay.txt
 /usr/share/doc/vetrune-desktop/copyright

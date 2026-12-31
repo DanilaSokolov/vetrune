@@ -14,3 +14,10 @@ Add to Dock	Закрепить в Dock
 Remove from Dock	Убрать из Dock
 Add to Desktop	Добавить на рабочий стол
 Remove from Desktop	Убрать с рабочего стола
+launcher.open_isolated	Открыть офлайн в изоляции
+launcher.offline_explanation	Отдельный домашний каталог, без сети и системной шины. Некоторые приложения могут не поддерживать этот режим.
+launcher.bwrap_missing	Bubblewrap не установлен.
+launcher.wayland_missing	Активный сокет Wayland недоступен.
+launcher.isolated_failed	Не удалось запустить приложение в изоляции.
+launcher.isolated_linux_only	Офлайн-изоляция доступна только в Linux.
+launcher.offline_badge	Офлайн · временные файлы

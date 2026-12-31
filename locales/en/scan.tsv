@@ -1,0 +1,13 @@
+scan.sane_missing	SANE scanimage is not installed.
+scan.devices_failed	Could not list scanners.
+scan.no_devices	No scanners were found.
+scan.invalid_device	The selected scanner is invalid.
+scan.temp_failed	Could not create a temporary scan file.
+scan.start_failed	Could not start the scanner.
+scan.failed	The scan failed. Check the scanner and try again.
+scan.cancelled	The scan was cancelled.
+scan.timeout	The scanner did not respond in time.
+scan.no_pages	Add at least one scanned page first.
+scan.target_exists	A file with this name already exists.
+scan.save_failed	Could not save the PDF.
+scan.image_failed	Could not read a scanned page.

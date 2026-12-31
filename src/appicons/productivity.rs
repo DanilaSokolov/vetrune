@@ -104,3 +104,15 @@ pub(super) fn editor(i: &mut Icon) {
         0xf64771,
     );
 }
+
+pub(super) fn print(i: &mut Icon) {
+    i.shadow(32., 56., 39.);
+    i.panel([4., 4., 60., 60.], 15., 0x213958, 0x10223c);
+    i.panel([17., 10., 47., 27.], 3., 0x5ee7d5, 0x2e8bff);
+    i.panel([10., 20., 54., 45.], 7., 0xe2faff, 0xb4dafa);
+    i.panel([12.5, 22.5, 51.5, 42.5], 5., 0x415f82, 0x203959);
+    i.dot((45., 28.5), 2.5, 0xa5ffeb, 0x36daba);
+    i.panel([17., 36., 47., 53.], 2., 0xffffff, 0xdceeff);
+    i.bar((23., 41.5), (41., 41.5), 2.4, 0x308ae9);
+    i.bar((23., 47.), (35., 47.), 2.4, 0x308ae9);
+}

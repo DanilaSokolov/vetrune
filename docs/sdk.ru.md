@@ -54,14 +54,14 @@ struct Example {
 ```rust
 ui.label("Ваше имя");
 ui.text_edit_singleline(&mut self.name);
-if ui.add(palette.primary("Поздороваться")).clicked() {
+if ui.add(palette.primary_action("Поздороваться")).clicked() {
     self.clicks = self.clicks.saturating_add(1);
 }
 let name = self.name.trim();
 ui.label(format!("Привет, {}!", if name.is_empty() { "Vetrune" } else { name }));
 ```
 
-Оставьте `Palette::apply(ctx)` при запуске приложения и в ветке смены темы. Для действий используйте `Palette::primary`, `secondary` и `destructive`, а для группировки содержимого — `frames::card()`. Помощники `window` из шаблона отвечают за перетаскивание, закрытие, сворачивание, разворачивание и изменение размера окна без системной рамки.
+Оставьте `Palette::apply(ctx)` при запуске приложения и в ветке смены темы. Для действий используйте `Palette::primary_action`, `vetrune_ui::action` и `Palette::destructive_action`, а для группировки содержимого — `frames::card()`. Помощники `window` из шаблона отвечают за перетаскивание, закрытие, сворачивание, разворачивание и изменение размера окна без системной рамки.
 
 Проверьте результат:
 

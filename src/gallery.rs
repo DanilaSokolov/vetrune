@@ -218,14 +218,11 @@ fn banner(ui: &mut Ui, accent: Color32) -> bool {
         );
         ui.add_space(10.);
         ui.add(
-            Button::new(
-                RichText::new(tr("gallery.browse"))
-                    .color(rgb(0x223057))
-                    .size(14.),
-            )
-            .fill(Color32::WHITE)
-            .stroke(Stroke::NONE)
-            .corner_radius(16)
+            Palette {
+                accent: Color32::WHITE,
+                ..Palette::default()
+            }
+            .primary_action(RichText::new(tr("gallery.browse")).size(14.))
             .min_size(vec2(123., 32.)),
         )
         .clicked()
@@ -375,24 +372,10 @@ impl Gallery {
                     ui.add_space(12.);
                     ui.add_enabled_ui(!self.demo.disabled, |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            if ui
-                                .add(
-                                    pal.primary(tr("gallery.try"))
-                                        .min_size(vec2(109., 34.))
-                                        .corner_radius(17),
-                                )
-                                .clicked()
-                            {
+                            if ui.add(pal.primary_action(tr("gallery.try"))).clicked() {
                                 self.notify(ui, "gallery.done");
                             }
-                            if ui
-                                .add(
-                                    Button::new(tr("gallery.dialog"))
-                                        .min_size(vec2(95., 34.))
-                                        .corner_radius(17),
-                                )
-                                .clicked()
-                            {
+                            if ui.add(vetrune_ui::action(tr("gallery.dialog"))).clicked() {
                                 self.dialog = true;
                             }
                         });
@@ -432,7 +415,7 @@ impl Gallery {
                             .hint_text(tr("gallery.type"))
                             .desired_width(210.),
                     );
-                    if ui.button(tr("gallery.clear")).clicked() {
+                    if ui.add(vetrune_ui::action(tr("gallery.clear"))).clicked() {
                         self.demo.text.clear();
                     }
                 });
@@ -510,7 +493,7 @@ impl Gallery {
                     pal.accent,
                 );
                 ui.monospace(self.demo.icon);
-                if ui.button(tr("gallery.copy")).clicked() {
+                if ui.add(vetrune_ui::action(tr("gallery.copy"))).clicked() {
                     ui.ctx().copy_text(self.demo.icon.to_owned());
                     self.notify(ui, "gallery.copied");
                 }
@@ -579,10 +562,13 @@ impl Gallery {
     fn surfaces(&mut self, ui: &mut Ui, pal: Palette) {
         card(ui, "gallery.surfaces", |ui| {
             ui.horizontal_wrapped(|ui| {
-                if ui.add(pal.primary(tr("gallery.showDialog"))).clicked() {
+                if ui
+                    .add(pal.primary_action(tr("gallery.showDialog")))
+                    .clicked()
+                {
                     self.dialog = true;
                 }
-                let trigger = ui.button(tr("gallery.showMenu"));
+                let trigger = ui.add(vetrune_ui::action(tr("gallery.showMenu")));
                 Popup::menu(&trigger).frame(frames::menu()).show(|ui| {
                     for (i, (key, name)) in COLORS.iter().enumerate() {
                         if ui
@@ -650,7 +636,10 @@ impl Gallery {
                     .text(tr("gallery.duration")),
             );
             if ui
-                .add(pal.primary(tr("gallery.play")).min_size(vec2(145., 34.)))
+                .add(
+                    pal.primary_action(tr("gallery.play"))
+                        .min_size(vec2(145., 34.)),
+                )
                 .clicked()
             {
                 self.demo.expanded = !self.demo.expanded;
@@ -689,7 +678,7 @@ impl eframe::App for Gallery {
             i18n::refresh();
         }
         let pal = self.demo.palette();
-        let zoom = display::scale() * self.demo.zoom as f32 / 100.;
+        let zoom = display::zoom() * self.demo.zoom as f32 / 100.;
         if (ctx.zoom_factor() - zoom).abs() > 0.001 {
             ctx.set_zoom_factor(zoom);
         }
@@ -725,7 +714,7 @@ impl eframe::App for Gallery {
                             ui.label(RichText::new(tr(NAV[self.page].1)).size(23.).strong());
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button(tr("gallery.reset")).clicked() {
+                            if ui.add(vetrune_ui::action(tr("gallery.reset"))).clicked() {
                                 self.demo = Preview::default();
                                 self.query.clear();
                                 self.notify(ui, "gallery.resetDone");
@@ -813,12 +802,12 @@ impl eframe::App for Gallery {
                     label(ui, "gallery.dialog");
                     ui.label(tr("gallery.isolated"));
                     ui.add_space(14.);
-                    ui.horizontal(|ui| {
-                        if ui.add(pal.primary(tr("gallery.confirm"))).clicked() {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(pal.primary_action(tr("gallery.confirm"))).clicked() {
                             self.dialog = false;
                             self.notify(ui, "gallery.done");
                         }
-                        if ui.button(tr("Cancel")).clicked() {
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                             self.dialog = false;
                         }
                     });

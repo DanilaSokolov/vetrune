@@ -1,0 +1,24 @@
+scale.current	Масштаб интерфейса
+scale.display	Дисплей
+scale.pending_notice	Масштаб выбран для этого дисплея. Нажмите «Применить» ниже.
+scale.automatic	Автоматически
+scale.inherited	Наследует
+scale.inherited_from	Наследуется от
+scale.mirror_hint	Зеркальный дисплей использует масштаб главного и не настраивается отдельно.
+scale.inherited_unavailable	Главный дисплей недоступен.
+scale.reset	Вернуть автоматический масштаб
+scale.manual	Вручную
+scale.manual_hint	75–300%
+scale.manual_help	Введите 75–300 и не более одной цифры после запятой, например 137,5%.
+scale.apply_hint	Применить этот масштаб интерфейса
+scale.defer_hint	Выбрать масштаб для этого монитора
+scale.apply	Применить
+scale.auto	Автоматически
+scale.applied	Масштаб изменён.
+scale.invalid	Введите значение от 75% до 300% и не более одной цифры после запятой.
+scale.apply_error	Не удалось применить масштаб интерфейса
+scale.keep_question	Оставить этот масштаб?
+scale.reverting	Возврат через
+scale.seconds	с
+scale.revert	Вернуть
+scale.keep	Оставить

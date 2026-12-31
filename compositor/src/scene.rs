@@ -16,7 +16,7 @@ use smithay::{
         },
     },
     desktop::{PopupManager, Window},
-    utils::{Buffer as BufferCoord, Physical, Rectangle, Size, Transform},
+    utils::{Buffer as BufferCoord, Logical, Physical, Rectangle, Scale, Size, Transform},
     wayland::{
         compositor::{get_children, with_states},
         shell::{wlr_layer::Layer as WlrLayer, xdg::XdgToplevelSurfaceData},
@@ -34,12 +34,15 @@ struct Material {
     scratch: Option<GlesTexture>,
     shadows: bool,
     screen: Size<i32, Physical>,
+    scale: f64,
 }
 impl Material {
     fn new(renderer: &mut GlesRenderer, screen: Size<i32, Physical>) -> Result<Self, GlesError> {
         let radius = || UniformName::new("radius", UniformType::_1f);
-        let shade =
-            renderer.compile_custom_pixel_shader(include_str!("shadow.frag"), &[radius()])?;
+        let shade = renderer.compile_custom_pixel_shader(
+            include_str!("shadow.frag"),
+            &[radius(), UniformName::new("output_scale", UniformType::_1f)],
+        )?;
         let tint = renderer.compile_custom_pixel_shader(include_str!("tint.frag"), &[radius()])?;
         let solid_clip = renderer.compile_custom_pixel_shader(
             include_str!("window_solid.frag"),
@@ -78,6 +81,7 @@ impl Material {
             scratch: None,
             shadows: true,
             screen,
+            scale: 1.0,
         })
     }
     fn shadow(
@@ -90,9 +94,10 @@ impl Material {
         if !self.shadows {
             return Ok(());
         }
+        let margin = (62. * self.scale).round() as i32;
         let dst = Rect::new(
-            (r.loc.x - 62, r.loc.y - 62).into(),
-            (r.size.w + 124, r.size.h + 124).into(),
+            (r.loc.x - margin, r.loc.y - margin).into(),
+            (r.size.w + margin * 2, r.size.h + margin * 2).into(),
         );
         let size = (dst.size.w, dst.size.h).into();
         f.render_pixel_shader_to(
@@ -102,7 +107,10 @@ impl Material {
             size,
             None,
             alpha,
-            &[Uniform::new("radius", radius)],
+            &[
+                Uniform::new("radius", radius),
+                Uniform::new("output_scale", self.scale as f32),
+            ],
         )
     }
     fn glass(&self, f: &mut GlesFrame<'_, '_>, r: Rect, radius: f32) -> Result<(), GlesError> {
@@ -164,6 +172,7 @@ enum Motion {
 struct Layer {
     window: Window,
     caption: Option<(crate::decoration::Caption, GlesTexture)>,
+    caption_scale_milli: u32,
     parts: Vec<Surface>,
     bounds: Rect,
     from: Rect,
@@ -197,6 +206,7 @@ impl Layer {
         active: bool,
     ) -> Result<(), GlesError> {
         let r = self.bounds;
+        let scale = material.scale as f32;
         let duration = match self.mode {
             Motion::Hide | Motion::Restore => 0.43,
             Motion::Close => 0.17,
@@ -217,7 +227,7 @@ impl Layer {
                 let dx = (r.size.w as f32 * 0.046 * amount) as i32;
                 let dy = (r.size.h as f32 * 0.046 * amount) as i32;
                 dest.loc.x += dx;
-                dest.loc.y += dy + (amount * 16.) as i32;
+                dest.loc.y += dy + (amount * 16. * scale) as i32;
                 dest.size.w -= 2 * dx;
                 dest.size.h -= 2 * dy;
                 strength = 1. - amount.max(0.);
@@ -248,13 +258,12 @@ impl Layer {
         }
         let sx = dest.size.w as f32 / r.size.w.max(1) as f32;
         let sy = dest.size.h as f32 / r.size.h.max(1) as f32;
-        let scale = crate::display::scale(material.screen.w as u32, material.screen.h as u32);
         let fullscreen = crate::control::is_fullscreen_window(&self.window);
         let client_window = !self.desktop && !self.dock && !fullscreen && genie < 0.01;
         let base_radius = if self.app.starts_with("vetrune-") {
             crate::display::WINDOW_RADIUS * scale
         } else {
-            18.
+            18. * scale
         };
         let radius = base_radius * sx;
         if client_window {
@@ -269,8 +278,10 @@ impl Layer {
                 material.glass(f, header, radius)?;
             }
         }
-        if let Some((_, texture)) = &self.caption {
-            let h = crate::decoration::HEIGHT;
+        if let Some((_caption, texture)) = &self.caption {
+            let h = (crate::decoration::HEIGHT as f64 * material.scale)
+                .round()
+                .max(1.) as i32;
             let dst = Rect::new(
                 dest.loc,
                 (dest.size.w, (h as f32 * sy).round() as i32).into(),
@@ -313,7 +324,7 @@ impl Layer {
                     }
                     clipping = should_clip;
                 }
-                let g = part.geometry(1.0.into());
+                let g = part.geometry(Scale::from(material.scale));
                 let dst = Rect::new(
                     (
                         dest.loc.x + ((g.loc.x - r.loc.x) as f32 * sx) as i32,
@@ -408,6 +419,7 @@ pub struct Scene {
     tooltip_rows: u16,
     overlay: Option<Rect>,
     flat_overlay: bool,
+    scale: f64,
 }
 impl Scene {
     pub fn new(r: &mut GlesRenderer, size: Size<i32, Physical>) -> Result<Self, GlesError> {
@@ -422,6 +434,7 @@ impl Scene {
             tooltip_rows: 0,
             overlay: None,
             flat_overlay: false,
+            scale: 0.0,
         })
     }
     pub fn animating(&self) -> bool {
@@ -439,6 +452,16 @@ impl Scene {
         if size != self.material.screen {
             self.material = Material::new(r, size)?;
             self.cache = None;
+            self.cache_dirty = true;
+            self.dirty = true;
+        }
+        // Wayland geometry is logical. Winit has one output, so all layers
+        // in this scene share the primary fractional scale.
+        let display_scale = state.primary_scale().max(0.25);
+        self.material.scale = display_scale;
+        let scale_changed = self.scale != display_scale;
+        if scale_changed {
+            self.scale = display_scale;
             self.cache_dirty = true;
             self.dirty = true;
         }
@@ -463,6 +486,16 @@ impl Scene {
             self.dirty = true;
         }
         let mut old = std::mem::take(&mut self.layers);
+        if scale_changed {
+            // Render elements retain physical offsets from their creation
+            // scale. Force their reconstruction even when the top-level
+            // surface stayed at the origin and its geometry looks unchanged.
+            for layer in &mut old {
+                layer.parts.clear();
+                layer.caption = None;
+                layer.caption_scale_milli = 0;
+            }
+        }
         for win in state.stacked_windows() {
             let mut popup_ids = Vec::new();
             if let Some(top) = win.toplevel() {
@@ -483,12 +516,13 @@ impl Scene {
                 continue;
             };
             let geometry = win.geometry();
+            let output_scale = Scale::from(display_scale);
             // Workspace switching keeps the element in Space so its client
             // remains alive, but it must not enter the render scene or input
             // hit-testing while another workspace is active.
             let hidden =
                 loc.x == -20000 || (!state.is_visible_window(win) && !state.is_shell_window(win));
-            let offset = loc - geometry.loc;
+            let offset = (loc - geometry.loc).to_physical_precise_round(output_scale);
             // Hide decorations while waiting for the fullscreen configure ACK.
             // The committed buffer still determines the drawable bounds.
             let header = if desk || dock || state.fullscreen_restore.contains_key(win) {
@@ -496,10 +530,11 @@ impl Scene {
             } else {
                 crate::decoration::height(win)
             };
-            let bounds = Rect::new(
+            let logical_bounds = Rectangle::<i32, Logical>::new(
                 (loc.x, loc.y - header).into(),
                 (geometry.size.w, geometry.size.h + header).into(),
             );
+            let bounds = logical_bounds.to_physical_precise_round(output_scale);
             let idx = old.iter().position(|l| &l.window == win);
             if idx.is_some_and(|i| i != 0) {
                 self.dirty = true;
@@ -534,6 +569,7 @@ impl Scene {
                 Layer {
                     window: win.clone(),
                     caption: None,
+                    caption_scale_milli: 0,
                     parts: Vec::new(),
                     bounds,
                     from: bounds,
@@ -570,22 +606,30 @@ impl Scene {
             }
             if !hidden && !bounds.size.is_empty() {
                 let caption = if header > 0 { state.caption(win) } else { None };
-                if layer.caption.as_ref().map(|(caption, _)| caption) != caption.as_ref() {
+                let caption_scale_milli = (display_scale * 1000.).round() as u32;
+                if layer.caption.as_ref().map(|(caption, _)| caption) != caption.as_ref()
+                    || layer.caption_scale_milli != caption_scale_milli
+                {
                     self.dirty = true;
                     if !layer.dock {
                         self.cache_dirty = true;
                     }
                     layer.caption = if let Some(info) = caption {
                         let texture = r.import_memory(
-                            &info.pixels(),
+                            &info.pixels(display_scale),
                             Fourcc::Abgr8888,
-                            (bounds.size.w, header).into(),
+                            (
+                                bounds.size.w,
+                                (header as f64 * display_scale).round() as i32,
+                            )
+                                .into(),
                             false,
                         )?;
                         Some((info, texture))
                     } else {
                         None
                     };
+                    layer.caption_scale_milli = caption_scale_milli;
                 }
                 if layer.bounds != bounds {
                     self.dirty = true;
@@ -600,13 +644,12 @@ impl Scene {
                     }
                     layer.bounds = bounds;
                 }
-                let parts: Vec<Surface> =
-                    win.render_elements(r, (offset.x, offset.y).into(), 1.0.into(), 1.);
+                let parts: Vec<Surface> = win.render_elements(r, offset, output_scale, 1.);
                 if parts.len() != layer.parts.len()
                     || parts.iter().zip(&layer.parts).any(|(a, b)| {
                         a.id() != b.id()
                             || a.current_commit() != b.current_commit()
-                            || a.geometry(1.0.into()) != b.geometry(1.0.into())
+                            || a.geometry(output_scale) != b.geometry(output_scale)
                     })
                 {
                     self.dirty = true;
@@ -622,14 +665,19 @@ impl Scene {
         }
         if let Some(index) = self.layers.iter().position(|l| {
             state.is_menubar_window(&l.window)
-                && (state.panel_menu || l.bounds.size.h > state.points(32) + 1)
+                && (state.panel_menu
+                    || l.bounds.size.h
+                        > (state.points(32) as f64 * display_scale).round() as i32 + 1)
         }) {
             let panel = self.layers.remove(index);
             self.layers.push(panel);
         }
-        let old_external = std::mem::take(&mut self.external);
+        let mut old_external = std::mem::take(&mut self.external);
         let mut external = Vec::new();
-        let layer_scale = smithay::utils::Scale::from(1.0f64);
+        let layer_scale = Scale::from(display_scale);
+        if scale_changed {
+            old_external.clear();
+        }
         for info in state.layers.mapped_layers() {
             let bounds = Rect::new(
                 info.geometry.loc.to_physical_precise_round(layer_scale),
@@ -638,7 +686,9 @@ impl Scene {
             if bounds.size.is_empty() {
                 continue;
             }
-            let parts: Vec<Surface> = info.surface.render_elements(r, bounds.loc, 1.0.into(), 1.0);
+            let parts: Vec<Surface> = info
+                .surface
+                .render_elements(r, bounds.loc, layer_scale, 1.0);
             if parts.is_empty() {
                 continue;
             }
@@ -652,7 +702,7 @@ impl Scene {
                         || old.parts.iter().zip(&parts).any(|(a, b)| {
                             a.id() != b.id()
                                 || a.current_commit() != b.current_commit()
-                                || a.geometry(1.0.into()) != b.geometry(1.0.into())
+                                || a.geometry(layer_scale) != b.geometry(layer_scale)
                         })
                 });
             if changed {
@@ -719,6 +769,7 @@ impl Scene {
             .iter()
             .find(|l| l.dock && !l.hidden)
             .and_then(|l| l.bounds.intersection(full));
+        let overlap_margin = (64. * display_scale).round() as i32;
         // The strip already includes the wave, tooltip and all Dock shadows.
         // Keep normal stacking if a client (including its shadow or a popup)
         // can cover the strip. Do not cache in-flight genie/resize animations.
@@ -730,10 +781,10 @@ impl Scene {
                     .iter()
                     .filter(|l| !l.dock && !l.desktop && !l.hidden)
                     .all(|l| {
-                        !expand_rect(l.bounds, 64).overlaps(dock)
+                        !expand_rect(l.bounds, overlap_margin).overlaps(dock)
                             && l.parts
                                 .iter()
-                                .all(|p| !p.geometry(1.0.into()).overlaps(dock))
+                                .all(|p| !p.geometry(layer_scale).overlaps(dock))
                     })
             });
         if !cacheable {
@@ -743,7 +794,7 @@ impl Scene {
             f.clear([0.04, 0.09, 0.19, 1.].into(), &[Rectangle::from_size(size)])?;
             let mut lower = !self.layers.iter().any(|l| l.desktop && !l.hidden);
             if lower {
-                draw_external(&mut f, &self.external, false)?;
+                draw_external(&mut f, &self.external, false, layer_scale)?;
             }
             let active = self
                 .layers
@@ -754,27 +805,28 @@ impl Scene {
                 let cut = i32::from(self.tooltip_rows);
                 if l.dock && !l.hidden && cut > 0 && cut < l.bounds.size.h {
                     let y = l.bounds.loc.y + cut;
-                    draw_dock_band(&mut f, l, y, l.bounds.loc.y + l.bounds.size.h)?;
+                    draw_dock_band(&mut f, l, y, l.bounds.loc.y + l.bounds.size.h, layer_scale)?;
                     tooltip = Some((i, y));
                 } else {
                     l.draw(&mut f, &self.material, Some(i) == active)?;
                     if l.desktop && !l.hidden && !lower {
-                        draw_external(&mut f, &self.external, false)?;
+                        draw_external(&mut f, &self.external, false, layer_scale)?;
                         lower = true;
                     }
                 }
             }
             if let Some((i, y)) = tooltip {
                 let dock = &self.layers[i];
-                draw_dock_band(&mut f, dock, dock.bounds.loc.y, y)?;
+                draw_dock_band(&mut f, dock, dock.bounds.loc.y, y, layer_scale)?;
             }
-            draw_external(&mut f, &self.external, true)?;
+            draw_external(&mut f, &self.external, true, layer_scale)?;
             if let Some(rect) = self.overlay {
                 if let Some(shell) = self.layers.iter().find(|l| l.desktop) {
                     if !state.flat_overlay {
-                        self.material.shadow(&mut f, rect, 18., 0.62)?;
+                        self.material
+                            .shadow(&mut f, rect, 18. * display_scale as f32, 0.62)?;
                     }
-                    material_overlay(&mut f, rect, &shell.parts)?;
+                    material_overlay(&mut f, rect, &shell.parts, layer_scale)?;
                 }
             }
             let _ = f.finish()?;
@@ -821,7 +873,7 @@ impl Scene {
         for l in self.layers.iter_mut().filter(|l| l.dock) {
             l.draw(&mut f, &self.material, false)?;
         }
-        draw_external(&mut f, &self.external, true)?;
+        draw_external(&mut f, &self.external, true, layer_scale)?;
         let _ = f.finish()?;
         self.dirty = false;
         Ok(Some(damage))
@@ -879,6 +931,7 @@ fn draw_external(
     f: &mut GlesFrame<'_, '_>,
     layers: &[ExternalLayer],
     upper: bool,
+    scale: Scale<f64>,
 ) -> Result<(), GlesError> {
     for layer in layers.iter().filter(|layer| {
         matches!(
@@ -888,7 +941,7 @@ fn draw_external(
         )
     }) {
         for part in layer.parts.iter().rev() {
-            let dst = part.geometry(1.0.into());
+            let dst = part.geometry(scale);
             if !dst.is_empty() {
                 part.draw(f, part.src(), dst, &[Rect::from_size(dst.size)], &[])?;
             }
@@ -904,9 +957,10 @@ fn draw_dock_band(
     dock: &Layer,
     top: i32,
     bottom: i32,
+    scale: Scale<f64>,
 ) -> Result<(), GlesError> {
     for part in dock.parts.iter().rev() {
-        let dst = part.geometry(1.0.into());
+        let dst = part.geometry(scale);
         let start = (top - dst.loc.y).max(0);
         let end = (bottom - dst.loc.y).min(dst.size.h);
         if start < end {
@@ -921,10 +975,12 @@ fn material_overlay(
     f: &mut GlesFrame<'_, '_>,
     r: Rect,
     parts: &[Surface],
+    scale: Scale<f64>,
 ) -> Result<(), GlesError> {
     // Copy the shell's popup, excluding the rounded corners, above client windows.
     let mut damage = vec![];
-    let radius = 18.min(r.size.h / 2).min(r.size.w / 2);
+    let radius = (18. * scale.x).round() as i32;
+    let radius = radius.min(r.size.h / 2).min(r.size.w / 2);
     for row in 0..radius {
         let dy = (radius - row) as f32 - 0.5;
         let side = (radius as f32 - ((radius * radius) as f32 - dy * dy).sqrt()).round() as i32;
@@ -940,7 +996,7 @@ fn material_overlay(
         (r.size.w, r.size.h - 2 * radius).into(),
     ));
     for s in parts.iter().rev() {
-        s.draw(f, s.src(), s.geometry(1.0.into()), &damage, &[])?;
+        s.draw(f, s.src(), s.geometry(scale), &damage, &[])?;
     }
     Ok(())
 }

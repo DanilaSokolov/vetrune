@@ -3,7 +3,7 @@
 //! The mixer talks to the PulseAudio compatibility protocol directly through
 //! pactl. PipeWire's pulse server exposes the same interface, so no desktop
 //! environment specific service is required here.
-use eframe::egui::{self, Color32, ComboBox, Layout, Slider, Ui};
+use eframe::egui::{self, Color32, ComboBox, Slider, Ui};
 use serde_json::Value;
 use std::{
     sync::mpsc::{self, Receiver},
@@ -162,10 +162,10 @@ impl Mixer {
     }
 
     fn compact(&mut self, ui: &mut Ui) {
-        ui.spacing_mut().slider_width = (ui.available_width() - 196.).clamp(48., 140.);
+        ui.spacing_mut().slider_width = (ui.available_width() - 196.).clamp(86., 140.);
         let Some(snapshot) = self.snapshot.as_ref() else {
             if let Some(level) = self.fallback.clone() {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let mut percent = level.percent;
                     if ui
                         .add(
@@ -178,11 +178,11 @@ impl Mixer {
                         self.start(ui.ctx(), Operation::FallbackVolume(percent));
                     }
                     if ui
-                        .button(crate::i18n::tr(if level.muted {
+                        .add(vetrune_ui::action(crate::i18n::tr(if level.muted {
                             "mixer.unmute"
                         } else {
                             "mixer.mute"
-                        }))
+                        })))
                         .clicked()
                     {
                         self.start(ui.ctx(), Operation::FallbackMute(!level.muted));
@@ -198,56 +198,45 @@ impl Mixer {
             }
             return;
         };
-        let Some(index) = default_index(&snapshot.sinks, &snapshot.default_sink) else {
+        if snapshot.sinks.is_empty() {
             ui.weak(crate::i18n::tr("mixer.no_outputs"));
             return;
+        }
+        let current = &snapshot.default_sink;
+        let selected = if snapshot.sinks.len() == 1 && snapshot.sinks[0].name == *current {
+            &snapshot.sinks[0]
+        } else {
+            let Some(sink) =
+                pick_endpoint(ui, "mixer-compact-output", snapshot.sinks.iter(), current)
+            else {
+                return;
+            };
+            sink
         };
-        let sink = snapshot.sinks[index].clone();
-        ui.horizontal(|ui| {
-            let mut percent = sink.percent;
-            if ui
-                .add(
-                    Slider::new(&mut percent, 0..=100)
-                        .show_value(false)
-                        .trailing_fill(true),
-                )
-                .changed()
-            {
-                self.start(ui.ctx(), Operation::SinkVolume(sink.name.clone(), percent));
-            }
-            if ui
-                .button(crate::i18n::tr(if sink.muted {
-                    "mixer.unmute"
-                } else {
-                    "mixer.mute"
-                }))
-                .clicked()
-            {
-                self.start(
-                    ui.ctx(),
-                    Operation::SinkMute(sink.name.clone(), !sink.muted),
-                );
-            }
-            ui.label(format!("{}%", sink.percent));
-        });
+        let sink = selected.clone();
+        if sink.name != *current {
+            self.start(ui.ctx(), Operation::DefaultSink(sink.name.clone()));
+        }
+        self.endpoint_controls(ui, &sink, true, false);
     }
 
     fn full(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.heading(crate::i18n::tr("mixer.title"));
-            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(crate::i18n::tr("mixer.refresh")).clicked() {
-                    self.start(ui.ctx(), Operation::Refresh);
-                }
-                if self.pending != 0 && self.snapshot.is_none() && self.fallback.is_none() {
-                    ui.spinner();
-                }
-            });
+            if ui
+                .add(vetrune_ui::action(crate::i18n::tr("mixer.refresh")))
+                .clicked()
+            {
+                self.start(ui.ctx(), Operation::Refresh);
+            }
+            if self.pending != 0 && self.snapshot.is_none() && self.fallback.is_none() {
+                ui.spinner();
+            }
         });
         if let Some(error) = &self.error {
             ui.colored_label(Color32::DARK_RED, error);
         }
-        let Some(snapshot) = self.snapshot.clone() else {
+        let Some(mut snapshot) = self.snapshot.clone() else {
             if self.fallback.is_some() {
                 self.compact(ui);
                 ui.weak(crate::i18n::tr("mixer.pactl"));
@@ -260,9 +249,10 @@ impl Mixer {
             }));
             return;
         };
-        ui.separator();
-        self.endpoint_section(ui, &snapshot, true);
-        self.endpoint_section(ui, &snapshot, false);
+        self.primary_endpoint(ui, &mut snapshot, true);
+        ui.add_space(8.);
+        self.primary_endpoint(ui, &mut snapshot, false);
+        self.additional(ui, &snapshot);
         ui.separator();
         ui.strong(crate::i18n::tr("mixer.applications"));
         if snapshot.streams.is_empty() {
@@ -281,131 +271,205 @@ impl Mixer {
                 self.stream_row(ui, &snapshot, stream);
             }
         }
-        if snapshot.cards.iter().all(|card| card.profiles.is_empty()) {
-            return;
-        }
-        ui.separator();
-        ui.strong(crate::i18n::tr("mixer.profiles"));
-        for card in &snapshot.cards {
-            self.card_row(ui, card);
-        }
     }
 
-    fn endpoint_section(&mut self, ui: &mut Ui, snapshot: &Snapshot, sink: bool) {
+    fn primary_endpoint(&mut self, ui: &mut Ui, snapshot: &mut Snapshot, sink: bool) {
         let (title, endpoints, current) = if sink {
-            ("mixer.outputs", &snapshot.sinks, &snapshot.default_sink)
+            ("mixer.output", &snapshot.sinks, &mut snapshot.default_sink)
         } else {
-            ("mixer.inputs", &snapshot.sources, &snapshot.default_source)
+            (
+                "mixer.microphone",
+                &snapshot.sources,
+                &mut snapshot.default_source,
+            )
         };
         ui.strong(crate::i18n::tr(title));
-        if endpoints.is_empty() {
-            ui.weak(crate::i18n::tr("mixer.no_devices"));
+        let devices = endpoints
+            .iter()
+            .filter(|endpoint| sink || !endpoint.is_monitor());
+        if devices.clone().next().is_none() {
+            ui.weak(crate::i18n::tr(if sink {
+                "mixer.no_outputs"
+            } else {
+                "mixer.no_mics"
+            }));
             return;
         }
-        let mut choice = current.clone();
-        let selected = endpoints
-            .iter()
-            .find(|endpoint| endpoint.name == *current)
-            .map(label)
-            .unwrap_or_else(|| crate::i18n::tr("mixer.default").to_owned());
-        ComboBox::from_id_salt(if sink { "mixer-output" } else { "mixer-input" })
-            .width(ui.available_width().min(350.))
-            .truncate()
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for endpoint in endpoints {
-                    ui.selectable_value(&mut choice, endpoint.name.clone(), label(endpoint));
-                }
-            });
-        if choice != *current {
+        let Some(endpoint) = pick_endpoint(ui, title, devices, current) else {
+            return;
+        };
+        if endpoint.name != *current {
+            current.clone_from(&endpoint.name);
             self.start(
                 ui.ctx(),
                 if sink {
-                    Operation::DefaultSink(choice)
+                    Operation::DefaultSink(current.clone())
                 } else {
-                    Operation::DefaultSource(choice)
+                    Operation::DefaultSource(current.clone())
                 },
             );
         }
-        for endpoint in endpoints {
-            ui.push_id((sink, &endpoint.name), |ui| {
-                ui.add_space(4.);
+        self.endpoint_controls(ui, endpoint, sink, false);
+    }
+
+    fn endpoint_controls(&mut self, ui: &mut Ui, endpoint: &Endpoint, sink: bool, show_name: bool) {
+        ui.push_id((sink, &endpoint.name), |ui| {
+            if show_name {
                 ui.add(egui::Label::new(label(endpoint)).truncate())
                     .on_hover_text(&endpoint.name);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().slider_width = (ui.available_width() - 174.).max(60.);
-                    let mut percent = endpoint.percent;
-                    if ui
-                        .add(
-                            Slider::new(&mut percent, 0..=100)
-                                .show_value(false)
-                                .trailing_fill(true),
-                        )
-                        .changed()
-                    {
-                        self.start(
-                            ui.ctx(),
-                            if sink {
-                                Operation::SinkVolume(endpoint.name.clone(), percent)
-                            } else {
-                                Operation::SourceVolume(endpoint.name.clone(), percent)
-                            },
-                        );
-                    }
-                    if ui
-                        .button(crate::i18n::tr(if endpoint.muted {
-                            "mixer.unmute"
-                        } else {
-                            "mixer.mute"
-                        }))
-                        .clicked()
-                    {
-                        self.start(
-                            ui.ctx(),
-                            if sink {
-                                Operation::SinkMute(endpoint.name.clone(), !endpoint.muted)
-                            } else {
-                                Operation::SourceMute(endpoint.name.clone(), !endpoint.muted)
-                            },
-                        );
-                    }
-                    ui.label(format!("{}%", percent));
-                });
-                if endpoint.ports.is_empty() {
-                    return;
-                }
-                let mut port = endpoint.active_port.clone();
-                let selected_port = if port.is_empty() {
-                    crate::i18n::tr("mixer.default").to_owned()
-                } else {
-                    endpoint
-                        .ports
-                        .iter()
-                        .find(|item| item.name == port)
-                        .map(port_label)
-                        .unwrap_or_else(|| port.clone())
-                };
-                ComboBox::from_id_salt(("mixer-port", sink, &endpoint.name))
-                    .width(ui.available_width().min(350.))
-                    .truncate()
-                    .selected_text(selected_port)
-                    .show_ui(ui, |ui| {
-                        for item in endpoint.ports.iter().filter(|item| item.available) {
-                            ui.selectable_value(&mut port, item.name.clone(), port_label(item));
-                        }
-                    });
-                if port != endpoint.active_port && !port.is_empty() {
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().slider_width = (ui.available_width() - 196.).max(86.);
+                let mut percent = endpoint.percent;
+                if ui
+                    .add(
+                        Slider::new(&mut percent, 0..=100)
+                            .show_value(false)
+                            .trailing_fill(true),
+                    )
+                    .changed()
+                {
                     self.start(
                         ui.ctx(),
                         if sink {
-                            Operation::SinkPort(endpoint.name.clone(), port)
+                            Operation::SinkVolume(endpoint.name.clone(), percent)
                         } else {
-                            Operation::SourcePort(endpoint.name.clone(), port)
+                            Operation::SourceVolume(endpoint.name.clone(), percent)
                         },
                     );
                 }
+                if ui
+                    .add(vetrune_ui::action(crate::i18n::tr(if endpoint.muted {
+                        "mixer.unmute"
+                    } else {
+                        "mixer.mute"
+                    })))
+                    .clicked()
+                {
+                    self.start(
+                        ui.ctx(),
+                        if sink {
+                            Operation::SinkMute(endpoint.name.clone(), !endpoint.muted)
+                        } else {
+                            Operation::SourceMute(endpoint.name.clone(), !endpoint.muted)
+                        },
+                    );
+                }
+                ui.label(format!("{}%", percent));
             });
+        });
+    }
+
+    fn additional(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
+        let has_extra =
+            snapshot.sinks.iter().any(|endpoint| {
+                endpoint.name != snapshot.default_sink || !endpoint.ports.is_empty()
+            }) || snapshot.sources.iter().any(|endpoint| {
+                endpoint.is_monitor()
+                    || endpoint.name != snapshot.default_source
+                    || !endpoint.ports.is_empty()
+            }) || snapshot.cards.iter().any(|card| !card.profiles.is_empty());
+        if !has_extra {
+            return;
         }
+        ui.collapsing(crate::i18n::tr("mixer.additional"), |ui| {
+            if snapshot.sources.iter().any(Endpoint::is_monitor) {
+                ui.strong(crate::i18n::tr("mixer.all_inputs"));
+                if let Some(source) = pick_endpoint(
+                    ui,
+                    "mixer-all-inputs",
+                    snapshot.sources.iter(),
+                    &snapshot.default_source,
+                ) && source.name != snapshot.default_source
+                {
+                    self.start(ui.ctx(), Operation::DefaultSource(source.name.clone()));
+                }
+            }
+            for (sink, endpoints, current) in [
+                (true, &snapshot.sinks, &snapshot.default_sink),
+                (false, &snapshot.sources, &snapshot.default_source),
+            ] {
+                let mut others = endpoints
+                    .iter()
+                    .filter(|endpoint| {
+                        endpoint.name != *current || (!sink && endpoint.is_monitor())
+                    })
+                    .peekable();
+                if others.peek().is_some() {
+                    ui.strong(crate::i18n::tr(if sink {
+                        "mixer.outputs"
+                    } else {
+                        "mixer.inputs"
+                    }));
+                    for endpoint in others {
+                        self.endpoint_controls(ui, endpoint, sink, true);
+                    }
+                    ui.add_space(6.);
+                }
+            }
+            let ports = snapshot
+                .sinks
+                .iter()
+                .map(|endpoint| (true, endpoint))
+                .chain(snapshot.sources.iter().map(|endpoint| (false, endpoint)));
+            let mut has_ports = false;
+            for (sink, endpoint) in ports {
+                if endpoint.ports.is_empty() {
+                    continue;
+                }
+                if !has_ports {
+                    ui.strong(crate::i18n::tr("mixer.ports"));
+                    has_ports = true;
+                }
+                self.port_control(ui, endpoint, sink);
+            }
+            if has_ports {
+                ui.add_space(6.);
+            }
+            if snapshot.cards.iter().any(|card| !card.profiles.is_empty()) {
+                ui.strong(crate::i18n::tr("mixer.profiles"));
+                for card in &snapshot.cards {
+                    self.card_row(ui, card);
+                }
+            }
+        });
+    }
+
+    fn port_control(&mut self, ui: &mut Ui, endpoint: &Endpoint, sink: bool) {
+        ui.vertical(|ui| {
+            ui.add(egui::Label::new(label(endpoint)).truncate())
+                .on_hover_text(&endpoint.name);
+            let mut port = endpoint.active_port.clone();
+            let selected_port = if port.is_empty() {
+                crate::i18n::tr("mixer.default").to_owned()
+            } else {
+                endpoint
+                    .ports
+                    .iter()
+                    .find(|item| item.name == port)
+                    .map(port_label)
+                    .unwrap_or_else(|| port.clone())
+            };
+            ComboBox::from_id_salt(("mixer-port", sink, &endpoint.name))
+                .width(ui.available_width().min(350.))
+                .truncate()
+                .selected_text(selected_port)
+                .show_ui(ui, |ui| {
+                    for item in endpoint.ports.iter().filter(|item| item.available) {
+                        ui.selectable_value(&mut port, item.name.clone(), port_label(item));
+                    }
+                });
+            if port != endpoint.active_port && !port.is_empty() {
+                self.start(
+                    ui.ctx(),
+                    if sink {
+                        Operation::SinkPort(endpoint.name.clone(), port)
+                    } else {
+                        Operation::SourcePort(endpoint.name.clone(), port)
+                    },
+                );
+            }
+        });
     }
 
     fn stream_row(&mut self, ui: &mut Ui, snapshot: &Snapshot, stream: &Stream) {
@@ -418,8 +482,8 @@ impl Mixer {
             };
             ui.add(egui::Label::new(title).truncate())
                 .on_hover_text(&stream.name);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().slider_width = (ui.available_width() - 174.).max(60.);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().slider_width = (ui.available_width() - 196.).max(86.);
                 let mut percent = stream.percent;
                 if ui
                     .add(
@@ -435,11 +499,11 @@ impl Mixer {
                     );
                 }
                 if ui
-                    .button(crate::i18n::tr(if stream.muted {
+                    .add(vetrune_ui::action(crate::i18n::tr(if stream.muted {
                         "mixer.unmute"
                     } else {
                         "mixer.mute"
-                    }))
+                    })))
                     .clicked()
                 {
                     self.start(
@@ -675,72 +739,18 @@ impl Mixer {
     }
 }
 
-// One subscription per visible mixer. Dropping the receiver interrupts a
-// blocked read and drops the child process, including on window close.
 #[cfg(target_os = "linux")]
 fn subscribe(ctx: egui::Context) -> Option<async_channel::Receiver<()>> {
-    use async_process::{Command, Stdio};
-    use futures_lite::{AsyncBufReadExt, StreamExt, future, io::BufReader};
-    use std::os::unix::process::CommandExt;
-
-    let (tx, rx) = async_channel::bounded(1);
-    thread::Builder::new()
-        .name("vetrune-audio-events".into())
-        .spawn(move || {
-            let listen = async {
-                let parent = std::process::id() as libc::pid_t;
-                let mut command = std::process::Command::new("pactl");
-                // Closing the entire app can end the subscription thread before
-                // its futures drop. Also cover a parent exit just before prctl.
-                // SAFETY: no allocation or locking between fork and exec.
-                unsafe {
-                    command.pre_exec(move || {
-                        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
-                            return Err(std::io::Error::last_os_error());
-                        }
-                        if libc::getppid() != parent {
-                            return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
-                        }
-                        Ok(())
-                    });
-                }
-                let mut child = Command::from(command)
-                    .arg("subscribe")
-                    .env("LC_ALL", "C")
-                    .stdin(Stdio::null())
-                    .stderr(Stdio::null())
-                    .stdout(Stdio::piped())
-                    .kill_on_drop(true)
-                    .spawn()?;
-                let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-                while let Some(line) = lines.next().await {
-                    // Ignore client events from our own pactl list/info commands.
-                    let line = line?;
-                    let facility = line
-                        .split_once(" on ")
-                        .and_then(|(_, rest)| rest.split_whitespace().next());
-                    if matches!(
-                        facility,
-                        Some(
-                            "sink" | "source" | "sink-input" | "source-output" | "server" | "card"
-                        )
-                    ) && tx.try_send(()).is_ok()
-                    {
-                        ctx.request_repaint_after(Duration::from_millis(80));
-                    }
-                }
-                Ok::<_, std::io::Error>(())
-            };
-            let _ = async_io::block_on(future::or(listen, async {
-                tx.closed().await;
-                Ok(())
-            }));
-            if tx.close() {
-                ctx.request_repaint();
-            }
-        })
-        .ok()?;
-    Some(rx)
+    crate::device_cmd::subscribe(ctx, "pactl", "subscribe", |line| {
+        // Ignore client events from our own pactl list/info commands.
+        let facility = line
+            .split_once(" on ")
+            .and_then(|(_, rest)| rest.split_whitespace().next());
+        matches!(
+            facility,
+            Some("sink" | "source" | "sink-input" | "source-output" | "server" | "card")
+        )
+    })
 }
 
 // Drain pending edits even if the user closes the panel mid-drag.
@@ -832,11 +842,40 @@ fn port_label(port: &Port) -> String {
     }
 }
 
-fn default_index(items: &[Endpoint], name: &str) -> Option<usize> {
-    items
-        .iter()
-        .position(|item| item.name == name)
-        .or_else(|| (!items.is_empty()).then_some(0))
+impl Endpoint {
+    fn is_monitor(&self) -> bool {
+        self.name.ends_with(".monitor")
+    }
+}
+
+fn pick_endpoint<'a>(
+    ui: &mut Ui,
+    id: &'static str,
+    endpoints: impl Iterator<Item = &'a Endpoint> + Clone,
+    current: &str,
+) -> Option<&'a Endpoint> {
+    // A disconnected device or a monitor can be absent from the list. Never
+    // promote the first item to the system default without an explicit click.
+    let mut selected = endpoints.clone().find(|item| item.name == current);
+    ComboBox::from_id_salt(id)
+        .width(ui.available_width().min(350.))
+        .truncate()
+        .selected_text(
+            selected
+                .map(label)
+                .unwrap_or_else(|| crate::i18n::tr("mixer.choose").to_owned()),
+        )
+        .show_ui(ui, |ui| {
+            for endpoint in endpoints {
+                if ui
+                    .selectable_label(endpoint.name == current, label(endpoint))
+                    .clicked()
+                {
+                    selected = Some(endpoint);
+                }
+            }
+        });
+    selected
 }
 
 fn execute(operation: Operation) -> WorkerResult {

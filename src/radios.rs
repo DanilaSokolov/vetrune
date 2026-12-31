@@ -661,7 +661,7 @@ fn merge_entry(entries: &mut Vec<Entry>, mut incoming: Entry) {
     }
 }
 
-fn parse_nmcli_fields(line: &str) -> Vec<String> {
+pub(crate) fn parse_nmcli_fields(line: &str) -> Vec<String> {
     let mut fields = Vec::new();
     let mut current = String::new();
     let mut escaped = false;

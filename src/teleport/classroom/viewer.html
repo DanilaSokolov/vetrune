@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Vetrune Classroom Teleport</title>
+<title>Vetrune Share</title>
 <style>
 :root{color-scheme:dark;font:15px system-ui,-apple-system,sans-serif;background:#071126;color:#f7f9ff}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:28px;background:radial-gradient(circle at 20% 5%,#284caa,#071126 55%)}
@@ -24,13 +24,13 @@ main:has(form[hidden]) p{display:none}
 <body>
 <main>
 <h1>Vetrune Classroom</h1>
-<p class="muted" id="intro">View one window on your local network. No control, audio or clipboard.</p>
+<p class="muted" id="intro">View a shared window or display on your local network. No control, audio or clipboard.</p>
 <form id="form" autocomplete="off">
 <input id="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" placeholder="8-digit code" aria-label="8-digit code" required>
 <button id="join" type="submit">Connect</button>
 </form>
 <div id="state" role="status">Enter the code from Vetrune</div>
-<div id="stage"><div id="placeholder">View only</div><img id="picture" alt="Vetrune shared window" hidden></div>
+<div id="stage"><div id="placeholder">View only</div><img id="picture" alt="Vetrune Share" hidden></div>
 <div class="row"><span class="muted" id="limits">No control, audio or clipboard</span><button id="full" class="secondary" type="button" disabled>Full screen</button></div>
 </main>
 <script>
@@ -45,11 +45,11 @@ main:has(form[hidden]) p{display:none}
     : {connecting:'Connecting…',ok:'Connected',denied:'Code denied',full:'Viewer limit reached',closed:'Admission closed',ended:'Session ended',paused:'Sharing paused',timeout:'Connection lost',wait:'Waiting for the first frame…',unsupported:'This browser does not support WebTransport',permission:'The browser blocked the local connection',file:'Open this invitation as a local file',network:'Unable to connect'};
   if(ru){
     document.documentElement.lang='ru';
-    document.querySelector('#intro').textContent='Показ одного окна в локальной сети. Без управления, звука и буфера обмена.';
+    document.querySelector('#intro').textContent='Показ окна или экрана в локальной сети. Без управления, звука и буфера обмена.';
     document.querySelector('#limits').textContent='Без управления, звука и буфера обмена';
     code.placeholder='Код из 8 цифр';
     code.setAttribute('aria-label',code.placeholder);
-    picture.alt='Окно преподавателя';
+    picture.alt='Трансляция преподавателя';
     join.textContent='Подключиться';
     full.textContent='На весь экран';
     state.textContent='Введите код с экрана преподавателя';

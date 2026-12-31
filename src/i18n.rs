@@ -23,11 +23,17 @@ macro_rules! tables {
         [
             include_str!(concat!("../locales/", $lang, "/shell.tsv")),
             include_str!(concat!("../locales/", $lang, "/files.tsv")),
+            include_str!(concat!("../locales/", $lang, "/places.tsv")),
+            include_str!(concat!("../locales/", $lang, "/nearby.tsv")),
+            include_str!(concat!("../locales/", $lang, "/printing.tsv")),
+            include_str!(concat!("../locales/", $lang, "/cups.tsv")),
+            include_str!(concat!("../locales/", $lang, "/scan.tsv")),
             include_str!(concat!("../locales/", $lang, "/terminal.tsv")),
             include_str!(concat!("../locales/", $lang, "/settings.tsv")),
             include_str!(concat!("../locales/", $lang, "/mixer.tsv")),
             include_str!(concat!("../locales/", $lang, "/bluetooth.tsv")),
             include_str!(concat!("../locales/", $lang, "/network.tsv")),
+            include_str!(concat!("../locales/", $lang, "/network_modes.tsv")),
             include_str!(concat!("../locales/", $lang, "/connectivity.tsv")),
             include_str!(concat!("../locales/", $lang, "/fingerprint.tsv")),
             include_str!(concat!("../locales/", $lang, "/lock.tsv")),
@@ -49,6 +55,10 @@ macro_rules! tables {
             include_str!(concat!("../locales/", $lang, "/selection.tsv")),
             include_str!(concat!("../locales/", $lang, "/gallery.tsv")),
             include_str!(concat!("../locales/", $lang, "/teleport.tsv")),
+            include_str!(concat!("../locales/", $lang, "/share.tsv")),
+            include_str!(concat!("../locales/", $lang, "/projector.tsv")),
+            include_str!(concat!("../locales/", $lang, "/profile.tsv")),
+            include_str!(concat!("../locales/", $lang, "/scale.tsv")),
             include_str!(concat!("../locales/", $lang, "/glyphs.tsv")),
             include_str!(concat!("../locales/", $lang, "/accessibility.tsv")),
             include_str!(concat!("../locales/", $lang, "/portal.tsv")),
@@ -148,12 +158,11 @@ pub fn changed(
     paths.push(config_path());
     paths.push(crate::settings::config_path());
     let output = crate::display::output_path();
+    paths.push(crate::display::scale_path());
     paths.extend(output.iter().cloned());
     let changed = watch.update(ctx, &paths);
     if changed {
-        if let Some(path) = output {
-            crate::display::sync_output(ctx, &path);
-        }
+        crate::display::sync_output(ctx, output.as_deref());
         crate::theme::refresh(ctx);
     }
     changed

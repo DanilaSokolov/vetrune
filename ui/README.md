@@ -4,7 +4,9 @@ Vetrune UI is a Rust library for egui 0.32. It depends directly on egui alone.
 The host application supplies the window, rendering backend, fonts and translations.
 There is no desktop session or configuration file to initialize.
 
-Use `Palette::window` for the application surface and `Palette::sheet` for an opaque sidebar with a theme tint. Use `primary`, `secondary` and `destructive` for actions. The shared frames include cards, popovers and dialogs. Application-specific content can still use egui directly.
+Use `Palette::window` for the application surface and `Palette::sheet` for an opaque sidebar with a theme tint. The shared frames include cards, popovers and dialogs. Application-specific content can still use egui directly.
+
+Use `vetrune_ui::action` for secondary actions, `Palette::primary_action` for the main action and `Palette::destructive_action` for destructive confirmations. Each button centers the label in a minimum of 86 × 32 logical points with 12 points of horizontal padding and 7 points of vertical padding on each side. Use `ui.horizontal_wrapped` to move whole buttons to a new line when translations need more space. Use `ui.add_enabled` for disabled actions and keep toolbar icons and menu entries compact.
 
 ## Use in an application
 
@@ -32,7 +34,7 @@ fn configure(ctx: &egui::Context) -> Palette {
 fn preferences(ui: &mut egui::Ui, palette: Palette, enabled: &mut bool) -> bool {
     frames::card().show(ui, |ui| {
         palette.toggle(ui, 1.0, "Show seconds", enabled);
-        ui.add(palette.primary("Save")).clicked()
+        ui.add(palette.primary_action("Save")).clicked()
     }).inner
 }
 ```
@@ -46,7 +48,7 @@ The caller owns `enabled` and handles saving. The toggle also reports
 | --- | --- |
 | `Palette` | Accent, selection, optional window background and sidebar tint |
 | `Palette::sheet` | Window surface with an opaque sidebar in either theme mode |
-| `Palette::primary`, `toggle`, `icon_button`, `icon_button_at` | Actions, settings rows and toolbar buttons |
+| `ActionButton`, `Palette::toggle`, `icon_button`, `icon_button_at` | Actions, settings rows and toolbar buttons |
 | `layout::compact`, `layout::split_panes` | Check panel width in logical points and collapse the sidebar when the content needs the space |
 | `layout::virtual_list` | Build only visible rows of a fixed-height list and clip each row separately |
 | `frames` | Cards, context menus, grouped toolbar controls and dialogs |

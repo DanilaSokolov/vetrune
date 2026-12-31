@@ -1,18 +1,18 @@
 use smithay::{
     delegate_xdg_shell,
     desktop::{
-        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, PopupUngrabStrategy, Space,
-        Window, find_popup_root_surface, get_popup_toplevel_coords,
+        find_popup_root_surface, get_popup_toplevel_coords, PopupKeyboardGrab, PopupKind,
+        PopupManager, PopupPointerGrab, PopupUngrabStrategy, Space, Window,
     },
     input::{
-        Seat,
         pointer::{Focus, GrabStartData as PointerGrabStartData},
+        Seat,
     },
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
-            Resource,
             protocol::{wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
+            Resource,
         },
     },
     utils::{Rectangle, Serial},
@@ -26,8 +26,8 @@ use smithay::{
 };
 
 use crate::{
-    Smallvil,
     grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
+    Smallvil,
 };
 
 impl XdgShellHandler for Smallvil {
@@ -42,6 +42,11 @@ impl XdgShellHandler for Smallvil {
             self.shell.is_none() && self.client_pid(surface.wl_surface()) == Some(self.shell_pid);
         let window = Window::new_wayland_window(surface);
         if shell {
+            let size = self.primary_rect().size;
+            window
+                .toplevel()
+                .unwrap()
+                .with_pending_state(|s| s.size = Some(size));
             self.shell = Some(window.toplevel().unwrap().wl_surface().clone());
             let early_clients: Vec<_> = self.space.elements().cloned().collect();
             self.space.map_element(window, (0, 0), false);
@@ -147,6 +152,7 @@ impl XdgShellHandler for Smallvil {
                 "vetrune-install"
                     | "vetrune-calendar"
                     | "vetrune-notes"
+                    | "vetrune-print"
                     | "vetrune-mail"
                     | "vetrune-ui-gallery"
                     | "vetrune-portal"
@@ -155,6 +161,7 @@ impl XdgShellHandler for Smallvil {
                 let (w0, h0) = match app.as_str() {
                     "vetrune-calendar" => (920, 640),
                     "vetrune-notes" => (900, 620),
+                    "vetrune-print" => (952, 640),
                     "vetrune-mail" => (960, 630),
                     "vetrune-ui-gallery" => (1000, 648),
                     "vetrune-portal" | "vetrune-portal-modal" => (780, 524),
@@ -362,7 +369,9 @@ impl XdgShellHandler for Smallvil {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         self.teleport_ids.retain(|window, _| {
-            window.toplevel().is_some_and(|top| top.wl_surface() != surface.wl_surface())
+            window
+                .toplevel()
+                .is_some_and(|top| top.wl_surface() != surface.wl_surface())
         });
         let had_credentials = self.client_pid(surface.wl_surface()).is_some();
         self.forget_output_file_for_surface(surface.wl_surface());
@@ -408,6 +417,9 @@ impl XdgShellHandler for Smallvil {
         }
     }
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        if let Some(parent) = surface.get_parent_surface() {
+            crate::fractional::inherit(surface.wl_surface(), &parent);
+        }
         self.unconstrain_popup(&surface);
         let _ = self.popups.track_popup(PopupKind::Xdg(surface));
     }

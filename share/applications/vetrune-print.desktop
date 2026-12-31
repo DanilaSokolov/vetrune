@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Vetrune Print
+Name[ru]=Печать и сканирование
+TryExec=vetrune-print
+Exec=vetrune-print %f
+Icon=vetrune-print
+StartupWMClass=vetrune-print
+Terminal=false
+Categories=Office;Utility;
+MimeType=application/pdf;image/png;image/jpeg;text/plain;

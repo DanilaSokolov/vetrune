@@ -336,6 +336,7 @@ impl Lock {
             });
         }
         wire::Frame {
+            scale_milli: crate::display::override_tenths().unwrap_or_default(),
             eco_glass,
             width,
             height,

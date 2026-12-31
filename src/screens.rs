@@ -25,6 +25,14 @@ fn request(change: Option<Change>) -> io::Result<Snapshot> {
     Ok(serde_json::from_slice(&buf)?)
 }
 
+/// Send a display transaction from a non-UI worker. Projector mode uses this
+/// for its rollback lease so it remains alive while the Share window is
+/// minimized.
+#[cfg(target_os = "linux")]
+pub(crate) fn background(change: Change) -> io::Result<Snapshot> {
+    request(Some(change))
+}
+
 #[derive(Default)]
 pub struct Client {
     last: Option<Snapshot>,

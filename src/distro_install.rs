@@ -195,7 +195,10 @@ impl Wizard {
         self.pending = Some(rx);
         let ctx = ctx.clone();
         let system = self.system.filter(|_| install);
-        let boost = self.choice.as_ref().is_some_and(|choice| choice.laptop.boost);
+        let boost = self
+            .choice
+            .as_ref()
+            .is_some_and(|choice| choice.laptop.boost);
         let wifi_uuid = self
             .wifi
             .as_ref()
@@ -426,9 +429,9 @@ impl Wizard {
                 2..=4 => {
                     let debian = self.debian();
                     let live = self.system.is_some();
-                    let choice = self
-                        .choice
-                        .get_or_insert_with(|| Selection::new(debian, live, self.preview, ui.ctx()));
+                    let choice = self.choice.get_or_insert_with(|| {
+                        Selection::new(debian, live, self.preview, ui.ctx())
+                    });
                     match self.page {
                         2 => choice.kernel(ui),
                         3 => {
@@ -457,15 +460,25 @@ impl Wizard {
                     if self.fingerprint {
                         ui.strong(tr("Fingerprint support"));
                     }
-                    ui.label(tr("The Fedora installer controls disk layout and account creation."));
+                    ui.label(tr(
+                        "The Fedora installer controls disk layout and account creation.",
+                    ));
                     if self.preview {
                         return;
                     }
                     if let Some(wifi) = self.wifi.as_ref().filter(|wifi| wifi.profile().is_some()) {
-                        ui.label(format!("{} · {}", tr("Transfer active Wi-Fi profile to the installation"), wifi.ssid().unwrap_or("Wi-Fi")));
+                        ui.label(format!(
+                            "{} · {}",
+                            tr("Transfer active Wi-Fi profile to the installation"),
+                            wifi.ssid().unwrap_or("Wi-Fi")
+                        ));
                     }
-                    ui.label(tr("Selected Vetrune packages are applied during the final installer stage."));
-                    ui.label(tr("Keep the Live USB connected until the distribution installer finishes."));
+                    ui.label(tr(
+                        "Selected Vetrune packages are applied during the final installer stage.",
+                    ));
+                    ui.label(tr(
+                        "Keep the Live USB connected until the distribution installer finishes.",
+                    ));
                     ui.colored_label(rgb(0x9c4819),tr("Back up your files. Review the disk and partition changes before confirming installation."));
                     ui.checkbox(
                         &mut self.accepted,
@@ -547,7 +560,9 @@ impl Wizard {
                     ui.label(tr(
                         "The installer has closed. Check its final message before restarting.",
                     ));
-                    ui.label(tr("Selected Vetrune packages are applied during the final installer stage."));
+                    ui.label(tr(
+                        "Selected Vetrune packages are applied during the final installer stage.",
+                    ));
                 }
                 8 => {
                     ui.label(tr("Save your work and sign out. Choose Vetrune Desktop from the session menu on the login screen."));
@@ -592,7 +607,9 @@ impl Wizard {
                 .add_enabled(
                     (self.page != 6 || self.preview || self.accepted)
                         && !self.wifi.as_ref().is_some_and(Wifi::busy),
-                    theme::palette().primary(RichText::new(tr(action)).size(15.)).min_size(vec2(155.,38.)),
+                    theme::palette()
+                        .primary_action(RichText::new(tr(action)).size(15.))
+                        .min_size(vec2(155., 38.)),
                 )
                 .clicked()
             {
@@ -615,11 +632,7 @@ impl Wizard {
                 && self.page < 7
                 && !self.wifi.as_ref().is_some_and(Wifi::busy)
                 && ui
-                    .add(
-                        theme::palette().secondary(tr("Back"))
-                            .min_size(vec2(95., 38.))
-                            .corner_radius(11),
-                    )
+                    .add(vetrune_ui::action(tr("Back")).min_size(vec2(95., 38.)))
                     .clicked()
             {
                 self.error = None;
@@ -633,12 +646,11 @@ impl Wizard {
     }
 }
 fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
-    vetrune_ui::frames::card()
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 9.;
-            body(ui)
-        });
+    vetrune_ui::frames::card().show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 9.;
+        body(ui)
+    });
 }
 impl eframe::App for Wizard {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
@@ -653,7 +665,11 @@ impl eframe::App for Wizard {
         SidePanel::left("steps")
             .resizable(false)
             .exact_width(218.)
-            .frame(Frame::new().fill(theme::palette().sidebar_fill()).inner_margin(13.))
+            .frame(
+                Frame::new()
+                    .fill(theme::palette().sidebar_fill())
+                    .inner_margin(13.),
+            )
             .show(ctx, |ui| self.sidebar(ui));
         TopBottomPanel::bottom("navigation")
             .exact_height(72.)
@@ -664,7 +680,11 @@ impl eframe::App for Wizard {
             )
             .show(ctx, |ui| self.footer(ui));
         CentralPanel::default()
-            .frame(Frame::new().fill(theme::palette().background()).inner_margin(28.))
+            .frame(
+                Frame::new()
+                    .fill(theme::palette().background())
+                    .inner_margin(28.),
+            )
             .show(ctx, |ui| {
                 ui.style_mut().override_text_style = Some(TextStyle::Body);
                 ui.style_mut()

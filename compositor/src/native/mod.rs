@@ -126,21 +126,46 @@ fn background(mode: &kms::Output) -> Option<wire::Layer> {
     })
 }
 fn viewport(
+    state: &Smallvil,
     frame: &wire::Frame,
     output: &kms::Output,
     background: Option<&wire::Layer>,
 ) -> wire::Frame {
-    let (ox, oy) = output.position;
+    let display = state.space.outputs().find(|o| o.name() == output.name);
+    let origin = display
+        .and_then(|o| state.space.output_geometry(o))
+        .map(|r| r.loc)
+        .unwrap_or_default();
+    let scale = display.map_or(1., |o| o.current_scale().fractional_scale());
+    let px = |n: i32| (f64::from(n) * scale).round() as i32;
     let (width, height) = output.mode.size();
     let mut local = frame.clone();
     local.width = u32::from(width);
     local.height = u32::from(height);
+    local.scale_milli = (scale * 1000.).round() as u32;
+    // The texture is shared between GPUs, but a spanning window needs a
+    // different destination rectangle on each display. Round shared edges
+    // together to avoid a pixel gap between tiled neighbours.
     for layer in &mut local.layers {
-        layer.x = layer.x.saturating_sub(ox);
-        layer.y = layer.y.saturating_sub(oy);
-    }
-    if let Some([x, y, w, h]) = local.overlay {
-        local.overlay = Some([x.saturating_sub(ox), y.saturating_sub(oy), w, h]);
+        if let Some([x, y, w, h]) = layer.logical_rect {
+            let (x, y) = (x.saturating_sub(origin.x), y.saturating_sub(origin.y));
+            layer.x = px(x);
+            layer.y = px(y);
+            // Rounding the two edges separately can stretch a native
+            // texture by a pixel and filter every glyph as the window moves.
+            // Captions and client content are rounded separately on export.
+            if layer.kind == 0
+                && px(w) == layer.width as i32
+                && px(h).abs_diff(layer.height as i32) <= 1
+            {
+                layer.destination = None;
+                continue;
+            }
+            layer.destination = Some([
+                px(x.saturating_add(w)).saturating_sub(layer.x).max(1) as u32,
+                px(y.saturating_add(h)).saturating_sub(layer.y).max(1) as u32,
+            ]);
+        }
     }
     if let Some(background) = background {
         // Only the primary has a live shell. Never mirror its menus or
@@ -408,7 +433,11 @@ pub(super) fn init(
                 target.as_mut().unwrap(),
                 |_, mode, gpu, presentation| {
                     let (w, h) = mode.mode.size();
-                    let local = lock.frame(w.into(), h.into(), eco_glass);
+                    let mut local = lock.frame(w.into(), h.into(), eco_glass);
+                    if let Some(o) = waylands.iter().find(|o| o.name() == mode.name) {
+                        local.scale_milli =
+                            (o.current_scale().fractional_scale() * 1000.).round() as u32;
+                    }
                     presentation.draw(gpu, &local, None, CursorIcon::Default, None)
                 },
             );
@@ -438,17 +467,26 @@ pub(super) fn init(
             }
         }
         if let Some(request) = state.take_teleport_request() {
-            let capture = crate::export::capture_teleport(
-                state,
-                &mut gl.borrow_mut(),
-                &request.id,
-                request.last_revision,
-            )
+            let capture = if request.id.starts_with("screen-") {
+                crate::export::capture_teleport_output(
+                    state,
+                    &mut gl.borrow_mut(),
+                    &request.id,
+                    request.last_revision,
+                )
+            } else {
+                crate::export::capture_teleport(
+                    state,
+                    &mut gl.borrow_mut(),
+                    &request.id,
+                    request.last_revision,
+                )
+            }
             .unwrap_or(crate::export::TeleportCapture::Closed);
             let _ = request.reply.send(capture);
         }
         if state.cursor_hidden {
-            cursors.update(&devices, modes, None, CursorIcon::Default);
+            cursors.update(&devices, modes, waylands, None, CursorIcon::Default);
         }
         if zero_copy
             && !state.capture.pending()
@@ -483,7 +521,10 @@ pub(super) fn init(
             .get_pointer()
             .map(|p| p.current_location())
             .filter(|_| !state.cursor_hidden);
-        let position = cursor.map(|p| (p.x.floor() as i32, p.y.floor() as i32));
+        // Smithay reports the pointer in logical desktop coordinates. Keep
+        // the fractional part until the output-local physical conversion in
+        // the hardware/software cursor paths.
+        let position = cursor.map(|p| (p.x, p.y));
         let cursor_icon = state.cursor_icon();
         // The first KMS commit establishes the CRTC routing. Only probe the
         // cursor plane once that commit has completed. Hardware motion is not
@@ -491,17 +532,15 @@ pub(super) fn init(
         let first = previous.is_none();
         let cursor = if first
             || position.is_none()
-            || cursors.update(&devices, modes, position, cursor_icon)
+            || cursors.update(&devices, modes, waylands, position, cursor_icon)
         {
             None
         } else {
             cursor
         };
-        let changed = previous
-            .as_ref()
-            .is_none_or(|(old, pos, icon)| {
-                !frame.same_scene(old) || *pos != cursor || (cursor.is_some() && *icon != cursor_icon)
-            });
+        let changed = previous.as_ref().is_none_or(|(old, pos, icon)| {
+            !frame.same_scene(old) || *pos != cursor || (cursor.is_some() && *icon != cursor_icon)
+        });
         let mut ready = !frame.layers.is_empty();
         if ready && (animating || changed || state.force_redraw || state.capture.pending()) {
             let result = present(
@@ -509,15 +548,18 @@ pub(super) fn init(
                 modes,
                 target.as_mut().unwrap(),
                 |i, source, gpu, presentation| {
-                    let local = viewport(&frame, source, wallpapers[i].as_ref());
+                    let local = viewport(state, &frame, source, wallpapers[i].as_ref());
                     let local_cursor = cursor.and_then(|p| {
-                        let (x, y) = source.position;
-                        let (w, h) = source.mode.size();
-                        (p.x >= x as f64
-                            && p.y >= y as f64
-                            && p.x < (x + i32::from(w)) as f64
-                            && p.y < (y + i32::from(h)) as f64)
-                            .then_some([p.x as f32 - x as f32, p.y as f32 - y as f32])
+                        let output = waylands.iter().find(|o| o.name() == source.name)?;
+                        let mode = output.current_mode()?;
+                        let scale = output.current_scale().fractional_scale();
+                        let location = output.current_location();
+                        let x = p.x - f64::from(location.x);
+                        let y = p.y - f64::from(location.y);
+                        let width = f64::from(mode.size.w) / scale;
+                        let height = f64::from(mode.size.h) / scale;
+                        (x >= 0. && y >= 0. && x < width && y < height)
+                            .then_some([(x * scale) as f32, (y * scale) as f32])
                     });
                     presentation.prepare(gpu, &local, &layers);
                     let capture = waylands
@@ -546,7 +588,7 @@ pub(super) fn init(
         }
         if first && ready && position.is_some() {
             // Schedule one software redraw if the device has no usable plane.
-            animating |= !cursors.update(&devices, modes, position, cursor_icon);
+            animating |= !cursors.update(&devices, modes, waylands, position, cursor_icon);
         }
         if !first || ready {
             previous = Some((frame, cursor, cursor_icon));

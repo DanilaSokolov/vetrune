@@ -26,3 +26,18 @@ network.state.unmanaged	Unmanaged by NetworkManager
 network.state.unavailable	Unavailable
 network.hidden	Hidden network
 network.hidden_hint	Enter the exact network name (up to 32 bytes). Leave the password blank for an open network.
+network.signal	Signal
+network.check	Check connection
+network.failed	Could not update network information
+network.details	Technical details
+network.advanced	Advanced
+network.loading	Reading network status…
+network.online	Internet access available
+network.portal	Network sign-in required
+network.portal_hint	Open a browser to sign in to this network.
+network.limited	Limited connectivity
+network.limited_hint	Connected to a network, but internet access could not be confirmed.
+network.offline	No internet connection
+network.offline_hint	Check the cable or choose a Wi-Fi network.
+network.unknown	Internet status unknown
+network.unknown_hint	NetworkManager could not verify internet access. Connectivity checks may be disabled.

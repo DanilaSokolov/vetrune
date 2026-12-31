@@ -16,11 +16,7 @@ const MAX_ENTRIES: usize = 64;
 const MAX_NAME: usize = 512;
 
 fn text(russian: bool, english: &'static str, russian_text: &'static str) -> &'static str {
-    if russian {
-        russian_text
-    } else {
-        english
-    }
+    if russian { russian_text } else { english }
 }
 
 fn read_names() -> Vec<String> {
@@ -98,10 +94,6 @@ impl ShareDisplay {
     }
 }
 
-fn action_button(button: egui::Button<'static>) -> egui::Button<'static> {
-    button.min_size(Vec2::new(112., 34.))
-}
-
 impl eframe::App for ShareDisplay {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         [0.; 4]
@@ -173,10 +165,9 @@ impl eframe::App for ShareDisplay {
                     if ui
                         .add_enabled(
                             can_share,
-                            action_button(
-                                crate::theme::palette()
-                                    .primary(RichText::new(self.tr("Share", "Поделиться"))),
-                            ),
+                            crate::theme::palette()
+                                .primary_action(RichText::new(self.tr("Share", "Поделиться")))
+                                .min_size(Vec2::new(112., 34.)),
                         )
                         .clicked()
                     {
@@ -189,10 +180,10 @@ impl eframe::App for ShareDisplay {
                         }
                     }
                     if ui
-                        .add(action_button(
-                            crate::theme::palette()
-                                .secondary(RichText::new(self.tr("Cancel", "Отмена"))),
-                        ))
+                        .add(
+                            vetrune_ui::action(RichText::new(self.tr("Cancel", "Отмена")))
+                                .min_size(Vec2::new(112., 34.)),
+                        )
                         .clicked()
                     {
                         ctx.send_viewport_cmd(ViewportCommand::Close);

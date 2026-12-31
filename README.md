@@ -85,7 +85,13 @@ To stop the preview, run `docker compose -f compose.wayland.yaml down`. The name
 
 ### Window scaling and Notes
 
-Built-in apps follow the display that contains the largest part of their window. The compositor publishes its resolution in the session runtime directory. Apps update their scale when that resolution changes. The scale tiers are 100%, 125%, 200% and 250%. In **Settings → Displays**, choose **Automatic** to follow the preferred resolution for each physical monitor. The Mac and Linux preview launchers use the host display size when available. A container without host display information falls back to 1920×1080. Resizing a window also changes how its controls and columns fit. Third-party apps handle their own scaling.
+On a native Linux desktop, open **Settings → Displays**, select a monitor in the diagram and choose **Automatic**, a preset or a custom percentage from 75% to 300%. Both `137.5` and `137,5%` work. Repeat for each extended display, click **Apply** and keep the changes within 15 seconds. Vetrune saves the layout and scale for that set of connectors. Mirroring uses the primary display’s scale and preserves the other display’s independent setting. Changing scale alone leaves resolution and refresh rate unchanged.
+
+When a window crosses displays, the one containing the largest part of the window determines its preferred scale. Vetrune advertises `wp_fractional_scale_v1` and `wp_viewporter` so Wayland clients can redraw at the new density. The compositor rounds to the nearest 1/120. Integer-only clients may appear softer. See [rendering and hardware checks](GPU.md#масштаб-мониторов).
+
+Integrated XWayland uses the highest scale among extended displays, with a minimum of 100%. At 150% on a single screen, X11 applications get full-resolution buffers and 144 DPI. Lower-scale displays downsample the shared image. Applications that ignore DPI may look small. Some read font settings only at launch. For compatibility, set `VETRUNE_XWAYLAND_SCALE=legacy` before starting the session.
+
+The Docker preview uses one virtual display. Enter a percentage and press Enter or **Apply**. **Automatic** selects 100%, 125%, 200% or 250% according to resolution. The Mac and Linux preview launchers use the host display size when available. A container without host display information falls back to 1920×1080.
 
 In **Notes**, click **+** or press **Ctrl+N** to start a note. **Aa** previews installed fonts with Cyrillic and Latin glyphs and sets the size for all notes. The choice is saved separately from note content.
 
@@ -171,9 +177,42 @@ Choose a collection and click a thumbnail in **System Settings → Appearance**.
 
 The four generated backgrounds render at the display resolution. The 35 bundled photos are 1672 × 941. For higher resolution originals, place matching filenames under `~/.local/share/vetrune/wallpapers/<width>x<height>/` (or use `$XDG_DATA_HOME`). For example, use `5120x2880/space-1.jpg`. The loader checks 1920×1080, 2560×1440, 3200×1800, 3840×2160 and 5120×2880. It prefers the smallest image that fills the display, then the largest available fallback. [Remaining artwork](#todo).
 
+### Vetrune Places
+
+In **Files**, choose **Network folder** in the sidebar or press **Ctrl+K**. Select SMB, SFTP, WebDAV over HTTPS or NFS. Enter a server such as `files.example.org` and a folder such as `/class` in separate fields. Open **Advanced** for a nonstandard port or SMB domain. Pin a folder to reconnect from the sidebar. Bookmarks never store passwords.
+
+Use the eject button to disconnect. Dragging between local and network folders copies the item and keeps the original. See [Linux packages, authentication and verification](docs/platform.md#vetrune-places).
+
+### Vetrune Share and connection profiles
+
+These features are in the development tree. Use the **monitor icon** in the top bar to [present a window or display to a class](docs/teleport-classroom.md). Display sharing starts paused. Send the invitation and code separately, close private documents, then resume. The **Projector** tab temporarily mirrors the primary display to a second output in a native DRM session. Stop from the top bar to restore the previous layout.
+
+* **Wi-Fi → Work connection** groups a saved NetworkManager connection, VPN, proxy for new apps, default printer and shortcuts to network folders into Home, School and Office modes. Open a shortcut in Files to confirm the connection.
+* **Terminal → Connections** opens SSH, Docker or Podman in a separate window. Check a new SSH host fingerprint with its owner. The SFTP shortcut opens Files for confirmation.
+* **Settings → Profile** previews, saves and restores selected appearance, keyboard and terminal settings in a trusted local Git repository. Use a private repository because terminal profiles include host and user names. Network fetches and pushes remain manual.
+* With Bubblewrap installed, right-click a supported built-in app in Applications and choose **Open offline (isolated)**. This instance has a temporary home, no network and no session bus. Its temporary files are discarded when it exits.
+
+### Vetrune Nearby
+
+Send a local file directly between two Linux computers running Vetrune. In **Files → Nearby devices** on the receiving computer, turn on **Receive files for 10 minutes**. On the other computer, drag a file onto **Nearby devices** or right-click it and choose **Send to nearby device…**. Choose the recipient, compare the six digits on both screens and confirm on each device.
+
+The file appears in **Downloads**. Existing files keep their names and the new copy gets a suffix. Receiving is off by default. [Network requirements, privacy and limits](docs/platform.md#vetrune-nearby).
+
+### Vetrune Print
+
+Open **Vetrune Print** from Applications, or select a PDF, PNG, JPEG or TXT file in **Files** and press **Ctrl+P**. In **Text Editor**, the same shortcut opens a preview of your current text, including unsaved changes. Review the printer, paper, copies, pages, color and two-sided printing before you send the job.
+
+**Printers** lists CUPS queues and lets you add an IPP Everywhere printer. **Print queue** lets you pause, resume or cancel jobs. In **Scan to PDF**, scan each sheet, move or remove pages and save the document under a new name. You can open the saved PDF for printing immediately.
+
+See [Linux packages, device setup and limitations](docs/platform.md#vetrune-print).
+
 ### Audio and connections
 
-Open **Settings → Sound** to adjust individual streams and select output and input devices. Pair accessories under **Bluetooth**. **Wi-Fi** handles nearby networks, while **Network profiles** edits Ethernet and saved wireless connections. **VPN** imports WireGuard and OpenVPN configurations. **Proxy** applies to newly launched applications that read proxy environment variables.
+In **Settings → Sound**, choose the output and microphone, adjust their levels or route individual applications. **Advanced** includes recording sources, ports and device profiles. **Bluetooth** groups connected, saved and new devices. Search by name when eight or more devices are listed. Open **Details** to check the address, change trust or forget a device.
+
+**Settings → Network** shows NetworkManager’s internet status, active wired and wireless connections and the last available Wi-Fi signal level. **Check connection** requests a fresh connectivity check from NetworkManager. Open **Advanced** in a connection profile to edit IPv4, IPv6, DNS and routes.
+
+In **VPN**, choose a trusted `.conf` or `.ovpn` file. If Vetrune cannot identify the format, select it under **Advanced**. You can also paste a configuration there. NetworkManager may connect immediately after import. **Proxy** applies to newly launched applications that read proxy environment variables.
 
 The panel menus link to the corresponding pages. See [device controls and runtime packages](docs/platform.md#device-controls) for setup and limitations. The Docker preview uses the container's own services.
 
@@ -425,12 +464,20 @@ When reporting a graphics issue, include the launch mode, distribution, GPU, dri
 
 See the [desktop usability checklist](TODO.md) for the proposed milestones. The version numbers describe a working plan and may change after testing.
 
-- [ ] Simplify Settings, improve network diagnostics and reduce idle audio mixer CPU usage.
-- [ ] Connect shared folders, print documents and scan to PDF.
-- [ ] **v0.12.0** — discover nearby devices and transfer files with the recipient's consent.
-- [ ] **v0.13.0** — present to a projector or share a screen or window with a class.
-- [ ] **v0.14.0** — switch between home, school and office settings and integrate SSH with Files.
-- [ ] **v0.15.0** — sync selected preferences through Git and launch isolated apps with a chosen network policy.
+- [x] Add a Network overview and switch the visible audio mixer to event-driven updates.
+- [ ] Verify Wi-Fi, Ethernet, captive portals and recovery after suspend on physical hardware.
+- [ ] Measure idle audio CPU usage and wakeups on a laptop with PulseAudio and PipeWire.
+- [x] Connect, pin, reopen and disconnect shared folders in [Vetrune Places](#vetrune-places).
+- [x] Print documents and manage printers and jobs in [Vetrune Print](#vetrune-print).
+- [x] Scan one or more pages to a PDF.
+- [ ] Verify network and USB printers, duplex output and scanners on physical devices.
+- [x] **v0.12.0** — discover nearby devices and transfer a file with both users' consent in [Vetrune Nearby](#vetrune-nearby).
+- [ ] Verify Nearby on physical Wi-Fi and Ethernet networks, including suspend and network switching.
+- [x] **v0.13.0** — add projector mirroring and class sharing for a window or display.
+- [ ] Verify projector rollback on physical monitors and measure display sharing on classroom Wi-Fi.
+- [x] **v0.14.0** — switch between home, school and office settings and integrate SSH with Files.
+- [x] **v0.15.0** — local Git snapshots and offline launch for supported built-in apps.
+- [ ] Resolve remote profile conflicts and verify per-app VPN routing and DNS on disconnect.
 - [ ] **v1.0.0** — verify accessibility, security, everyday tasks and battery use on physical hardware.
 
 ### Distribution and wallpapers

@@ -118,10 +118,10 @@ impl ReaderPanel {
                     }
                     ui.add_enabled_ui(self.pending.is_none(), |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            if ui.button(tr("a11y.check")).clicked() {
+                            if ui.add(vetrune_ui::action(tr("a11y.check"))).clicked() {
                                 self.send(ui, Action::Status);
                             }
-                            if ui.button(tr("a11y.enable")).clicked() {
+                            if ui.add(vetrune_ui::action(tr("a11y.enable"))).clicked() {
                                 self.send(ui, Action::Enable);
                             }
                         })
@@ -148,7 +148,7 @@ impl ReaderPanel {
                     if ui
                         .add_enabled(
                             installed && self.pending.is_none(),
-                            crate::theme::palette().primary(tr("a11y.launch")),
+                            crate::theme::palette().primary_action(tr("a11y.launch")),
                         )
                         .clicked()
                     {

@@ -388,7 +388,7 @@ async fn invoke(
 }
 
 /// Reuse the Vetrune chooser in a worker without a second GUI event loop.
-pub(crate) fn vpn_file(wireguard: bool) -> Result<Option<std::path::PathBuf>, String> {
+pub(crate) fn vpn_file() -> Result<Option<std::path::PathBuf>, String> {
     let mut options = Options::new(
         Mode::Open,
         "vetrune-settings".into(),
@@ -396,14 +396,10 @@ pub(crate) fn vpn_file(wireguard: bool) -> Result<Option<std::path::PathBuf>, St
         crate::i18n::tr("vpn.import").into(),
         Dict::new(),
     );
-    options.filters.push(if wireguard {
-        ("WireGuard".into(), vec![(0, "*.conf".into())])
-    } else {
-        (
-            "OpenVPN".into(),
-            vec![(0, "*.ovpn".into()), (0, "*.conf".into())],
-        )
-    });
+    options.filters.push((
+        "VPN (.conf, .ovpn)".into(),
+        vec![(0, "*.conf".into()), (0, "*.ovpn".into())],
+    ));
     let Some(mut result) = async_io::block_on(invoke(options)).map_err(|e| e.to_string())? else {
         return Ok(None);
     };
@@ -414,6 +410,73 @@ pub(crate) fn vpn_file(wireguard: bool) -> Result<Option<std::path::PathBuf>, St
         .and_then(|url| url.to_file_path().ok())
         .ok_or_else(|| crate::i18n::tr("vpn.invalid_file").to_owned())?;
     Ok(Some(file))
+}
+
+pub(crate) fn nearby_file() -> Result<Option<std::path::PathBuf>, String> {
+    select_file("vetrune-files", "nearby.choose")
+}
+
+pub(crate) fn select_file(
+    app: &str,
+    title: &'static str,
+) -> Result<Option<std::path::PathBuf>, String> {
+    let options = Options::new(
+        Mode::Open,
+        app.into(),
+        String::new(),
+        crate::i18n::tr(title).into(),
+        Dict::new(),
+    );
+    let Some(mut result) = async_io::block_on(invoke(options)).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let uris: Vec<String> = take(&mut result, "uris");
+    uris.first()
+        .and_then(|u| url::Url::parse(u).ok())
+        .and_then(|u| u.to_file_path().ok())
+        .map(Some)
+        .ok_or_else(|| crate::i18n::tr("nearby.invalid").to_owned())
+}
+
+/// Print and Scan share the native chooser. Saving never replaces a document.
+pub(crate) fn print_file(scan: bool) -> Result<Option<std::path::PathBuf>, String> {
+    let mut options = Options::new(
+        if scan { Mode::Save } else { Mode::Open },
+        "vetrune-print".into(),
+        String::new(),
+        crate::i18n::tr(if scan { "print.save" } else { "print.choose" }).into(),
+        Dict::new(),
+    );
+    if scan {
+        options.name = chrono::Local::now()
+            .format("Scan-%Y-%m-%d-%H%M%S.pdf")
+            .to_string();
+    } else {
+        options.filters.push((
+            "PDF, PNG, JPEG, TXT".into(),
+            ["*.pdf", "*.png", "*.jpg", "*.jpeg", "*.txt"]
+                .into_iter()
+                .map(|s| (0, s.to_owned()))
+                .collect(),
+        ));
+    }
+    let Some(mut result) = async_io::block_on(invoke(options)).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let uris: Vec<String> = take(&mut result, "uris");
+    let mut path = uris
+        .first()
+        .and_then(|u| url::Url::parse(u).ok())
+        .and_then(|u| u.to_file_path().ok())
+        .ok_or_else(|| crate::i18n::tr("cups.invalid_file").to_owned())?;
+    if scan
+        && !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+    {
+        path.as_mut_os_string().push(".pdf");
+    }
+    Ok(Some(path))
 }
 
 pub fn dialog() -> eframe::Result {

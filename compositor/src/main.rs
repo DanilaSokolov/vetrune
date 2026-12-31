@@ -3,9 +3,10 @@ mod bridge;
 mod clipboard;
 mod control;
 mod decoration;
-#[path = "../../shared/display.rs"]
+#[path = "../../shared/display_scale.rs"]
 mod display;
 mod export;
+mod fractional;
 mod grabs;
 mod handlers;
 mod idle;
@@ -235,6 +236,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let _ = reply.send(response);
                         return;
                     }
+                    if line.trim() == "teleport-outputs" {
+                        let response = if data.state.lock.is_some() {
+                            "closed".to_owned()
+                        } else {
+                            data.state.teleport_outputs()
+                        };
+                        let _ = reply.send(response);
+                        return;
+                    }
                     if line.trim() == "lock" {
                         let _ = reply.send(
                             if data.state.lock_session() {
@@ -308,6 +318,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         return;
                     }
+                    if line.trim() == "scale-reload" {
+                        let _ = reply.send(
+                            if data.state.reload_scale() {
+                                "ok"
+                            } else {
+                                "unchanged"
+                            }
+                            .into(),
+                        );
+                        return;
+                    }
                     if let Some(value) = line.trim().strip_prefix("layout-set ") {
                         let name = value.trim().to_ascii_uppercase();
                         let result = data.state.set_layout(&name).unwrap_or("invalid");
@@ -331,7 +352,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             };
                             data.state.resize_nested(w, h);
                         }
-                        let (w, h) = data.state.output_size();
+                        let (w, h) = data.state.pixel_size();
                         let _ = reply.send(format!("{w}x{h}"));
                         return;
                     }
@@ -391,6 +412,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "XDG_CURRENT_DESKTOP=Vetrune",
             "XDG_SESSION_TYPE=wayland",
             "VETRUNE_SOCKET",
+            "VETRUNE_FRACTIONAL_SCALE",
+            "VETRUNE_PRIMARY_SCALE",
+            "VETRUNE_NATIVE_DISPLAYS",
             "QT_QPA_PLATFORM",
             "ELECTRON_OZONE_PLATFORM_HINT",
         ]);
@@ -479,6 +503,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let now = Instant::now();
         if data.state.pending_frame && now >= next {
             next = now + frame_interval(data.state.power_hz);
+            if data.state.space.outputs().nth(1).is_some() {
+                data.state.update_moved_scales();
+            }
             data.state.pending_frame = draw(&mut data.state)?;
             // Output removed, presentation failed or the seat was locked.
             // Never defer a capture into another session or mode.

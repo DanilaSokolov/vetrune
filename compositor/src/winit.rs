@@ -81,7 +81,9 @@ pub fn init_winit(
     output.change_current_state(
         Some(mode),
         Some(Transform::Flipped180),
-        None,
+        Some(smithay::output::Scale::Fractional(
+            crate::fractional::nested_scale(mode.size.w, mode.size.h),
+        )),
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
@@ -147,7 +149,7 @@ pub fn init_winit(
         }
         state.space.refresh();
         state.reflow_layers();
-        let (logical_width, logical_height) = state.output_size();
+        let (logical_width, logical_height) = state.pixel_size();
         let logical_size: Size<i32, smithay::utils::Physical> =
             (logical_width.max(1), logical_height.max(1)).into();
         let eco_glass = state.eco_glass();
@@ -159,6 +161,8 @@ pub fn init_winit(
             logical_target = None;
             if let Some(viewer) = &state.viewer {
                 let mut frame = lock.frame(logical_size.w as u32, logical_size.h as u32, eco_glass);
+                frame.scale_milli =
+                    (output.current_scale().fractional_scale() * 1000.).round() as u32;
                 frame.fps_limit = state.power_hz;
                 viewer.publish(frame);
             } else {
@@ -180,12 +184,21 @@ pub fn init_winit(
             return Ok(false);
         }
         if let Some(request) = state.take_teleport_request() {
-            let capture = crate::export::capture_teleport(
-                state,
-                backend.renderer(),
-                &request.id,
-                request.last_revision,
-            )
+            let capture = if request.id.starts_with("screen-") {
+                crate::export::capture_teleport_output(
+                    state,
+                    backend.renderer(),
+                    &request.id,
+                    request.last_revision,
+                )
+            } else {
+                crate::export::capture_teleport(
+                    state,
+                    backend.renderer(),
+                    &request.id,
+                    request.last_revision,
+                )
+            }
             .unwrap_or(crate::export::TeleportCapture::Closed);
             let _ = request.reply.send(capture);
         }

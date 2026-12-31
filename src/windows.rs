@@ -22,6 +22,7 @@ impl WindowInfo {
             ("vetrune-store", "App Store"),
             ("vetrune-monitor", "System Monitor"),
             ("vetrune-notes", "Notes"),
+            ("vetrune-print", "print.title"),
             ("vetrune-calendar", "Calendar"),
             ("vetrune-mail", "Mail"),
             ("vetrune-settings", "Settings"),
@@ -135,10 +136,19 @@ pub fn dock_tooltip(rows: u16) {
 
 pub fn dock_bounds(rect: eframe::egui::Rect, scale: f32, reserve: u8) {
     if let Some(socket) = vetrune_socket() {
+        let scale = if crate::display::fractional_scale_mode() {
+            1.0
+        } else {
+            scale
+        };
         let [x, y, right, bottom] = [rect.left(), rect.top(), rect.right(), rect.bottom()]
             .map(|v| (v * scale).round() as i32);
         let (w, h) = (right - x, bottom - y);
-        send_wayland_command(&socket, "dock-bounds", &format!("{x} {y} {w} {h} {reserve}"));
+        send_wayland_command(
+            &socket,
+            "dock-bounds",
+            &format!("{x} {y} {w} {h} {reserve}"),
+        );
     }
 }
 
@@ -298,10 +308,16 @@ pub fn lock() {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn lock_for_sleep() -> bool {
-    let Some(socket) = vetrune_socket() else { return false };
-    let Ok(mut stream) = UnixStream::connect(socket) else { return false };
+    let Some(socket) = vetrune_socket() else {
+        return false;
+    };
+    let Ok(mut stream) = UnixStream::connect(socket) else {
+        return false;
+    };
     let mut response = String::new();
-    stream.set_read_timeout(Some(Duration::from_secs(1))).is_ok()
+    stream
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .is_ok()
         && writeln!(stream, "lock").is_ok()
         && stream.take(64).read_to_string(&mut response).is_ok()
         && response == "locked"

@@ -1,16 +1,16 @@
-use crate::{Smallvil, grabs::resize_grab, state::ClientState};
+use crate::{grabs::resize_grab, state::ClientState, Smallvil};
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_shm,
     reexports::wayland_server::{
-        Client,
         protocol::{wl_buffer, wl_surface::WlSurface},
+        Client,
     },
     wayland::{
         buffer::BufferHandler,
         compositor::{
-            CompositorClientState, CompositorHandler, CompositorState, get_parent,
-            is_sync_subsurface,
+            get_parent, is_sync_subsurface, CompositorClientState, CompositorHandler,
+            CompositorState,
         },
         shm::{ShmHandler, ShmState},
     },
@@ -19,9 +19,27 @@ use smithay::{
 use super::xdg_shell;
 
 impl CompositorHandler for Smallvil {
-    #[cfg(all(target_os = "linux", feature = "drm"))]
     fn new_surface(&mut self, surface: &WlSurface) {
+        #[cfg(all(target_os = "linux", feature = "drm"))]
         crate::native::buffers::attach(surface);
+        use smithay::reexports::wayland_server::Resource;
+        // Xwayland already renders in X-server pixels. Advertising the
+        // output scale again would invite double scaling.
+        let scale = if surface.client().is_some_and(|c| {
+            c.get_data::<smithay::xwayland::XWaylandClientData>()
+                .is_some()
+        }) {
+            1.
+        } else {
+            self.scale_for_rect(self.pointer_screen())
+        };
+        smithay::wayland::compositor::with_states(surface, |data| {
+            crate::fractional::prefer(surface, data, scale)
+        });
+    }
+
+    fn new_subsurface(&mut self, surface: &WlSurface, parent: &WlSurface) {
+        crate::fractional::inherit(surface, parent);
     }
 
     fn compositor_state(&mut self) -> &mut CompositorState {
@@ -66,6 +84,7 @@ impl CompositorHandler for Smallvil {
                 .cloned();
             if let Some(window) = window {
                 let geometry_before = self.space.element_geometry(&window);
+                let previous_size = window.bbox().size;
                 let was_empty = window.geometry().size.is_empty();
                 window.on_commit();
                 if self.is_dock_window(&window) {
@@ -80,11 +99,43 @@ impl CompositorHandler for Smallvil {
                     if let Some(parent) = self.modal_parents.get(&window) {
                         if let Some(area) = self.space.element_geometry(parent) {
                             let size = window.geometry().size;
-                            let dest = (area.loc.x + (area.size.w - size.w) / 2,
-                                        area.loc.y + (area.size.h - size.h) / 2);
+                            let dest = (
+                                area.loc.x + (area.size.w - size.w) / 2,
+                                area.loc.y + (area.size.h - size.h) / 2,
+                            );
                             let location = self.clamp_location(&window, dest.into());
                             self.space.map_element(window.clone(), location, true);
                         }
+                    }
+                }
+                // A Vetrune client can grow in place when the user changes
+                // the interface scale. Keep an already-contained window on
+                // its output without raising it over its siblings.
+                let size = window.geometry().size;
+                if let Some(rect) = geometry_before.filter(|_| {
+                    !was_empty
+                        && (size.w > previous_size.w || size.h > previous_size.h)
+                        && window.toplevel().is_some()
+                        && !resize_grab::resizing(&root)
+                        && !self.is_shell_window(&window)
+                        && self.is_visible_window(&window)
+                        && !self.maximized.contains_key(&window)
+                        && !crate::control::is_fullscreen_window(&window)
+                        && crate::control::window_app_id(&window)
+                            .is_some_and(|id| id.starts_with("vetrune-"))
+                }) {
+                    let old = smithay::utils::Rectangle::new(rect.loc, previous_size);
+                    let screen = self.screen_for(old);
+                    if screen.intersection(old) == Some(old) {
+                        let area = self.available_on(screen);
+                        let mut loc = rect.loc;
+                        loc.x = loc
+                            .x
+                            .clamp(screen.loc.x, screen.loc.x + (screen.size.w - size.w).max(0));
+                        loc.y = loc
+                            .y
+                            .clamp(area.loc.y, area.loc.y + (area.size.h - size.h).max(0));
+                        self.reposition_in_stack(&window, loc);
                     }
                 }
                 tracked = Some((window, geometry_before));

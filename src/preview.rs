@@ -130,7 +130,7 @@ impl Preview {
                     ui.horizontal(|ui| {
                         ui.weak(tr("Press Escape to close"));
                         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(tr("Close")).clicked() {
+                            if ui.add(vetrune_ui::action(tr("Close"))).clicked() {
                                 close = true;
                             }
                         });

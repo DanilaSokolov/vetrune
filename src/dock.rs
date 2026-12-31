@@ -190,6 +190,8 @@ impl Item<'_> {
                 appicons::draw(p, r, "ui-gallery");
             } else if id == "vetrune-install" {
                 appicons::draw(p, r, "store");
+            } else if id.contains("vetrune-print") {
+                appicons::draw(p, r, "print");
             } else if id.contains("monitor") {
                 appicons::draw(p, r, "monitor");
             } else if id.contains("foot") || id.contains("term") {

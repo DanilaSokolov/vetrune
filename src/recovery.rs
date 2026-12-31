@@ -9,16 +9,26 @@ impl eframe::App for Recovery {
             ui.heading(tr("Vetrune recovery mode"));
             ui.label(tr("The desktop shell stopped repeatedly. Your other applications are still running."));
             ui.horizontal_wrapped(|ui| {
-                if ui.button(tr("New terminal")).clicked() {
+                if ui
+                    .add(vetrune_ui::action(tr("New terminal")))
+                    .clicked()
+                {
                     let _ = std::process::Command::new("vetrune-terminal").spawn().map(|mut child| {
                         std::thread::spawn(move || { let _ = child.wait(); })
                     });
                 }
-                if ui.button(tr("Try the desktop again")).clicked() {
+                if ui
+                    .add(vetrune_ui::action(tr("Try the desktop again")))
+                    .clicked()
+                {
                     windows::session_command("shell-retry");
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
-                if windows::can_lock() && ui.button(tr("Lock screen")).clicked() {
+                if windows::can_lock()
+                    && ui
+                        .add(vetrune_ui::action(tr("Lock screen")))
+                        .clicked()
+                {
                     windows::lock();
                 }
                 ui.menu_button(tr("End session…"), |ui| {

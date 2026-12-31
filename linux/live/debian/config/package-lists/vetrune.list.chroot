@@ -19,6 +19,12 @@ pipewire
 pipewire-pulse
 pulseaudio-utils
 wireplumber
+cups
+cups-client
+cups-ipp-utils
+cups-filters
+sane-utils
+poppler-utils
 bluez
 libspa-0.2-bluetooth
 polkitd

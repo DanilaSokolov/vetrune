@@ -154,10 +154,18 @@ impl Dispatch<Manager, ()> for Smallvil {
             let out = Output::from_resource(&output)?;
             state.space.output_geometry(&out)?;
             let (w, h) = out.current_mode()?.size.into();
-            let [x, y, cw, ch] = rect.unwrap_or([0, 0, w, h]);
-            let right = x.saturating_add(cw).min(w);
-            let bottom = y.saturating_add(ch).min(h);
-            let (x, y) = (x.max(0), y.max(0));
+            // wlr-screencopy regions are output-local logical coordinates.
+            // The advertised SHM buffer and readback rows are physical pixels.
+            let scale = out.current_scale().fractional_scale();
+            let px = |v: i32| (v as f64 * scale).round() as i32;
+            let [x, y, right, bottom] = rect.map_or([0, 0, w, h], |[x, y, cw, ch]| {
+                [
+                    px(x).max(0),
+                    px(y).max(0),
+                    px(x.saturating_add(cw)).min(w),
+                    px(y.saturating_add(ch)).min(h),
+                ]
+            });
             if right <= x || bottom <= y || w > 16384 || h > 16384 {
                 return None;
             }

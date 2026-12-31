@@ -14,7 +14,7 @@ use smithay::{
         },
     },
     desktop::Window,
-    utils::{Buffer as BufferCoord, Physical, Point, Rectangle, Scale, Size},
+    utils::{Buffer as BufferCoord, Physical, Point, Rectangle, Size},
     wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
 };
 use std::{
@@ -27,6 +27,8 @@ type Surface =
     smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement<GlesRenderer>;
 
 struct Cached {
+    scale: f64,
+    logical_rect: [i32; 4],
     caption_pixels: Vec<u8>,
     caption: Option<crate::decoration::Caption>,
     commits: Vec<(
@@ -51,6 +53,7 @@ pub struct Exporter {
     next_revision: u64,
     dock_target: Option<GlesTexture>,
     menubar_target: Option<GlesTexture>,
+    scale: f32,
     #[cfg(all(target_os = "linux", feature = "drm"))]
     pub(crate) device: Option<wgpu::Device>,
 }
@@ -68,6 +71,94 @@ pub(crate) enum TeleportCapture {
     Frame(TeleportFrame),
 }
 
+/// Composite into a dedicated output-sized target. Never modify the local
+/// viewer cache or rely on CPU pixels being present for DMA-BUF clients.
+pub(crate) fn capture_teleport_output(
+    state: &Smallvil,
+    renderer: &mut GlesRenderer,
+    id: &str,
+    last_revision: Option<u64>,
+) -> Result<TeleportCapture, GlesError> {
+    let Some(output) = state.teleport_output(id) else {
+        return Ok(TeleportCapture::Closed);
+    };
+    let Some(display) = state
+        .space
+        .outputs()
+        .find(|o| state.space.output_geometry(o) == Some(output))
+    else {
+        return Ok(TeleportCapture::Closed);
+    };
+    let Some(mode) = display.current_mode() else {
+        return Ok(TeleportCapture::Closed);
+    };
+    let (w, h) = (mode.size.w, mode.size.h);
+    let scale = display.current_scale().fractional_scale();
+    if state.lock.is_some()
+        || output.size.is_empty()
+        || w > 8192
+        || h > 8192
+        || i64::from(w) * i64::from(h) > 16_000_000
+    {
+        return Ok(TeleportCapture::Closed);
+    }
+    let mut parts: Vec<Surface> = Vec::new();
+    for window in state.stacked_windows().rev() {
+        if !(state.is_shell_window(window) || state.is_visible_window(window)) {
+            continue;
+        }
+        let Some(rect) = state.space.element_geometry(window) else {
+            continue;
+        };
+        if !rect.overlaps(output) {
+            continue;
+        }
+        let app = crate::control::window_app_id(window)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if app.contains("polkit")
+            || [
+                "vetrune-greeter",
+                "vetrune-lock",
+                "vetrune-install",
+                "vetrune-setup",
+                "vetrune-portal",
+            ]
+            .iter()
+            .any(|prefix| app.starts_with(prefix))
+        {
+            return Ok(TeleportCapture::Closed);
+        }
+        if app.starts_with("vetrune-share") || app.starts_with("vetrune-teleport") {
+            continue;
+        }
+        let origin = rect.loc - window.geometry().loc - output.loc;
+        let offset: Point<i32, Physical> = origin.to_physical_precise_round(scale);
+        let tree: Vec<Surface> = window.render_elements(renderer, offset, scale.into(), 1.0);
+        parts.extend(tree);
+    }
+    let mut hash = DefaultHasher::new();
+    id.hash(&mut hash);
+    (w, h).hash(&mut hash);
+    for part in &parts {
+        part.id().hash(&mut hash);
+        let rect = part.geometry(scale.into());
+        (rect.loc.x, rect.loc.y, rect.size.w, rect.size.h).hash(&mut hash);
+        format!("{:?}", part.current_commit()).hash(&mut hash);
+    }
+    let revision = hash.finish().max(1);
+    if last_revision == Some(revision) {
+        return Ok(TeleportCapture::Same);
+    }
+    let rgba = render_window(renderer, &parts, scale, Size::new(w, h), &mut None)?;
+    Ok(TeleportCapture::Frame(TeleportFrame {
+        width: w as u32,
+        height: h as u32,
+        revision,
+        rgba,
+    }))
+}
+
 /// Capture only the selected visible toplevel.  This path deliberately does
 /// not visit the desktop, Dock, panels, lock surface, or any other window.
 pub(crate) fn capture_teleport(
@@ -82,7 +173,9 @@ pub(crate) fn capture_teleport(
     let Some(window) = state.teleport_window(id) else {
         return Ok(TeleportCapture::Closed);
     };
-    let geometry = window.geometry();
+    let logical = window.geometry();
+    let scale = state.scale_for_rect(state.space.element_geometry(&window).unwrap_or(logical));
+    let geometry: Rectangle<i32, Physical> = logical.to_physical_precise_round(scale);
     // A peer can request arbitrarily large dimensions through a stale or
     // malicious window state. Keep the readback bounded before allocating a
     // target or producing a response.
@@ -96,7 +189,7 @@ pub(crate) fn capture_teleport(
         return Ok(TeleportCapture::Closed);
     }
     let offset: Point<i32, Physical> = (-geometry.loc.x, -geometry.loc.y).into();
-    let scale: Scale<f64> = 1.0.into();
+
     // `Window::render_elements` prepends popup surfaces. Teleport is a
     // toplevel-only protocol, so deliberately render only the Wayland
     // toplevel tree. X11 surfaces are excluded by `teleport_candidate`.
@@ -116,7 +209,13 @@ pub(crate) fn capture_teleport(
     }
     let commits: Vec<_> = parts
         .iter()
-        .map(|part| (part.id().clone(), part.current_commit(), part.geometry(1.0.into())))
+        .map(|part| {
+            (
+                part.id().clone(),
+                part.current_commit(),
+                part.geometry(scale.into()),
+            )
+        })
         .collect();
     let mut hasher = DefaultHasher::new();
     format!("{commits:?}").hash(&mut hasher);
@@ -127,7 +226,7 @@ pub(crate) fn capture_teleport(
         return Ok(TeleportCapture::Same);
     }
     let size = Size::new(geometry.size.w.max(1), geometry.size.h.max(1));
-    let rgba = render_window(renderer, &parts, size, &mut None)?;
+    let rgba = render_window(renderer, &parts, scale, size, &mut None)?;
     Ok(TeleportCapture::Frame(TeleportFrame {
         width: size.w as u32,
         height: size.h as u32,
@@ -147,6 +246,13 @@ impl Exporter {
         renderer: &mut GlesRenderer,
         size: Size<i32, Physical>,
     ) -> Result<wire::Frame, GlesError> {
+        let scale = state.primary_scale() as f32;
+        if self.scale != scale {
+            self.cache.clear();
+            self.dock_target = None;
+            self.menubar_target = None;
+            self.scale = scale;
+        }
         let mut layers = Vec::with_capacity(state.space.elements().len());
         let mut seen = HashSet::new();
         let mut menubar = None;
@@ -156,15 +262,36 @@ impl Exporter {
             let Some(location) = state.space.element_location(window) else {
                 continue;
             };
-            let geometry = window.geometry();
+            let logical = window.geometry();
             let shell = state.is_shell_window(window);
+            let scale = if shell {
+                state.primary_scale()
+            } else {
+                state.scale_for_rect(Rectangle::new(location, logical.size))
+            };
+            // Preserve the full X11 texture across a mixed-DPI desktop.
+            // Each KMS viewport downsamples it at most once, even when the
+            // window straddles the boundary between outputs.
+            #[cfg(all(target_os = "linux", feature = "drm"))]
+            let scale = match (&state.xserver, window.x11_surface()) {
+                (Some(server), Some(_)) if state.viewer.is_none() => server.scale(),
+                _ => scale,
+            };
+            let geometry: Rectangle<i32, Physical> = logical.to_physical_precise_round(scale);
+            let position: Point<i32, Physical> = location.to_physical_precise_round(scale);
             let visible = shell || state.is_visible_window(window);
             let panel = state.is_menubar_window(window);
             let kind = if panel {
                 menubar = Some(id);
                 wire::PANEL
-            } else if shell { 1 } else { layer_kind(window) };
+            } else if shell {
+                1
+            } else {
+                layer_kind(window)
+            };
             let entry = self.cache.entry(id).or_insert_with(|| Cached {
+                scale,
+                logical_rect: [0; 4],
                 caption: None,
                 caption_pixels: Vec::new(),
                 commits: Vec::new(),
@@ -180,22 +307,27 @@ impl Exporter {
             });
             if visible && !geometry.size.is_empty() {
                 let caption = if shell { None } else { state.caption(window) };
-                let header = if caption.is_some() {
-                    crate::decoration::HEIGHT
-                } else {
-                    0
-                };
-                let height = geometry.size.h + header;
+                let logical_header = caption.as_ref().map_or(0, |_| crate::decoration::HEIGHT);
+                let header = (logical_header as f64 * scale).round() as i32;
+                let height = geometry.size.h.saturating_add(header);
+                if geometry.size.w > 16384
+                    || height > 16384
+                    || i64::from(geometry.size.w) * i64::from(height) > 34_000_000
+                {
+                    continue;
+                }
                 let offset = (-geometry.loc.x, -geometry.loc.y).into();
-                let parts: Vec<Surface> = window.render_elements(renderer, offset, 1.0.into(), 1.0);
+                let parts: Vec<Surface> =
+                    window.render_elements(renderer, offset, scale.into(), 1.0);
                 if parts.is_empty() {
                     continue;
                 }
                 let commits: Vec<_> = parts
                     .iter()
-                    .map(|p| (p.id().clone(), p.current_commit(), p.geometry(1.0.into())))
+                    .map(|p| (p.id().clone(), p.current_commit(), p.geometry(scale.into())))
                     .collect();
-                if entry.commits != commits
+                if entry.scale != scale
+                    || entry.commits != commits
                     || entry.width != geometry.size.w as u32
                     || entry.height != height as u32
                     || entry.caption != caption
@@ -206,7 +338,7 @@ impl Exporter {
                     let mut transient = None;
                     let target = if state.is_dock_window(window) {
                         &mut self.dock_target
-                    } else if panel && size.h <= state.points(32) + 1 {
+                    } else if panel && size.h <= (32. * state.primary_scale()).round() as i32 + 1 {
                         &mut self.menubar_target
                     } else {
                         &mut transient
@@ -221,7 +353,7 @@ impl Exporter {
                             if header != 0
                                 || part.alpha() != 1.0
                                 || part.transform() != smithay::utils::Transform::Normal
-                                || part.geometry(1.0.into()) != Rectangle::from_size(size)
+                                || part.geometry(scale.into()) != Rectangle::from_size(size)
                                 || part.src()
                                     != Rectangle::from_size((size.w as f64, size.h as f64).into())
                             {
@@ -253,11 +385,13 @@ impl Exporter {
                     let mut pixels = if imported {
                         Vec::new()
                     } else {
-                        render_window(renderer, &parts, size, target)?
+                        render_window(renderer, &parts, scale, size, target)?
                     };
-                    if entry.caption != caption {
-                        entry.caption_pixels =
-                            caption.as_ref().map(|c| c.pixels()).unwrap_or_default();
+                    if entry.caption != caption || entry.scale != scale {
+                        entry.caption_pixels = caption
+                            .as_ref()
+                            .map(|c| c.pixels(scale))
+                            .unwrap_or_default();
                     }
                     if !entry.caption_pixels.is_empty() {
                         let mut framed =
@@ -272,8 +406,15 @@ impl Exporter {
                     entry.pixels = Arc::new(pixels);
                     entry.commits = commits;
                 }
-                entry.x = location.x;
-                entry.y = location.y - header;
+                entry.scale = scale;
+                entry.logical_rect = [
+                    location.x,
+                    location.y - logical_header,
+                    logical.size.w,
+                    logical.size.h + logical_header,
+                ];
+                entry.x = position.x;
+                entry.y = position.y - header;
                 entry.width = geometry.size.w.max(0) as u32;
                 entry.height = height as u32;
                 entry.kind = kind;
@@ -298,6 +439,8 @@ impl Exporter {
                 hidden: !visible,
                 pixels: entry.pixels.clone(),
                 damage: None,
+                logical_rect: Some(entry.logical_rect),
+                destination: None,
             });
         }
         // Render layer-shell trees separately from xdg windows. Keep panels
@@ -309,7 +452,8 @@ impl Exporter {
             "layer-shell".hash(&mut hash);
             panel.surface.wl_surface().hash(&mut hash);
             let id = hash.finish();
-            let size: Size<i32, Physical> = (panel.geometry.size.w, panel.geometry.size.h).into();
+            let scale = panel.output.current_scale().fractional_scale();
+            let size: Size<i32, Physical> = panel.geometry.size.to_physical_precise_round(scale);
             if size.is_empty()
                 || size.w > 16384
                 || size.h > 16384
@@ -320,26 +464,28 @@ impl Exporter {
             let parts: Vec<Surface> =
                 panel
                     .surface
-                    .render_elements(renderer, (0, 0).into(), 1.0.into(), 1.);
+                    .render_elements(renderer, (0, 0).into(), scale.into(), 1.);
             if parts.is_empty() {
                 continue;
             }
             let commits: Vec<_> = parts
                 .iter()
-                .map(|p| (p.id().clone(), p.current_commit(), p.geometry(1.0.into())))
+                .map(|p| (p.id().clone(), p.current_commit(), p.geometry(scale.into())))
                 .collect();
             let (width, height) = (size.w as u32, size.h as u32);
-            let (x, y) = (panel.geometry.loc.x, panel.geometry.loc.y);
-            if self
-                .cache
-                .get(&id)
-                .is_none_or(|c| c.commits != commits || (c.width, c.height) != (width, height))
-            {
-                let pixels = Arc::new(render_window(renderer, &parts, size, &mut None)?);
+            let rect = panel.geometry;
+            let logical_rect = [rect.loc.x, rect.loc.y, rect.size.w, rect.size.h];
+            let (x, y): (i32, i32) = rect.loc.to_physical_precise_round(scale).into();
+            if self.cache.get(&id).is_none_or(|c| {
+                c.scale != scale || c.commits != commits || (c.width, c.height) != (width, height)
+            }) {
+                let pixels = Arc::new(render_window(renderer, &parts, scale, size, &mut None)?);
                 self.next_revision = self.next_revision.wrapping_add(1).max(1);
                 self.cache.insert(
                     id,
                     Cached {
+                        scale,
+                        logical_rect,
                         caption_pixels: Vec::new(),
                         caption: None,
                         commits,
@@ -363,6 +509,7 @@ impl Exporter {
                 y,
                 width,
                 height,
+                logical_rect: Some(logical_rect),
                 revision: c.revision,
                 kind: wire::PANEL,
                 pixels: c.pixels.clone(),
@@ -379,10 +526,15 @@ impl Exporter {
         // transparent panel contains menus that must composite above clients.
         if let Some(i) = layers.iter().position(|l| Some(l.id) == menubar) {
             let bar = layers.remove(i);
-            let index = if bar.height as i32 > state.points(32) + 1 || state.panel_menu {
+            let index = if bar.height as i32 > (32. * state.primary_scale()).round() as i32 + 1
+                || state.panel_menu
+            {
                 layers.len()
             } else {
-                layers.iter().rposition(|l| l.kind == 1).map_or(0, |i| i + 1)
+                layers
+                    .iter()
+                    .rposition(|l| l.kind == 1)
+                    .map_or(0, |i| i + 1)
             };
             layers.insert(index, bar);
         }
@@ -391,6 +543,7 @@ impl Exporter {
             .overlay
             .map(|r| [r.loc.x, r.loc.y, r.size.w, r.size.h]);
         Ok(wire::Frame {
+            scale_milli: (state.primary_scale() * 1000.).round() as u32,
             width: size.w.max(0) as u32,
             height: size.h.max(0) as u32,
             overlay,
@@ -446,9 +599,7 @@ pub(crate) fn layer_kind(window: &Window) -> u8 {
 }
 
 fn is_fullscreen(window: &Window) -> bool {
-    window
-        .toplevel()
-        .is_some_and(crate::control::is_fullscreen)
+    window.toplevel().is_some_and(crate::control::is_fullscreen)
         || window
             .x11_surface()
             .is_some_and(|surface| surface.is_fullscreen())
@@ -457,6 +608,7 @@ fn is_fullscreen(window: &Window) -> bool {
 fn render_window(
     renderer: &mut GlesRenderer,
     parts: &[Surface],
+    scale: f64,
     size: Size<i32, Physical>,
     target: &mut Option<GlesTexture>,
 ) -> Result<Vec<u8>, GlesError> {
@@ -468,7 +620,7 @@ fn render_window(
     let mut frame = renderer.render(&mut framebuffer, size, smithay::utils::Transform::Normal)?;
     frame.clear([0.0, 0.0, 0.0, 0.0].into(), &[Rectangle::from_size(size)])?;
     for part in parts.iter().rev() {
-        let geometry = part.geometry(1.0.into());
+        let geometry = part.geometry(scale.into());
         let dst = Rectangle::new(geometry.loc, geometry.size);
         if !dst.size.is_empty() {
             part.draw(

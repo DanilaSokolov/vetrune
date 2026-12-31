@@ -1,5 +1,6 @@
 //! Rootless X11 clients get a private display, never the parent X server.
 pub(crate) mod native;
+mod resources;
 use smithay::reexports::calloop::channel;
 use std::{
     env,
@@ -81,7 +82,7 @@ impl Drop for OwnedPath {
     }
 }
 
-fn authority(number: u16) -> io::Result<OwnedPath> {
+fn authority(number: u16) -> io::Result<(OwnedPath, zeroize::Zeroizing<[u8; 16]>)> {
     let dir = env::var_os("XDG_RUNTIME_DIR")
         .ok_or_else(|| io::Error::other("missing XDG_RUNTIME_DIR"))?;
     let path = Path::new(&dir).join(format!("vetrune-X{}-{}.auth", number, std::process::id()));
@@ -91,20 +92,20 @@ fn authority(number: u16) -> io::Result<OwnedPath> {
         .mode(0o600)
         .open(&path)?;
     let owned = OwnedPath::new(path)?;
-    let mut cookie = [0u8; 16];
-    File::open("/dev/urandom")?.read_exact(&mut cookie)?;
+    let mut cookie = zeroize::Zeroizing::new([0u8; 16]);
+    File::open("/dev/urandom")?.read_exact(&mut *cookie)?;
     // Xauthority FamilyWild, empty address, display number, auth name and data.
     f.write_all(&0xffffu16.to_be_bytes())?;
     for field in [
         b"".as_slice(),
         number.to_string().as_bytes(),
         b"MIT-MAGIC-COOKIE-1",
-        &cookie,
+        &*cookie,
     ] {
         f.write_all(&(field.len() as u16).to_be_bytes())?;
         f.write_all(field)?;
     }
-    Ok(owned)
+    Ok((owned, cookie))
 }
 
 fn socket_dir() -> io::Result<&'static Path> {
@@ -172,7 +173,7 @@ impl Bridge {
         let (number, socket, listeners) = sockets(reuse.as_ref().map(|(n, _)| *n))?;
         let authority = match reuse {
             Some((_, file)) => file,
-            None => authority(number)?,
+            None => authority(number)?.0,
         };
         let display = format!(":{number}");
         let mut bridge = Self {

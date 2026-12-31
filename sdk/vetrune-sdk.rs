@@ -35,6 +35,7 @@ fn create(name: &str) -> io::Result<()> {
             "vendor",
             "vendor/vetrune-ui",
             "vendor/vetrune-ui/src",
+            "vendor/vetrune-ui/src/glyph",
         ] {
             fs::create_dir(root.join(dir))?;
         }
@@ -70,6 +71,10 @@ fn create(name: &str) -> io::Result<()> {
             ),
             ("src/frames.rs", include_str!("../ui/src/frames.rs")),
             ("src/glyph.rs", include_str!("../ui/src/glyph.rs")),
+            (
+                "src/glyph/actions.rs",
+                include_str!("../ui/src/glyph/actions.rs"),
+            ),
         ] {
             put(&format!("vendor/vetrune-ui/{path}"), body)?;
         }

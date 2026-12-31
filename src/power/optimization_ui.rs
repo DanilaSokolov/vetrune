@@ -96,7 +96,7 @@ pub(super) fn show(
     let stop_enabled = active(phase) && phase != Phase::Stopping;
     if stop_enabled {
         if ui
-            .add(egui::Button::new(tr("power.optimize.stop")))
+            .add(vetrune_ui::action(tr("power.optimize.stop")))
             .clicked()
         {
             action = Some(0);
@@ -170,7 +170,7 @@ pub(super) fn show(
 
     if enabled && selected != 0 && !active(phase) {
         if ui
-            .add(egui::Button::new(tr("power.optimize.apply")))
+            .add(crate::theme::palette().primary_action(tr("power.optimize.apply")))
             .clicked()
         {
             action = Some(selected);

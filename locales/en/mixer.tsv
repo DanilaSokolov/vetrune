@@ -1,13 +1,18 @@
 mixer.title	Audio Mixer
 mixer.output	Output
+mixer.microphone	Microphone
 mixer.outputs	Output devices
 mixer.inputs	Input devices
+mixer.additional	Advanced
+mixer.ports	Ports
 mixer.applications	Applications
 mixer.profiles	Device profiles
 mixer.default	Default device
 mixer.refresh	Refresh
 mixer.no_outputs	No output devices
-mixer.no_devices	No audio devices
+mixer.no_mics	No microphones
+mixer.choose	Select a device
+mixer.all_inputs	Default recording source
 mixer.no_streams	No active application streams
 mixer.recording	Recording
 mixer.no_recordings	No active recording streams

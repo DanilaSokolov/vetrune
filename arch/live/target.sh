@@ -84,7 +84,7 @@ pacstrap_packages=(
     bluez bluez-utils brightnessctl upower power-profiles-daemon iw
     xdg-desktop-portal-wlr grim slurp wayland-utils xorg-xdpyinfo noto-fonts noto-fonts-emoji noto-fonts-cjk
     xorg-xwayland xwayland-satellite pacman-contrib fakeroot
-    polkit fprintd
+    polkit fprintd cups cups-filters sane poppler
 )
 pacstrap_packages+=("${extra_packages[@]}")
 pacstrap -K "$target" "${pacstrap_packages[@]}"
@@ -162,6 +162,9 @@ command = "/usr/lib/vetrune/greeter"
 user = "greeter"
 GREETD
 systemctl enable NetworkManager.service greetd.service
+if [[ -f /usr/lib/systemd/system/cups.socket ]]; then
+    systemctl enable cups.socket
+fi
 if pacman -Q bluez >/dev/null 2>&1; then
     systemctl enable bluetooth.service
 fi

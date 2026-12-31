@@ -19,6 +19,7 @@ const APPS: &[&str] = &[
     "vetrune-editor",
     "vetrune-settings",
     "vetrune-notes",
+    "vetrune-print",
     "vetrune-calendar",
     "vetrune-mail",
     "vetrune-monitor",

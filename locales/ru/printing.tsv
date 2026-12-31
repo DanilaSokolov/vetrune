@@ -1,0 +1,67 @@
+print.title	Vetrune Print
+print.detail	Принтеры, очередь печати и сканирование в PDF
+print.action	Печать…
+print.document	Печать
+print.queue	Очередь
+print.printers	Принтеры
+print.scan	Сканирование
+print.choose	Выбрать документ…
+print.save	Сохранить PDF…
+print.hint	Предпросмотр документа. Вид отпечатка зависит от принтера и бумаги.
+print.drop	Выберите или перетащите файл PDF, JPEG, PNG или TXT
+print.scan_hint	Сканируйте по одному листу и сохраните все страницы в один PDF.
+print.queue_hint	Список активных заданий обновляется автоматически.
+print.admin	Для управления принтерами могут потребоваться права администратора CUPS.
+print.printer	Принтер
+print.copies	Копии
+print.paper	Формат бумаги
+print.auto	Как на принтере
+print.pages	Страницы
+print.range	Все или 1,3-5
+print.bad_range	Укажите страницы, например 1,3-5.
+print.color	В цвете
+print.duplex	С двух сторон по длинному краю
+print.send	Напечатать
+print.sent	В очереди
+print.saved	PDF сохранён
+print.queue_empty	Нет активных заданий печати.
+print.paused	Печать приостановлена. Задания останутся в очереди.
+print.waiting	Ожидает
+print.held	Приостановлено
+print.running	Печатается
+print.hold	Приостановить
+print.resume	Продолжить
+print.cancel_job	Отменить задание
+print.cancel_yes	Отменить задание
+print.add	Добавить принтер
+print.connect	Добавить
+print.discover	Найти в сети
+print.none_discovered	Принтеры не найдены. Введите адрес IPP вручную.
+print.address	Адрес принтера (IPP Everywhere)
+print.name	Имя принтера без пробелов
+print.default	По умолчанию
+print.set_default	Сделать основным
+print.remove	Удалить принтер и его очередь?
+print.scanner	Сканер
+print.resolution	Разрешение
+print.capture	Сканировать
+print.another	Добавить страницу
+print.stop	Остановить
+print.find_scan	Найти сканеры
+print.empty_scan	Положите первый лист в сканер
+print.delete_page	Удалить страницу
+print.earlier	Переместить страницу назад
+print.later	Переместить страницу вперёд
+print.previous	Предыдущая страница
+print.next	Следующая страница
+print.new	Новый документ
+print.print_pdf	Напечатать PDF…
+print.unsaved	Удалить несохранённые сканы?
+print.discard_hint	Изменения после последнего сохранения будут потеряны.
+print.back	Вернуться
+print.discard	Не сохранять
+print.text_limit	Текст должен быть непустым и занимать не более 16 МиБ.
+print.preview_failed	Предпросмотр недоступен
+print.busy	Дождитесь завершения операции.
+print.failed	Не удалось завершить операцию.
+print.cups_offline	Нет связи с CUPS. Проверьте службу печати и обновите список.

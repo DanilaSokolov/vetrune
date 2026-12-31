@@ -12,7 +12,11 @@ use url::Url;
 pub(super) fn run(options: Options) -> eframe::Result {
     let parent_window = options.parent_window.clone();
     let viewport = ViewportBuilder::default()
-        .with_app_id(if options.modal { "vetrune-portal-modal" } else { "vetrune-portal" })
+        .with_app_id(if options.modal {
+            "vetrune-portal-modal"
+        } else {
+            "vetrune-portal"
+        })
         .with_title(tr("portal.title"))
         .with_inner_size(crate::display::window([780., 524.]))
         .with_min_inner_size(crate::display::minimum([580., 420.]))
@@ -252,26 +256,29 @@ impl Chooser {
 
     fn listing(&mut self, ui: &mut Ui) {
         let mut go = None;
-        ui.horizontal(|ui| {
-            if ui.button(tr("portal.home")).clicked() {
+        ui.horizontal_wrapped(|ui| {
+            if ui.add(vetrune_ui::action(tr("portal.home"))).clicked() {
                 go = std::env::var_os("HOME").map(PathBuf::from);
             }
-            if ui.button(tr("portal.up")).clicked() {
+            if ui.add(vetrune_ui::action(tr("portal.up"))).clicked() {
                 go = self.folder.parent().map(Path::to_owned);
             }
-            let edit = ui.add(
-                TextEdit::singleline(&mut self.location)
-                    .desired_width((ui.available_width() - 155.).max(75.)),
+            let available = ui.available_size_before_wrap().x
+                - vetrune_ui::ActionButton::MIN_SIZE.x
+                - ui.spacing().item_spacing.x;
+            let edit = ui.add_sized(
+                [available.max(75.), 28.],
+                TextEdit::singleline(&mut self.location),
             );
-            if ui.button(tr("portal.go")).clicked()
+            if ui.add(vetrune_ui::action(tr("portal.go"))).clicked()
                 || edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
             {
                 go = Some(PathBuf::from(&self.location));
             }
-            if ui.checkbox(&mut self.hidden, tr("portal.hidden")).changed() {
-                self.refresh();
-            }
         });
+        if ui.checkbox(&mut self.hidden, tr("portal.hidden")).changed() {
+            self.refresh();
+        }
         if self.opt.mode == Mode::Save {
             ui.horizontal(|ui| {
                 let l = ui.label(tr("portal.filename"));
@@ -316,11 +323,20 @@ impl Chooser {
                         let (r, _) = ui.allocate_exact_size(Vec2::splat(24.), Sense::hover());
                         if *dir {
                             crate::foldericons::draw(
-                                ui.ctx(), ui.painter(), r.center(), 22., Some(p), theme::accent(),
+                                ui.ctx(),
+                                ui.painter(),
+                                r.center(),
+                                22.,
+                                Some(p),
+                                theme::accent(),
                             );
                         } else {
                             vetrune_ui::glyph::draw(
-                                ui.painter(), r.center(), 22., "file", theme::accent(),
+                                ui.painter(),
+                                r.center(),
+                                22.,
+                                "file",
+                                theme::accent(),
                             );
                         }
                         let chosen = self.picked.contains(p);
@@ -401,9 +417,11 @@ impl Chooser {
         let mut allowed = false;
         ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
             ui.horizontal(|ui| {
-                if ui.button(deny).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                if ui.add(vetrune_ui::action(deny)).clicked()
+                    || ui.input(|i| i.key_pressed(Key::Escape))
+                {
                     ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-                } else if ui.button(grant).clicked() {
+                } else if ui.add(theme::palette().primary_action(grant)).clicked() {
                     allowed = true;
                 }
             });
@@ -491,12 +509,16 @@ impl eframe::App for Chooser {
                             self.opt.accept.replace('_', "")
                         };
                         if ui
-                            .add(theme::palette().primary(accept).min_size(vec2(112., 32.)))
+                            .add(
+                                theme::palette()
+                                    .primary_action(accept)
+                                    .min_size(vec2(112., 32.)),
+                            )
                             .clicked()
                         {
                             self.accept(ui);
                         }
-                        if ui.button(tr("Cancel")).clicked() {
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                             ctx.send_viewport_cmd(ViewportCommand::Close);
                         }
                         if !self.error.is_empty() {
@@ -523,11 +545,11 @@ impl eframe::App for Chooser {
                         });
                     }
                     ui.horizontal(|ui| {
-                        if ui.button(tr("Cancel")).clicked() {
+                        if ui.add(vetrune_ui::action(tr("Cancel"))).clicked() {
                             self.confirming = None;
                         }
                         if ui
-                            .add(theme::palette().destructive(tr("portal.replace")))
+                            .add(theme::palette().destructive_action(tr("portal.replace")))
                             .clicked()
                             && let Some(value) = self.confirming.take()
                         {

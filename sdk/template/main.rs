@@ -40,14 +40,11 @@ impl eframe::App for Example {
                     ui.set_width(ui.available_width());
                     ui.heading("Hello, Vetrune!");
                     palette.toggle(ui, 1., "Purple accent", &mut self.purple);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add(palette.primary("Count up").min_size(vec2(100., 33.)))
-                            .clicked()
-                        {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(palette.primary_action("Count up")).clicked() {
                             self.clicks = self.clicks.saturating_add(1);
                         }
-                        if ui.button("Reset").clicked() {
+                        if ui.add(vetrune_ui::action("Reset")).clicked() {
                             self.clicks = 0;
                         }
                         ui.label(format!("Count: {}", self.clicks));

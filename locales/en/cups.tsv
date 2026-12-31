@@ -1,0 +1,17 @@
+cups.invalid_input	Check the printer, job, file or option.
+cups.invalid_file	Choose an existing PDF, JPEG, PNG or text file.
+cups.job_unknown	CUPS did not return a job identifier.
+cups.printer_exists	A printer with this name already exists.
+cups.status.idle	Idle
+cups.status.disabled	Disabled
+cups.status.printing	Printing
+cups.status.ready	Ready
+cups.printer_added	Printer added.
+cups.printer_removed	Printer removed.
+cups.default_changed	Default printer changed.
+cups.paused	Printer paused.
+cups.resumed	Printer resumed.
+cups.job_cancelled	Print job cancelled.
+cups.job_held	Print job held.
+cups.job_released	Print job released.
+cups.printed	Print job

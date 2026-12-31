@@ -68,6 +68,13 @@ pkgbase = vetrune-desktop-git
 	optdepends = arch-audit: security advisories in the update center
 	optdepends = reflector: rank HTTPS package mirrors
 	optdepends = networkmanager-openvpn: connect saved OpenVPN profiles
+	optdepends = rclone>=1.60: mount SMB, SFTP and WebDAV places through FUSE
+	optdepends = fuse3: FUSE support and fusermount3 for rclone mounts
+	optdepends = nfs-utils: NFS mount helper for network places
+	optdepends = cups: print server and CUPS administration
+	optdepends = cups-filters: common print filters
+	optdepends = sane: scanner backend and scanimage
+	optdepends = poppler: PDF tools for preview and conversion
 	optdepends = bluez: Bluetooth service
 	optdepends = bluez-utils: Bluetooth controls
 	optdepends = brightnessctl: screen backlight

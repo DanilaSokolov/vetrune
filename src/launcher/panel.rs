@@ -20,6 +20,7 @@ impl Group {
 
 enum Action {
     Launch(ResultItem),
+    Isolated(String),
     Dock(String, bool),
     Desktop(String, bool),
 }
@@ -304,8 +305,11 @@ impl eframe::App for Launcher {
                     self.activate(item, ctx);
                     return;
                 }
-                Action::Desktop(id, add) => Location::Desktop.set(&id, add),
-                Action::Dock(id, pin) => Location::Dock.set(&id, pin),
+                Action::Isolated(command) => super::launch_isolated(&command),
+                Action::Desktop(id, add) => {
+                    Location::Desktop.set(&id, add).map_err(|e| e.to_string())
+                }
+                Action::Dock(id, pin) => Location::Dock.set(&id, pin).map_err(|e| e.to_string()),
             };
             match outcome {
                 Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
@@ -610,6 +614,16 @@ impl Launcher {
                     if ui.button(tr("Open")).clicked() {
                         action = Some(Action::Launch(item));
                         ui.close();
+                    }
+                    if let Some(command) = super::isolatable_command(&app.target) {
+                        if super::bubblewrap_path().is_some() {
+                            ui.separator();
+                            ui.weak(tr("launcher.offline_explanation"));
+                            if ui.button(tr("launcher.open_isolated")).clicked() {
+                                action = Some(Action::Isolated(command));
+                                ui.close();
+                            }
+                        }
                     }
                     if !crate::dock::fixed(&id) {
                         let pinned = Location::Dock.contains(&id);

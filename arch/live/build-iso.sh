@@ -140,7 +140,7 @@ required_packages=(
     pipewire pipewire-pulse wireplumber libpulse
     bluez bluez-utils brightnessctl upower power-profiles-daemon iw
     xdg-desktop-portal-wlr grim slurp wayland-utils xorg-xdpyinfo noto-fonts noto-fonts-emoji noto-fonts-cjk
-    pacman-contrib fakeroot glib2
+    pacman-contrib fakeroot glib2 cups cups-filters sane poppler
 )
 for package in "${required_packages[@]}"; do
     if ! awk -v wanted="$package" '$1 == wanted { found=1 } END { exit !found }' "$packages_file"; then

@@ -183,27 +183,41 @@ fn profile(modes: &[kms::Output], former: &[Monitor]) -> Vec<kms::Output> {
         return vec![];
     }
     if let Ok(bytes) = std::fs::read(preferences::path(&filename(&layout))) {
-        if let Ok(mut settings) = serde_json::from_slice::<Vec<Monitor>>(&bytes) {
-            if monitors::valid(&settings) {
-                for saved in &mut settings {
-                    if let Some(current) = layout.iter().find(|m| m.name == saved.name) {
-                        if !current.modes.contains(&saved.mode)
-                            || (saved.automatic
-                                && (saved.mode.width, saved.mode.height)
-                                    != (current.mode.width, current.mode.height))
-                        {
-                            saved.mode = current.mode;
-                            saved.automatic = true;
+        if let Ok(document) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            if let Ok(mut settings) = serde_json::from_value::<Vec<Monitor>>(document.clone()) {
+                // Profiles written before per-output scale existed have no
+                // scale key. Migrate those only from the legacy global
+                // override. A serialized null is an explicit automatic choice
+                // and must not be replaced by that global value.
+                if let Some(entries) = document.as_array() {
+                    let legacy = crate::display::override_tenths();
+                    for (saved, raw) in settings.iter_mut().zip(entries) {
+                        if raw.get("scale_milli").is_none() {
+                            saved.scale_milli = legacy;
                         }
                     }
                 }
-                // A changed native size may leave gaps or overlapping edges.
-                if !monitors::valid(&settings) {
-                    monitors::arrange(&mut settings, usize::MAX);
-                }
                 if monitors::valid(&settings) {
-                    if let Ok(saved) = kms::configure(modes, &settings) {
-                        return saved;
+                    for saved in &mut settings {
+                        if let Some(current) = layout.iter().find(|m| m.name == saved.name) {
+                            if !current.modes.contains(&saved.mode)
+                                || (saved.automatic
+                                    && (saved.mode.width, saved.mode.height)
+                                        != (current.mode.width, current.mode.height))
+                            {
+                                saved.mode = current.mode;
+                                saved.automatic = true;
+                            }
+                        }
+                    }
+                    // A changed native size may leave gaps or overlapping edges.
+                    if !monitors::valid(&settings) {
+                        monitors::arrange(&mut settings, usize::MAX);
+                    }
+                    if monitors::valid(&settings) {
+                        if let Ok(saved) = kms::configure(modes, &settings) {
+                            return saved;
+                        }
                     }
                 }
             }
@@ -229,6 +243,7 @@ fn profile(modes: &[kms::Output], former: &[Monitor]) -> Vec<kms::Output> {
                 m.mode = p.mode;
                 m.automatic = p.automatic;
             }
+            m.scale_milli = p.scale_milli;
             (m.x, m.y) = (p.x, p.y);
             m.mirror = primary_kept && p.mirror;
             m.vrr = p.vrr && m.vrr_capable && !m.mirror;
@@ -369,7 +384,15 @@ impl Outputs {
             .zip(self.globals.drain(..))
             .collect();
         let mut wallpaper = std::mem::take(&mut self.wallpapers);
-        for mode in &modes {
+        let next = kms::describe(&modes);
+        let logical = crate::fractional::logical_layout(&next);
+        let x11_changed = state.update_x11_scale(
+            next.iter()
+                .filter(|m| !m.mirror)
+                .map(crate::fractional::monitor_scale),
+        );
+        for (index, mode) in modes.iter().enumerate() {
+            let logical_mode = &logical[index];
             if mode.mirror {
                 // A mirror is an extra scanout of the primary's coordinates.
                 // Advertising it to Wayland would give clients a second,
@@ -401,11 +424,15 @@ impl Outputs {
             out.change_current_state(
                 Some(current),
                 Some(Transform::Normal),
-                None,
-                Some(mode.position.into()),
+                Some(smithay::output::Scale::Fractional(
+                    crate::fractional::monitor_scale(&next[index]),
+                )),
+                Some((logical_mode.x, logical_mode.y).into()),
             );
             out.set_preferred(current);
-            state.space.map_output(&out, mode.position);
+            state
+                .space
+                .map_output(&out, (logical_mode.x, logical_mode.y));
             self.waylands.push(out);
             self.globals.push(id);
             let reuse = wallpaper
@@ -428,16 +455,24 @@ impl Outputs {
             state.space.unmap_output(&out);
             state.display_handle.remove_global::<Smallvil>(id);
         }
-        let next = kms::describe(&modes);
         if !next.is_empty() {
+            if self.last.first().map(crate::fractional::monitor_scale)
+                != next.first().map(crate::fractional::monitor_scale)
+            {
+                state.overlay = None;
+                state.dock_bounds = None;
+            }
             if !self.last.is_empty() {
-                let logical = |layout: &[Monitor]| {
-                    monitors::compact(layout)
-                        .into_iter()
-                        .filter(|m| !m.mirror)
-                        .collect::<Vec<_>>()
-                };
-                state.rearrange(&logical(&self.last), &logical(&next));
+                let old_logical = crate::fractional::logical_layout(&self.last)
+                    .into_iter()
+                    .filter(|m| !m.mirror)
+                    .collect::<Vec<_>>();
+                let new_logical = logical
+                    .iter()
+                    .filter(|m| !m.mirror)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                state.rearrange(&old_logical, &new_logical, x11_changed);
             }
             self.last = monitors::compact(&next);
         }
@@ -448,6 +483,7 @@ impl Outputs {
         snap.active_refresh = self.modes.iter().map(|mode| mode.refresh).collect();
         snap.generation += 1;
         snap.error.clear();
+        state.refresh_scales();
         state.force_redraw = true;
     }
     pub(super) fn start(
@@ -458,6 +494,7 @@ impl Outputs {
         defaults: Vec<kms::Output>,
     ) -> Result<()> {
         let cancelled = self.previous.take().is_some();
+        state.screens.snapshot.presenting = false;
         state.screens.rollback = None;
         let manual_start = self.modes.is_empty()
             && self.last.is_empty()
@@ -548,6 +585,7 @@ impl Outputs {
         target: &mut Targets,
     ) -> Result<()> {
         state.screens.rollback = None;
+        state.screens.snapshot.presenting = false;
         if let Some(previous) = self.previous.take() {
             if let Err(e) = self.switch(state, devices, target, previous) {
                 // An unavailable old mode must not leave the preview in use.
@@ -565,14 +603,21 @@ impl Outputs {
         target: &mut Targets,
         change: Change,
     ) -> Result<&'static str> {
+        let presenting = matches!(change, Change::Present(_, _));
         let id = match &change {
-            Change::Apply(id, _) | Change::Confirm(id) | Change::Revert(id) => *id,
+            Change::Apply(id, _)
+            | Change::Present(id, _)
+            | Change::Extend(id)
+            | Change::Confirm(id)
+            | Change::Revert(id) => *id,
         };
         if id != state.screens.snapshot.generation {
             return Ok("stale");
         }
         match change {
-            Change::Apply(_, layout) if self.previous.is_none() && monitors::valid(&layout) => {
+            Change::Apply(_, layout) | Change::Present(_, layout)
+                if self.previous.is_none() && monitors::valid(&layout) =>
+            {
                 let next = kms::configure(&self.modes, &layout)?;
                 if monitors::compact(&layout) == self.confirmed {
                     return Ok("");
@@ -580,11 +625,22 @@ impl Outputs {
                 let old = self.modes.clone();
                 self.switch(state, devices, target, next)?;
                 self.previous = Some(old);
+                state.screens.snapshot.presenting = presenting;
                 self.adaptive_profile = None;
                 self.adaptive_retry = None;
                 state.screens.rollback = Some(Instant::now() + Duration::from_secs(15));
             }
-            Change::Confirm(_) if self.previous.is_some() => {
+            // Share projector mode must not call Confirm because that writes
+            // a display profile. Extend only renews the in-memory rollback
+            // lease and preserves the previous layout for Revert.
+            Change::Extend(_)
+                if self.previous.is_some()
+                    && state.screens.snapshot.presenting
+                    && state.lock.is_none() =>
+            {
+                state.screens.rollback = Some(Instant::now() + Duration::from_secs(15));
+            }
+            Change::Confirm(_) if self.previous.is_some() && !state.screens.snapshot.presenting => {
                 let data = serde_json::to_vec(&self.last)?;
                 if let Err(e) = preferences::write(&filename(&self.last), &data) {
                     eprintln!("Vetrune DRM: saving profile failed: {e}");
@@ -622,7 +678,9 @@ impl Outputs {
                 self.start(state, devices, target, defaults)?;
             }
         }
-        if state.screens.rollback.is_some_and(|t| t <= now) {
+        if state.screens.rollback.is_some_and(|t| t <= now)
+            || (state.screens.snapshot.presenting && state.lock.is_some())
+        {
             self.revert(state, devices, target)?;
         }
         if let Some((change, tx)) = state.screens.pending.take() {

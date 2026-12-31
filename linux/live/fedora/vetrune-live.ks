@@ -76,6 +76,11 @@ pipewire
 pipewire-pulseaudio
 sudo
 wireplumber
+cups
+cups-client
+cups-filters
+sane-backends
+poppler-utils
 xorg-x11-server-Xwayland
 dejavu-sans-fonts
 

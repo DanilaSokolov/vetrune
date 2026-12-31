@@ -10,11 +10,11 @@ use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState},
     reexports::{
-        calloop::{EventLoop, Interest, Mode, PostAction, generic::Generic},
+        calloop::{generic::Generic, EventLoop, Interest, Mode, PostAction},
         wayland_server::{
-            Display, DisplayHandle, Resource,
             backend::{ClientData, ClientId, DisconnectReason},
             protocol::wl_surface::WlSurface,
+            Display, DisplayHandle, Resource,
         },
     },
     utils::{Logical, Point, Rectangle},
@@ -73,6 +73,7 @@ pub struct Smallvil {
     pub(crate) layer_shell_state: WlrLayerShellState,
     pub shm_state: ShmState,
     _viewporter: ViewporterState,
+    _fractional_scale: smithay::wayland::fractional_scale::FractionalScaleManagerState,
     pub output_manager_state: OutputManagerState,
     pub dock_tooltip_rows: u16,
     pub dock_bounds: Option<smithay::utils::Rectangle<i32, Logical>>,
@@ -80,7 +81,7 @@ pub struct Smallvil {
     pub dock_reserve: i32,
     /// Last effective output size published for each Wayland client PID.
     /// Files are rewritten only when this value changes.
-    pub(crate) output_files: HashMap<u32, (i32, i32)>,
+    pub(crate) output_files: HashMap<u32, (i32, i32, u32)>,
     pub passive_overlay: bool,
     pub flat_overlay: bool,
     pub overlay: Option<smithay::utils::Rectangle<i32, smithay::utils::Physical>>,
@@ -144,11 +145,24 @@ impl Smallvil {
         if self.native_login {
             command.env("VETRUNE_DRM_SESSION", "1");
         }
-        let (w, h) = self.output_size();
+        let (w, h) = self.pixel_size();
         command
             .env_remove("DISPLAY")
             .env_remove("XAUTHORITY")
             .env("WAYLAND_DISPLAY", &self.socket_name)
+            .env(
+                "VETRUNE_NATIVE_DISPLAYS",
+                if self.space.outputs().any(|out| out.name() == "winit") {
+                    "0"
+                } else {
+                    "1"
+                },
+            )
+            .env("VETRUNE_FRACTIONAL_SCALE", "1")
+            .env(
+                "VETRUNE_PRIMARY_SCALE",
+                ((self.primary_scale() * 120.).round() as u32).to_string(),
+            )
             .env("VETRUNE_RESOLUTION", format!("{w}x{h}"))
             .env("GDK_BACKEND", "wayland");
         #[cfg(target_os = "linux")]
@@ -176,6 +190,8 @@ impl Smallvil {
             smithay::wayland::shell::xdg::decoration::XdgDecorationState::new::<Self>(&dh);
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         smithay::wayland::cursor_shape::CursorShapeManagerState::new::<Self>(&dh);
+        let fractional_scale =
+            smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
         let viewporter = ViewporterState::new::<Self>(&dh);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let mut seat_state = SeatState::new();
@@ -292,6 +308,7 @@ impl Smallvil {
             layer_shell_state,
             shm_state,
             _viewporter: viewporter,
+            _fractional_scale: fractional_scale,
             output_manager_state,
             output_files: HashMap::new(),
             seat_state,
@@ -360,6 +377,7 @@ impl Smallvil {
     // A notification banner must not intercept input outside its bounds.
     pub fn overlay_at(&self, pos: Point<f64, Logical>) -> bool {
         self.overlay.is_some_and(|rect| {
+            let pos = pos.to_physical(self.primary_scale());
             !self.passive_overlay
                 || (pos.x >= rect.loc.x as f64
                     && pos.x < (rect.loc.x + rect.size.w) as f64
@@ -398,11 +416,14 @@ impl Smallvil {
         self.client_pid(window.toplevel()?.wl_surface())
     }
 
-    fn replace_output_file(pid: u32, size: (i32, i32)) -> std::io::Result<()> {
+    fn replace_output_file(pid: u32, size: (i32, i32, u32)) -> std::io::Result<()> {
         let Some(path) = Self::output_file(pid) else {
             return Ok(());
         };
-        crate::preferences::replace_file(&path, format!("{}x{}\n", size.0, size.1).as_bytes())
+        crate::preferences::replace_file(
+            &path,
+            format!("{}x{}@{}\n", size.0, size.1, size.2).as_bytes(),
+        )
     }
 
     fn remove_output_file(&mut self, pid: u32) {
@@ -447,7 +468,21 @@ impl Smallvil {
             self.remove_output_file(pid);
             return;
         };
-        let size = (output.size.w, output.size.h);
+        let Some(display) = self
+            .space
+            .outputs()
+            .find(|o| self.space.output_geometry(o) == Some(output))
+        else {
+            return;
+        };
+        let Some(mode) = display.current_mode() else {
+            return;
+        };
+        let size = (
+            mode.size.w,
+            mode.size.h,
+            (display.current_scale().fractional_scale() * 120.).round() as u32,
+        );
         if self.output_files.get(&pid) == Some(&size) {
             return;
         }
@@ -460,6 +495,7 @@ impl Smallvil {
     }
 
     pub(crate) fn refresh_output_file_for_window(&mut self, window: &Window) {
+        self.prefer_window(window);
         if let Some(pid) = self.window_pid(window) {
             self.refresh_output_file_for_pid(pid, None);
         }
@@ -509,13 +545,23 @@ impl Smallvil {
                 !self.is_shell_window(w)
                     && self.is_visible_window(w)
                     && crate::control::is_fullscreen_window(w)
-                    && self.space.element_geometry(w).is_some_and(|r| r.overlaps(primary))
+                    && self
+                        .space
+                        .element_geometry(w)
+                        .is_some_and(|r| r.overlaps(primary))
             });
-            if fullscreen { None } else { self.space.elements().find(|w| self.is_dock_window(w)) }
+            if fullscreen {
+                None
+            } else {
+                self.space.elements().find(|w| self.is_dock_window(w))
+            }
         } else {
             None
         };
-        self.space.elements().filter(move |w| Some(*w) != floating).chain(floating)
+        self.space
+            .elements()
+            .filter(move |w| Some(*w) != floating)
+            .chain(floating)
     }
 
     /// Exclude windows parked by inactive workspaces and transparent Dock margins.

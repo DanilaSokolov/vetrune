@@ -3,15 +3,15 @@
 use super::{Card, GlesRenderer, Smallvil};
 use drm::{
     buffer::{DrmFourcc, DrmModifier, Handle, PlanarBuffer},
-    control::{Device as _, FbCmd2Flags, framebuffer},
+    control::{framebuffer, Device as _, FbCmd2Flags},
 };
 use smithay::{
     backend::{
         allocator::Buffer as _,
         renderer::{
             element::{
-                AsRenderElements, Element, RenderElement, UnderlyingStorage,
-                surface::WaylandSurfaceRenderElement,
+                surface::WaylandSurfaceRenderElement, AsRenderElements, Element, RenderElement,
+                UnderlyingStorage,
             },
             utils::Buffer,
         },
@@ -61,7 +61,17 @@ impl Drop for ClientFrame {
 }
 
 pub(super) fn candidate(state: &Smallvil, gl: &mut GlesRenderer) -> Option<Buffer> {
-    if !state.cursor_hidden || state.overlay.is_some() || state.panel_menu || state.space.outputs().count() != 1 {
+    if !state.cursor_hidden
+        || state.overlay.is_some()
+        || state.panel_menu
+        || state.space.outputs().count() != 1
+    {
+        return None;
+    }
+    // Direct scanout has no logical-to-physical compositor stage. Refuse it
+    // for fractional output scales rather than presenting a buffer with a
+    // subtly wrong size or offset. A 1.0 scale remains byte-for-byte exact.
+    if (state.primary_scale() - 1.0).abs() > f64::EPSILON {
         return None;
     }
     let window = state

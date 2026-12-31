@@ -131,10 +131,11 @@ fn configure(window: &Window, bounds: Rect, size: Option<(i32, i32)>) {
 
 impl Smallvil {
     /// The nested Wayland output may be larger than the backing Xvfb screen.
-    /// Both the layer stream and pointer transform use this logical geometry.
+    /// The framebuffer stays in physical pixels. Remap windows and input
+    /// using the logical extents on both sides of the change.
     pub(crate) fn resize_nested(&mut self, width: i32, height: i32) {
         let old = self.output_size();
-        if old == (width, height) || width <= 0 || height <= 0 {
+        if width <= 0 || height <= 0 {
             return;
         }
         let Some(output) = self.space.outputs().next().cloned() else {
@@ -144,7 +145,22 @@ impl Smallvil {
             size: (width, height).into(),
             refresh: crate::MAX_HZ * 1000,
         };
-        output.change_current_state(Some(mode), None, None, None);
+        let scale = crate::fractional::nested_scale(width, height);
+        if self.pixel_size() == (width, height)
+            && output.current_scale().fractional_scale() == scale
+        {
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        let x11_changed = self.update_x11_scale(std::iter::once(scale));
+        #[cfg(not(target_os = "linux"))]
+        let x11_changed = false;
+        output.change_current_state(
+            Some(mode),
+            None,
+            Some(smithay::output::Scale::Fractional(scale)),
+            None,
+        );
         output.set_preferred(mode);
         self.space.map_output(&output, (0, 0));
         let monitor = |(w, h): (i32, i32)| Monitor {
@@ -158,12 +174,16 @@ impl Smallvil {
         };
         self.overlay = None;
         self.dock_bounds = None;
-        self.rearrange(&[monitor(old)], &[monitor((width, height))]);
+        self.rearrange(&[monitor(old)], &[monitor(self.output_size())], x11_changed);
+        self.reflow_layers();
+        self.refresh_scales();
+        self.force_redraw = true;
+        self.pending_frame = true;
     }
 
     /// Migrate compositor-owned geometry after the set or mode of outputs has
     /// changed. `Space` must already contain the new output rectangles.
-    pub(crate) fn rearrange(&mut self, old: &[Monitor], new: &[Monitor]) {
+    pub(crate) fn rearrange(&mut self, old: &[Monitor], new: &[Monitor], x11_changed: bool) {
         // A refresh-only modeset must not move windows, reconfigure clients
         // or reset the pointer to the primary output.
         if new.is_empty()
@@ -173,6 +193,14 @@ impl Smallvil {
                     .zip(new)
                     .all(|(a, b)| a.name == b.name && rect(a) == rect(b)))
         {
+            // A mode and DPI change can leave the logical desktop identical.
+            if x11_changed {
+                for surface in self.space.elements().filter_map(Window::x11_surface) {
+                    if !surface.is_override_redirect() {
+                        let _ = surface.configure(None);
+                    }
+                }
+            }
             return;
         }
 
@@ -239,6 +267,11 @@ impl Smallvil {
                 is_fullscreen_window(&window) || self.fullscreen_restore.contains_key(&window);
 
             if minimized || hidden {
+                if x11_changed {
+                    if let Some(surface) = window.x11_surface() {
+                        let _ = surface.configure(None);
+                    }
+                }
                 // Keep parking positions out of the monitor union.  `saved`
                 // and `hidden` were migrated above for future restoration.
                 self.space.map_element(window, (-20_000, -20_000), false);
@@ -324,6 +357,5 @@ impl Smallvil {
         }
         self.pending_frame = true;
         self.force_redraw = true;
-        self.refresh_output_files();
     }
 }

@@ -6,10 +6,10 @@ use crate::{
     i18n::tr,
     theme::{self, rgb},
 };
-use config::{Config, Cursor, Shell};
+use config::{Config, ConnectionProfile, Cursor, ProfileKind, Shell};
 use eframe::egui::{
     self, Align, Align2, Color32, Context, Event, FontId, Frame, Id, Key, Layout, Modal, Pos2,
-    Rect, Sense, Stroke, StrokeKind, Vec2, ViewportCommand, Visuals,
+    Rect, ScrollArea, Sense, Stroke, StrokeKind, Vec2, ViewportCommand, Visuals,
 };
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use settings::Settings;
@@ -30,6 +30,11 @@ const DEFAULT_ROWS: u16 = 24;
 const DEFAULT_COLS: u16 = 80;
 const SUDO: &str = "/usr/bin/sudo";
 
+pub(crate) fn validated_profile_json(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    let config: Config = serde_json::from_slice(bytes)?;
+    config.validate()?;
+    Ok(serde_json::to_vec_pretty(&config)?)
+}
 pub fn run() -> eframe::Result {
     run_mode(None)
 }
@@ -48,6 +53,12 @@ pub fn system_upgrade() -> eframe::Result {
 
 fn run_mode(result: Option<Arc<AtomicBool>>) -> eframe::Result {
     let upgrade = result.is_some();
+    let requested_profile = std::env::args_os()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .windows(2)
+        .find(|args| args[0] == "--terminal-profile")
+        .and_then(|args| args[1].to_str().map(str::to_owned));
     let app_id = if upgrade {
         "vetrune-arch-upgrade"
     } else {
@@ -86,6 +97,22 @@ fn run_mode(result: Option<Arc<AtomicBool>>) -> eframe::Result {
                     cc.egui_ctx.clone(),
                     settings.active.scrollback,
                 )
+            } else if let Some(name) = requested_profile.as_deref() {
+                let profile = settings
+                    .active
+                    .profiles
+                    .iter()
+                    .find(|profile| profile.name == name)
+                    .ok_or_else(|| tr("terminal.profile.not_found").to_owned());
+                profile.and_then(|profile| {
+                    PtySession::profile(
+                        DEFAULT_ROWS,
+                        DEFAULT_COLS,
+                        cc.egui_ctx.clone(),
+                        profile,
+                        settings.active.scrollback,
+                    )
+                })
             } else {
                 PtySession::shell(
                     DEFAULT_ROWS,
@@ -99,6 +126,14 @@ fn run_mode(result: Option<Arc<AtomicBool>>) -> eframe::Result {
                 Ok(session) => (Some(session), None),
                 Err(error) => (None, Some(error)),
             };
+            let initial_profile = requested_profile.as_deref().and_then(|name| {
+                settings
+                    .active
+                    .profiles
+                    .iter()
+                    .find(|profile| profile.name == name)
+                    .cloned()
+            });
             Ok(Box::new(TerminalApp {
                 watch: Default::default(),
                 session,
@@ -109,6 +144,11 @@ fn run_mode(result: Option<Arc<AtomicBool>>) -> eframe::Result {
                 result,
                 upgrade_exit_code: None,
                 close_warning: false,
+                profile: initial_profile,
+                profile_dialog: false,
+                profile_draft: None,
+                profile_selected: 0,
+                profile_error: String::new(),
             }))
         }),
     )
@@ -190,6 +230,59 @@ impl PtySession {
         command.env("LANG", "C.UTF-8");
         command.env("TERM", "xterm-256color");
         command.env("COLORTERM", "truecolor");
+        Self::spawn(rows, cols, ctx, command, scrollback)
+    }
+
+    fn profile(
+        rows: u16,
+        cols: u16,
+        ctx: Context,
+        profile: &ConnectionProfile,
+        scrollback: usize,
+    ) -> Result<Self, String> {
+        if profile.target.trim().is_empty() {
+            return Err(tr("terminal.profile.target_required").to_owned());
+        }
+        let command = match profile.kind {
+            ProfileKind::Ssh => {
+                let executable = ["/usr/bin/ssh", "/bin/ssh"]
+                    .into_iter()
+                    .map(std::path::PathBuf::from)
+                    .find(|path| path.is_file())
+                    .ok_or_else(|| tr("terminal.profile.ssh_missing").to_owned())?;
+                let mut command = CommandBuilder::new(executable);
+                // Host keys are checked against the user's normal OpenSSH
+                // database. Unknown keys fail visibly instead of being
+                // silently trusted by the desktop.
+                // `ask` uses the user's normal ~/.ssh/known_hosts and lets the
+                // interactive PTY show an explicit first-connection prompt.
+                // It never silently accepts or replaces a changed key.
+                command.args(["-tt", "-o", "StrictHostKeyChecking=ask"]);
+                command.args(["-o", "ConnectTimeout=8"]);
+                if profile.port != 22 {
+                    command.arg("-p");
+                    command.arg(profile.port.to_string());
+                }
+                let target = if profile.user.trim().is_empty() {
+                    profile.target.clone()
+                } else {
+                    format!("{}@{}", profile.user.trim(), profile.target.trim())
+                };
+                command.arg("--");
+                command.arg(target);
+                command
+            }
+            ProfileKind::Container => {
+                let executable = ["/usr/bin/docker", "/usr/bin/podman", "/bin/docker"]
+                    .into_iter()
+                    .map(std::path::PathBuf::from)
+                    .find(|path| path.is_file())
+                    .ok_or_else(|| tr("terminal.profile.container_missing").to_owned())?;
+                let mut command = CommandBuilder::new(executable);
+                command.args(["exec", "-it", "--", profile.target.trim(), "/bin/sh"]);
+                command
+            }
+        };
         Self::spawn(rows, cols, ctx, command, scrollback)
     }
 
@@ -313,6 +406,11 @@ struct TerminalApp {
     result: Option<Arc<AtomicBool>>,
     upgrade_exit_code: Option<u32>,
     close_warning: bool,
+    profile: Option<ConnectionProfile>,
+    profile_dialog: bool,
+    profile_draft: Option<Vec<ConnectionProfile>>,
+    profile_selected: usize,
+    profile_error: String,
 }
 
 impl eframe::App for TerminalApp {
@@ -364,7 +462,8 @@ impl eframe::App for TerminalApp {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.close_warning = true;
         }
-        if !self.settings.is_open()
+        if !self.profile_dialog
+            && !self.settings.is_open()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Comma))
         {
             self.settings.open();
@@ -411,7 +510,8 @@ impl eframe::App for TerminalApp {
                     StrokeKind::Inside,
                 );
 
-                let resize_hovered = !self.settings.is_open() && resizable_frame(ui);
+                let resize_hovered =
+                    !self.profile_dialog && !self.settings.is_open() && resizable_frame(ui);
 
                 let controls = Rect::from_center_size(
                     header.right_center() - Vec2::new(108., 0.),
@@ -419,7 +519,10 @@ impl eframe::App for TerminalApp {
                 );
                 let drag_rect = Rect::from_min_max(
                     header.min + Vec2::new(78., RESIZE_EDGE),
-                    Pos2::new(controls.left() - 6., header.bottom()),
+                    Pos2::new(
+                        controls.left() - if self.upgrade { 6. } else { 114. },
+                        header.bottom(),
+                    ),
                 );
                 let drag = ui.interact(
                     drag_rect,
@@ -435,6 +538,14 @@ impl eframe::App for TerminalApp {
                 let center = header.right_center() - Vec2::new(29., 0.);
                 if settings_button(ui, center, self.settings.warning()).clicked() {
                     self.settings.open();
+                }
+                let profile_center = header.right_center() - Vec2::new(217., 0.);
+                if !self.upgrade
+                    && profile_button(ui, profile_center, self.active_profile()).clicked()
+                {
+                    self.profile_error.clear();
+                    self.profile_dialog = true;
+                    self.profile_draft = Some(self.settings.active.profiles.clone());
                 }
                 let config = &self.settings.active;
                 let pad = f32::from(config.padding);
@@ -456,6 +567,7 @@ impl eframe::App for TerminalApp {
                     self.shell,
                     self.upgrade,
                     self.upgrade_exit_code,
+                    self.active_profile(),
                 );
                 // Keep the resize strips out of the terminal hit target. Apart from
                 // avoiding a focus grab while resizing, this also keeps the text cursor
@@ -467,14 +579,19 @@ impl eframe::App for TerminalApp {
                 }
                 // Process input before displaying the modal so even the frame
                 // that closes it cannot forward text, paste or Escape to the PTY.
-                let focused = !self.settings.is_open()
+                let focused = !self.profile_dialog
+                    && !self.settings.is_open()
                     && !self.close_warning
                     && self.upgrade_exit_code.is_none()
                     && ctx.input(|i| i.focused);
                 if focused {
                     handle_input(ctx, self.session.as_ref(), config.scroll_on_input);
                 }
-                if !self.settings.is_open() && !resize_hovered && screen.hovered() {
+                if !self.profile_dialog
+                    && !self.settings.is_open()
+                    && !resize_hovered
+                    && screen.hovered()
+                {
                     ctx.set_cursor_icon(egui::CursorIcon::Text);
                     handle_scroll(ctx, self.session.as_ref(), grid.cell.y);
                 }
@@ -509,11 +626,217 @@ impl eframe::App for TerminalApp {
                 );
             });
         self.settings.show(ctx);
+        self.show_profiles(ctx);
         self.show_close_warning(ctx);
     }
 }
 
 impl TerminalApp {
+    fn active_profile(&self) -> Option<&ConnectionProfile> {
+        self.profile.as_ref()
+    }
+
+    fn launch_profile(&mut self, name: &str) {
+        let Some(executable) = std::env::current_exe().ok() else {
+            self.profile_error = tr("terminal.profile.launch_failed").to_owned();
+            return;
+        };
+        match std::process::Command::new(executable)
+            .arg("--terminal-profile")
+            .arg(name)
+            .spawn()
+        {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+                self.profile_error.clear()
+            }
+            Err(error) => self.profile_error = error.to_string(),
+        }
+    }
+
+    fn show_profiles(&mut self, ctx: &Context) {
+        if !self.profile_dialog {
+            return;
+        }
+        let Some(mut draft) = self.profile_draft.take() else {
+            self.profile_dialog = false;
+            return;
+        };
+        let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
+        let mut save = false;
+        let mut connect = None;
+        let mut open_files = None;
+        let mut remove = None;
+        let mut selected_index = self.profile_selected;
+        Modal::new(Id::new("terminal-profiles"))
+            .frame(vetrune_ui::frames::dialog())
+            .show(ctx, |ui| {
+                ui.set_width((ctx.screen_rect().width() - 56.).clamp(360., 590.));
+                ui.heading(tr("terminal.profiles"));
+                ui.label(tr("terminal.profiles_hint"));
+                if !self.profile_error.is_empty() {
+                    ui.colored_label(Color32::DARK_RED, &self.profile_error);
+                }
+                ui.add_space(7.);
+                ScrollArea::vertical()
+                    .max_height((ctx.screen_rect().height() - 330.).max(100.))
+                    .show(ui, |ui| {
+                        for (index, profile) in draft.iter_mut().enumerate() {
+                            ui.horizontal_wrapped(|ui| {
+                                let color = Color32::from_rgb(
+                                    profile.color[0],
+                                    profile.color[1],
+                                    profile.color[2],
+                                );
+                                if ui
+                                    .selectable_label(selected_index == index, &profile.name)
+                                    .clicked()
+                                {
+                                    selected_index = index;
+                                }
+                                ui.colored_label(color, "●");
+                                ui.weak(match profile.kind {
+                                    ProfileKind::Ssh => format!("SSH · {}", profile.target),
+                                    ProfileKind::Container => {
+                                        format!("Container · {}", profile.target)
+                                    }
+                                });
+                                if ui.add(vetrune_ui::action(tr("terminal.connect"))).clicked() {
+                                    connect = Some(index);
+                                }
+                                if profile.kind == ProfileKind::Ssh
+                                    && ui
+                                        .add(vetrune_ui::action(tr("terminal.open_in_files")))
+                                        .clicked()
+                                {
+                                    open_files = Some(index);
+                                }
+                                if ui.add(vetrune_ui::action(tr("terminal.remove"))).clicked() {
+                                    remove = Some(index);
+                                }
+                            });
+                        }
+                    });
+                if let Some(index) = remove.filter(|index| *index < draft.len()) {
+                    draft.remove(index);
+                    selected_index = selected_index.min(draft.len().saturating_sub(1));
+                }
+                if ui
+                    .add(vetrune_ui::action(tr("terminal.add_profile")))
+                    .clicked()
+                {
+                    draft.push(ConnectionProfile {
+                        name: tr("terminal.new_profile").to_owned(),
+                        ..Default::default()
+                    });
+                    selected_index = draft.len().saturating_sub(1);
+                }
+                ui.separator();
+                if let Some(profile) = draft.get_mut(selected_index) {
+                    let mut selected = profile.kind;
+                    ui.horizontal(|ui| {
+                        ui.label(tr("terminal.profile_name"));
+                        ui.text_edit_singleline(&mut profile.name);
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tr("terminal.profile_kind"));
+                        ui.selectable_value(&mut selected, ProfileKind::Ssh, tr("terminal.ssh"));
+                        ui.selectable_value(
+                            &mut selected,
+                            ProfileKind::Container,
+                            tr("terminal.container"),
+                        );
+                        profile.kind = selected;
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label(tr("terminal.profile_target"));
+                        ui.text_edit_singleline(&mut profile.target);
+                    });
+                    if profile.kind == ProfileKind::Ssh {
+                        ui.horizontal(|ui| {
+                            ui.label(tr("terminal.profile_user"));
+                            ui.text_edit_singleline(&mut profile.user);
+                            ui.label(tr("terminal.profile_port"));
+                            ui.add(egui::DragValue::new(&mut profile.port).range(1..=65535));
+                        });
+                    }
+                    ui.horizontal(|ui| {
+                        ui.label(tr("terminal.profile_color"));
+                        let mut color =
+                            Color32::from_rgb(profile.color[0], profile.color[1], profile.color[2]);
+                        if ui.color_edit_button_srgba(&mut color).changed() {
+                            profile.color =
+                                color.to_array()[0..3].try_into().unwrap_or([93, 145, 255]);
+                        }
+                    });
+                }
+                ui.add_space(8.);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    save = ui
+                        .add(theme::palette().primary_action(tr("Save")))
+                        .clicked();
+                    close |= ui.add(vetrune_ui::action(tr("Cancel"))).clicked();
+                });
+            });
+        self.profile_selected = selected_index;
+        if connect.is_some() || open_files.is_some() {
+            save = true;
+        }
+        let saved = if save {
+            if self.settings.save_profiles(draft.clone()) {
+                self.profile_dialog = false;
+                self.profile_draft = None;
+                true
+            } else {
+                self.profile_error = tr("terminal.profile.save_failed").to_owned();
+                self.profile_draft = Some(draft);
+                false
+            }
+        } else if close {
+            self.profile_dialog = false;
+            self.profile_draft = None;
+            false
+        } else {
+            self.profile_draft = Some(draft);
+            false
+        };
+        if saved {
+            if let Some(index) = connect {
+                if let Some(name) = self
+                    .settings
+                    .active
+                    .profiles
+                    .get(index)
+                    .map(|profile| profile.name.clone())
+                {
+                    self.launch_profile(&name);
+                }
+            }
+        }
+        if saved && let Some(index) = open_files {
+            if let Some(profile) = self.settings.active.profiles.get(index) {
+                let user = if profile.user.is_empty() {
+                    std::env::var("USER").unwrap_or_default()
+                } else {
+                    profile.user.clone()
+                };
+                if let Err(error) = crate::places::save_sftp_bookmark(
+                    &profile.name,
+                    &profile.target,
+                    &user,
+                    profile.port,
+                    "/",
+                ) {
+                    self.profile_error = error.to_string();
+                }
+            }
+        }
+        if saved && !self.profile_error.is_empty() {
+            self.profile_dialog = true;
+            self.profile_draft = Some(self.settings.active.profiles.clone());
+        }
+    }
+
     fn show_close_warning(&mut self, ctx: &Context) {
         if !self.close_warning {
             return;
@@ -529,7 +852,7 @@ impl TerminalApp {
                 ui.add_space(13.);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui
-                        .add(theme::palette().primary(tr("terminal.upgrade.keep_open")))
+                        .add(theme::palette().primary_action(tr("terminal.upgrade.keep_open")))
                         .clicked()
                     {
                         keep_open = true;
@@ -578,6 +901,7 @@ fn draw_title_bar(
     shell: Shell,
     upgrade: bool,
     exit_code: Option<u32>,
+    profile: Option<&ConnectionProfile>,
 ) {
     let title = p.text(
         crate::display::snap_pos(p.ctx(), rect.left_center() + Vec2::new(91., 0.)),
@@ -598,13 +922,15 @@ fn draw_title_bar(
                 || tr("terminal.upgrade.running").to_owned(),
                 |code| format!("{}   ·   {}", tr("terminal.upgrade.finished"), code),
             )
+        } else if let Some(profile) = profile {
+            format!("{}   ·   {} × {}", profile.name, size.cols, size.rows)
         } else {
             format!("{}   ·   {} × {}", shell.name(), size.cols, size.rows)
         };
         let galley = p.layout_no_wrap(label, FontId::proportional(13.), rgb(0x435068));
         let half = galley.size().x * 0.5;
         let left = title.right() + 32. + half;
-        let right = rect.right() - 170. - half;
+        let right = rect.right() - if upgrade { 170. } else { 282. } - half;
         if left > right {
             return;
         }
@@ -661,6 +987,54 @@ fn settings_button(ui: &mut egui::Ui, center: Pos2, warning: Option<String>) -> 
         p.circle_filled(rect.right_top() + Vec2::new(-3., 3.), 4., rgb(0xd04536));
     }
     hit.on_hover_text(warning.unwrap_or_else(|| format!("{label}  ·  Ctrl+,")))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+fn profile_button(
+    ui: &mut egui::Ui,
+    center: Pos2,
+    profile: Option<&ConnectionProfile>,
+) -> egui::Response {
+    let label = profile.map_or_else(|| tr("terminal.profiles"), |p| p.name.as_str());
+    let rect = Rect::from_center_size(center, Vec2::new(98., 28.));
+    let response = ui.interact(rect, Id::new("terminal-profile-button"), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("terminal.profiles"))
+    });
+    let color = theme::accent();
+    ui.painter().rect_filled(
+        rect,
+        13.,
+        if response.hovered() {
+            color.gamma_multiply(0.2)
+        } else {
+            Color32::from_white_alpha(145)
+        },
+    );
+    if let Some(p) = profile {
+        ui.painter().circle_filled(
+            rect.left_center() + Vec2::new(9., 0.),
+            4.,
+            Color32::from_rgb(p.color[0], p.color[1], p.color[2]),
+        );
+    }
+    let mut text = rect.shrink2(Vec2::new(6., 0.));
+    if profile.is_some() {
+        text.min.x += 10.;
+    }
+    ui.painter().with_clip_rect(text).text(
+        text.center(),
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(12.),
+        if response.hovered() {
+            color
+        } else {
+            rgb(0x243043)
+        },
+    );
+    response
+        .on_hover_text(format!("{} · {}", tr("terminal.profiles"), label))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

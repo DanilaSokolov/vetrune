@@ -37,6 +37,9 @@ pub struct Center {
     expanded: std::collections::HashSet<String>,
     updates: Option<crate::packages::updates::Monitor>,
     quiet: bool,
+    presenting: bool,
+    #[cfg(target_os = "linux")]
+    pub(crate) share: crate::share::Indicator,
     unavailable: bool,
     save_error: bool,
     banner: Option<u32>,
@@ -50,6 +53,13 @@ enum Action {
 
 impl Center {
     pub fn update(&mut self, ctx: &Context) {
+        #[cfg(target_os = "linux")]
+        {
+            self.presenting = self.share.update(ctx);
+            if self.presenting {
+                self.banner = None;
+            }
+        }
         if self.bus.is_none() {
             self.quiet = std::fs::read(crate::preferences::path("quiet")).is_ok_and(|v| v == b"1");
             self.bus = Some(Bus::start(ctx));
@@ -116,7 +126,7 @@ impl Center {
             ..0 => Some(Instant::now() + Duration::from_secs(6)),
             ms => Some(Instant::now() + Duration::from_millis(ms as u64)),
         };
-        if !self.quiet {
+        if !self.quiet && !self.presenting {
             self.banner = Some(n.id);
         }
         self.history.push_front(Entry {
@@ -398,7 +408,7 @@ fn card(ui: &mut Ui, entry: &Entry, compact: bool) -> Option<Action> {
                 .take(if compact { 2 } else { 16 })
             {
                 let label = text.chars().take(30).collect::<String>();
-                if ui.button(label).clicked() {
+                if ui.add(vetrune_ui::action(label)).clicked() {
                     action = Some(Action::Invoke(key.clone()));
                 }
             }

@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::{collections::HashMap, fs};
 
 mod panels;
+mod profile;
 mod wallpapers;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +88,12 @@ impl Config {
     }
 
     pub fn save(&self) {
+        if let Err(err) = self.try_save() {
+            eprintln!("Saving settings failed: {err}");
+        }
+    }
+
+    fn try_save(&self) -> std::io::Result<()> {
         let text = format!(
             "classic={}\nmagnify={}\nwallpaper={}\nclock24={}\nseconds={}\ngestures={}\ntap_to_click={}\nnatural_scroll={}\ndisable_while_typing={}\npointer_speed={}\n",
             self.classic as u8,
@@ -127,10 +134,9 @@ impl Config {
             flags(self.local_fonts),
             self.theme_epoch
         );
-        if let Err(err) = crate::preferences::write("settings", text.as_bytes()) {
-            eprintln!("Saving settings failed: {err}");
-        }
+        crate::preferences::write("settings", text.as_bytes())?;
         crate::windows::session_command("touchpad-reload");
+        Ok(())
     }
 }
 
@@ -222,6 +228,7 @@ enum Page {
     Dock,
     Wallpaper,
     General,
+    Profile,
     System,
     Fingerprint,
     Accessibility,
@@ -248,6 +255,7 @@ impl Page {
             Self::Dock => "Dock",
             Self::Wallpaper => "Wallpapers",
             Self::General => "General",
+            Self::Profile => "profile.title",
             Self::System => "System Information",
             Self::Power => "power.title",
             Self::Fingerprint => "Fingerprint",
@@ -270,6 +278,7 @@ impl Page {
             Self::Dock => "grid",
             Self::Wallpaper => "pictures",
             Self::General => "clock",
+            Self::Profile => "cloud",
             Self::System => "drive",
             Self::Power => "battery",
             Self::Fingerprint => "fingerprint",
@@ -294,6 +303,7 @@ struct SettingsApp {
     power: crate::power::ProfilePanel,
     fingerprint: crate::fingerprint::FingerprintSettings,
     security: crate::security::SecurityPanel,
+    profile: profile::ProfilePanel,
     wallpaper_category: usize,
     wallpaper_thumbnails: HashMap<usize, Option<TextureHandle>>,
 }
@@ -347,6 +357,7 @@ pub fn run() -> eframe::Result {
                 power: Default::default(),
                 fingerprint: Default::default(),
                 security: Default::default(),
+                profile: Default::default(),
                 wallpaper_thumbnails: HashMap::new(),
             }))
         }),
@@ -382,7 +393,9 @@ impl eframe::App for SettingsApp {
             .show(ctx, |ui| {
                 vetrune_ui::window::resizable_frame(ui);
                 let r = ui.max_rect();
-                let side = Rect::from_min_size(r.min, vec2(217., r.height()));
+                let compact = r.width() < 660.;
+                let side =
+                    Rect::from_min_size(r.min, vec2(if compact { 88. } else { 217. }, r.height()));
                 crate::theme::palette().sheet(
                     ui,
                     side,
@@ -392,29 +405,33 @@ impl eframe::App for SettingsApp {
                 ui.scope_builder(UiBuilder::new().max_rect(side.shrink(12.)), |ui| {
                     crate::accessibility::window_controls(ui, side.min + vec2(20., 24.));
                     ui.add_space(38.);
-                    vetrune_ui::frames::pill()
-                        .inner_margin(Margin::symmetric(9, 5))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                let (icon_rect, _) =
-                                    ui.allocate_exact_size(vec2(22., 28.), Sense::hover());
-                                crate::glyph::draw(
-                                    ui.painter(),
-                                    icon_rect.center(),
-                                    15.,
-                                    "search",
-                                    Color32::from_gray(125),
-                                );
-                                ui.add(
-                                    TextEdit::singleline(&mut self.search)
-                                        .id(Id::new("settings-search"))
-                                        .desired_width((ui.available_width() - 22.).max(80.))
-                                        .frame(false)
-                                        .hint_text(crate::i18n::tr("Search settings")),
-                                );
+                    if compact {
+                        self.search.clear();
+                    } else {
+                        vetrune_ui::frames::pill()
+                            .inner_margin(Margin::symmetric(9, 5))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    let (icon_rect, _) =
+                                        ui.allocate_exact_size(vec2(22., 28.), Sense::hover());
+                                    crate::glyph::draw(
+                                        ui.painter(),
+                                        icon_rect.center(),
+                                        15.,
+                                        "search",
+                                        Color32::from_gray(125),
+                                    );
+                                    ui.add(
+                                        TextEdit::singleline(&mut self.search)
+                                            .id(Id::new("settings-search"))
+                                            .desired_width((ui.available_width() - 22.).max(80.))
+                                            .frame(false)
+                                            .hint_text(crate::i18n::tr("Search settings")),
+                                    );
+                                });
                             });
-                        });
-                    ui.add_space(18.);
+                        ui.add_space(18.);
+                    }
                     ScrollArea::vertical()
                         .id_salt("settings-pages")
                         .auto_shrink([false, false])
@@ -422,6 +439,7 @@ impl eframe::App for SettingsApp {
                             for page in [
                                 Page::Overview,
                                 Page::General,
+                                Page::Profile,
                                 Page::Appearance,
                                 Page::Display,
                                 Page::Power,
@@ -497,13 +515,18 @@ impl eframe::App for SettingsApp {
                                         );
                                     }
                                 }
-                                let c = r.left_center() + vec2(17., 0.);
+                                let c = if compact {
+                                    r.center()
+                                } else {
+                                    r.left_center() + vec2(17., 0.)
+                                };
                                 p.rect_filled(
                                     Rect::from_center_size(c, Vec2::splat(23.)),
                                     6,
                                     crate::theme::rgb(match page {
                                         Page::Overview => 0x6286ed,
                                         Page::General => 0x858797,
+                                        Page::Profile => 0x4e8fcb,
                                         Page::Appearance => 0x252b3d,
                                         Page::Display => 0x5254db,
                                         Page::Accessibility => 0x2255d8,
@@ -525,6 +548,10 @@ impl eframe::App for SettingsApp {
                                     }),
                                 );
                                 crate::glyph::draw(p, c, 15., page.icon(), Color32::WHITE);
+                                if compact {
+                                    h.on_hover_text(crate::i18n::tr(page.title()));
+                                    continue;
+                                }
                                 p.text(
                                     c + vec2(21., 0.),
                                     Align2::LEFT_CENTER,
@@ -537,7 +564,7 @@ impl eframe::App for SettingsApp {
                 });
                 ui.scope_builder(
                     UiBuilder::new().max_rect(Rect::from_min_max(
-                        r.min + vec2(239., 10.),
+                        r.min + vec2(side.width() + if compact { 8. } else { 22. }, 10.),
                         r.max - vec2(20., 12.),
                     )),
                     |ui| {
@@ -566,19 +593,40 @@ impl eframe::App for SettingsApp {
                             return;
                         }
                         let card = vetrune_ui::frames::card();
-                        if matches!(self.page, Page::Device(_) | Page::Network | Page::Vpn | Page::Proxy) {
-                            ScrollArea::vertical().id_salt(self.page.title()).auto_shrink([false, false]).show(ui, |ui| {
-                                card.show(ui, |ui| {
-                                    ui.set_width(ui.available_width());
-                                    match self.page {
-                                        Page::Device(k) => self.controls.show(ui, k, false),
-                                        Page::Network => self.network.show(ui),
-                                        Page::Vpn => self.vpn.show(ui),
-                                        Page::Proxy => self.proxy.show(ui),
-                                        _ => unreachable!(),
-                                    }
+                        if matches!(
+                            self.page,
+                            Page::Device(_) | Page::Network | Page::Vpn | Page::Proxy
+                        ) {
+                            ScrollArea::vertical()
+                                .id_salt(self.page.title())
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    card.show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        match self.page {
+                                            Page::Device(k) => self.controls.show(ui, k, false),
+                                            Page::Network => {
+                                                if let Some(target) = self.network.show(ui, scale) {
+                                                    self.network.hide();
+                                                    self.page = match target {
+                                                        crate::network::Shortcut::Wifi => {
+                                                            Page::Device(
+                                                                crate::controls::Kind::Wifi,
+                                                            )
+                                                        }
+                                                        crate::network::Shortcut::Vpn => Page::Vpn,
+                                                        crate::network::Shortcut::Proxy => {
+                                                            Page::Proxy
+                                                        }
+                                                    };
+                                                }
+                                            }
+                                            Page::Vpn => self.vpn.show(ui),
+                                            Page::Proxy => self.proxy.show(ui),
+                                            _ => unreachable!(),
+                                        }
+                                    });
                                 });
-                            });
                             return;
                         }
                         if self.page == Page::Accessibility {
@@ -601,11 +649,26 @@ impl eframe::App for SettingsApp {
                             self.power.settings(ui, card, scale);
                             return;
                         }
+                        if self.page == Page::Profile {
+                            self.profile.show(ui, &mut self.config, card, scale);
+                            return;
+                        }
                         if self.page == Page::Display {
-                            card.show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                self.display.show(ui);
-                            });
+                            let contents = |ui: &mut Ui| {
+                                card.show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    self.display.show(ui);
+                                });
+                            };
+                            if std::env::var("VETRUNE_NATIVE_DISPLAYS").as_deref() == Ok("1") {
+                                let mut contents = contents;
+                                contents(ui);
+                            } else {
+                                ScrollArea::vertical()
+                                    .id_salt("display-settings")
+                                    .auto_shrink([false, true])
+                                    .show(ui, contents);
+                            }
                             return;
                         }
                         if self.page == Page::Fingerprint {
@@ -640,6 +703,7 @@ impl eframe::App for SettingsApp {
                     },
                 );
             });
+        self.display.confirm_scale(ctx);
         // The sidebar can change the selected page during this pass.
         self.info
             .set_gpu_sampling_visible(self.page == Page::System && !minimized, ctx.clone());
@@ -705,7 +769,8 @@ fn preferences(
         .show(ui, |ui| {
             if page == Page::Dock {
                 let wallpaper = wallpapers::texture(ui.ctx(), wallpaper_thumbnails, cfg.wallpaper);
-                cfg.panels.show_dock(ui, card, scale, &mut cfg.magnify, wallpaper.as_ref());
+                cfg.panels
+                    .show_dock(ui, card, scale, &mut cfg.magnify, wallpaper.as_ref());
                 return;
             }
             if page == Page::Overview {
@@ -893,9 +958,8 @@ fn appearance(
                         if ui
                             .add(
                                 theme::palette()
-                                    .primary(tr("Reload themes"))
-                                    .corner_radius(12)
-                                    .min_size(vec2(112., 28.)),
+                                    .primary_action(tr("Reload themes"))
+                                    .min_size(vec2(112., 32.)),
                             )
                             .clicked()
                         {
@@ -1047,7 +1111,7 @@ fn appearance(
                     if ui
                         .add_enabled(
                             cfg.window_buttons.is_some(),
-                            theme::palette().secondary(tr("Use theme colors")),
+                            vetrune_ui::action(tr("Use theme colors")),
                         )
                         .clicked()
                     {

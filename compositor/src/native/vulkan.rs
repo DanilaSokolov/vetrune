@@ -799,7 +799,11 @@ impl Presentation {
         capture: Option<(&mut crate::screencopy::Capture, &smithay::output::Output)>,
     ) -> Result<(bool, bool)> {
         let (width, height) = (frame.width, frame.height);
-        let scale = crate::display::scale(width, height);
+        let scale = if frame.scale_milli == 0 {
+            crate::display::automatic(width, height)
+        } else {
+            frame.scale_milli as f32 / 1000.
+        };
         self.renderer.cursor = cursor.map(|[x, y]| {
             let index = super::cursor::icon_index(icon);
             let hotspot = super::cursor::hotspot(icon, scale);

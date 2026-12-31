@@ -532,21 +532,14 @@ impl ProfilePanel {
             .show(ui, |ui| {
                 card.show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.strong("Vetrune Power");
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    crate::theme::palette()
-                                        .primary(tr("Open energy monitor"))
-                                        .corner_radius(13)
-                                        .min_size(vec2(154., 29.)),
-                                )
-                                .clicked()
-                            {
-                                super::open_monitor();
-                            }
-                        });
+                        if ui
+                            .add(crate::theme::palette().primary_action(tr("Open energy monitor")))
+                            .clicked()
+                        {
+                            super::open_monitor();
+                        }
                     });
                     ui.add_space(7. * scale);
                     #[cfg(target_os = "linux")]

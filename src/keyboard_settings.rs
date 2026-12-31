@@ -109,7 +109,7 @@ impl Settings {
             ui.horizontal(|ui| {
                 ui.spacing_mut().interact_size.y = 27. * scale;
                 if ui
-                    .add(crate::theme::palette().secondary(tr("keyboard.reset_all")))
+                    .add(vetrune_ui::action(tr("keyboard.reset_all")))
                     .clicked()
                 {
                     self.draft = self.defaults.clone();
@@ -118,10 +118,8 @@ impl Settings {
                 }
                 let can_apply = self.read_error.is_none() && self.validation_error().is_none();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let apply = crate::theme::palette()
-                        .primary(RichText::new(tr("Apply")).strong())
-                        .corner_radius(8)
-                        .min_size(egui::vec2(106., 27.) * scale);
+                    let apply =
+                        crate::theme::palette().primary_action(RichText::new(tr("Apply")).strong());
                     if ui.add_enabled(can_apply, apply).clicked() {
                         self.apply();
                     }
@@ -197,20 +195,33 @@ impl Settings {
                 .inner_margin(8.);
             frame.show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
+                let narrow = ui.available_width() < 520. * scale;
+                let mut actions = |ui: &mut Ui| {
+                    if current.is_some()
+                        && ui.add(vetrune_ui::action(tr("keyboard.disable"))).clicked()
+                    {
+                        remove = true;
+                    }
+                    if ui.add(vetrune_ui::action(tr("keyboard.reset"))).clicked() {
+                        reset = true;
+                    }
+                    if current.is_none()
+                        && ui.add(vetrune_ui::action(tr("keyboard.enable"))).clicked()
+                    {
+                        enable = true;
+                    }
+                };
+                if narrow {
                     ui.label(RichText::new(title).strong().size(14. * scale));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if current.is_some() && ui.small_button(tr("keyboard.disable")).clicked() {
-                            remove = true;
-                        }
-                        if ui.small_button(tr("keyboard.reset")).clicked() {
-                            reset = true;
-                        }
-                        if current.is_none() && ui.small_button(tr("keyboard.enable")).clicked() {
-                            enable = true;
-                        }
+                    ui.horizontal_wrapped(&mut actions);
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(title).strong().size(14. * scale));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            actions(ui);
+                        });
                     });
-                });
+                }
 
                 if action == Action::Lock && !crate::windows::can_lock() {
                     ui.weak(tr("keyboard.lock_unavailable"));

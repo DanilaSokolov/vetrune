@@ -33,6 +33,40 @@ pub(super) enum Shell {
     Fish,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum ProfileKind {
+    #[default]
+    Ssh,
+    Container,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(super) struct ConnectionProfile {
+    pub name: String,
+    pub kind: ProfileKind,
+    /// SSH host or container name. This is passed as one argv item and never
+    /// interpreted as shell syntax.
+    pub target: String,
+    pub user: String,
+    pub port: u16,
+    pub color: [u8; 3],
+}
+
+impl Default for ConnectionProfile {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            kind: ProfileKind::Ssh,
+            target: String::new(),
+            user: String::new(),
+            port: 22,
+            color: [93, 145, 255],
+        }
+    }
+}
+
 impl Shell {
     pub(super) fn name(self) -> &'static str {
         match self {
@@ -67,6 +101,7 @@ pub(super) struct Config {
     pub background: [u8; 3],
     pub foreground: [u8; 3],
     pub shell: Shell,
+    pub profiles: Vec<ConnectionProfile>,
 }
 
 impl Default for Config {
@@ -83,12 +118,13 @@ impl Default for Config {
             background: DEFAULT_BACKGROUND,
             foreground: DEFAULT_FOREGROUND,
             shell: Shell::Bash,
+            profiles: Vec::new(),
         }
     }
 }
 
 impl Config {
-    fn validate(&self) -> io::Result<()> {
+    pub(super) fn validate(&self) -> io::Result<()> {
         if !(10..=28).contains(&self.font_size) {
             return Err(invalid("font_size must be between 10 and 28"));
         }
@@ -100,6 +136,32 @@ impl Config {
         }
         if self.scrollback > 20_000 {
             return Err(invalid("scrollback must be between 0 and 20000"));
+        }
+        if self.profiles.len() > 32 {
+            return Err(invalid("profiles must contain at most 32 entries"));
+        }
+        let mut names = std::collections::HashSet::new();
+        for profile in &self.profiles {
+            let identifier = |s: &str| {
+                !s.starts_with('-')
+                    && s.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+            };
+            if profile.name.trim().is_empty()
+                || profile.name.chars().any(char::is_control)
+                || !names.insert(profile.name.trim())
+                || profile.target.is_empty()
+                || !(identifier(&profile.target)
+                    || (profile.kind == ProfileKind::Ssh
+                        && profile.target.parse::<std::net::Ipv6Addr>().is_ok()))
+                || !identifier(&profile.user)
+                || profile.name.chars().count() > 48
+                || profile.target.chars().count() > 255
+                || profile.user.chars().count() > 128
+                || (profile.kind == ProfileKind::Ssh && profile.port == 0)
+            {
+                return Err(invalid("invalid connection profile"));
+            }
         }
         Ok(())
     }

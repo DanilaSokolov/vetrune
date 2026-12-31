@@ -1,8 +1,7 @@
 use crate::pins::{Location, Shortcut};
 use crate::{fileops, files, foldericons, glyph, i18n::tr};
 use eframe::egui::{
-    self, Align2, Color32, FontId, Id, Key, Order, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2,
-    Window,
+    self, Align2, Color32, FontId, Id, Key, Order, Pos2, Rect, Sense, Stroke, Ui, Vec2, Window,
 };
 use std::{
     ffi::OsString,
@@ -326,10 +325,14 @@ impl Desktop {
             input.request_focus();
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                if ui.add(vetrune_ui::action(tr("Cancel"))).clicked()
+                    || ui.input(|i| i.key_pressed(Key::Escape))
+                {
                     self.dialog = None;
                 }
-                if ui.button(RichText::new(tr("Save")).strong()).clicked()
+                if ui
+                    .add(crate::theme::palette().primary_action(tr("Save")))
+                    .clicked()
                     || ui.input(|i| i.key_pressed(Key::Enter))
                 {
                     let result = match dialog {

@@ -3,6 +3,20 @@ use crate::{device_cmd, i18n::tr};
 use eframe::egui::*;
 use std::sync::mpsc::{self, Receiver};
 
+pub enum Shortcut {
+    Wifi,
+    Vpn,
+    Proxy,
+}
+
+struct Device {
+    name: String,
+    kind: String,
+    state: String,
+    connection: String,
+    access_point: Option<(String, u8)>,
+}
+
 #[derive(Clone, PartialEq)]
 struct Profile {
     name: String,
@@ -53,12 +67,60 @@ enum Page {
 
 #[derive(Default)]
 struct Snapshot {
-    devices: Vec<(String, String, String, String)>,
+    devices: Vec<Device>,
+    connectivity: String,
+    check_error: Option<String>,
     profiles: Vec<Profile>,
+}
+
+impl Snapshot {
+    fn summary(&self, ui: &mut Ui, busy: bool) {
+        let (title, help) = match self.connectivity.as_str() {
+            "full" => ("network.online", None),
+            "portal" => ("network.portal", Some("network.portal_hint")),
+            "limited" => ("network.limited", Some("network.limited_hint")),
+            "none" => ("network.offline", Some("network.offline_hint")),
+            "" if busy => ("network.loading", None),
+            _ => ("network.unknown", Some("network.unknown_hint")),
+        };
+        ui.heading(tr(title));
+        for d in self
+            .devices
+            .iter()
+            .filter(|d| d.state.starts_with("connected"))
+        {
+            let kind = if wifi(&d.kind) { "Wi-Fi" } else { "Ethernet" };
+            let name = d
+                .access_point
+                .as_ref()
+                .map(|(ssid, _)| ssid.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&d.connection);
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(kind);
+                if !name.is_empty() && name != "--" {
+                    ui.label(name);
+                }
+                if let Some((_, percent)) = &d.access_point {
+                    ui.weak(format!("{} {percent}%", tr("network.signal")));
+                }
+            });
+        }
+        if let Some(help) = help {
+            ui.label(tr(help));
+        }
+        if let Some(error) = &self.check_error {
+            ui.collapsing(tr("network.details"), |ui| {
+                ui.label(error);
+            });
+        }
+        ui.add_space(8.);
+    }
 }
 
 enum Request {
     Refresh,
+    Check,
     Toggle(Profile),
     Delete(Profile),
     Read(Profile),
@@ -72,6 +134,8 @@ enum Response {
 #[derive(Default)]
 pub struct Network {
     visible: bool,
+    #[cfg(target_os = "linux")]
+    events: Option<async_channel::Receiver<()>>,
     page: Page,
     snapshot: Snapshot,
     worker: Option<Receiver<Result<Response, String>>>,
@@ -82,12 +146,22 @@ pub struct Network {
 impl Network {
     pub fn hide(&mut self) {
         self.visible = false;
+        #[cfg(target_os = "linux")]
+        {
+            self.events = None;
+        }
         if matches!(self.page, Page::Delete(_)) {
             self.page = Page::List;
         }
     }
 
     fn start(&mut self, ctx: &Context, request: Request) {
+        #[cfg(target_os = "linux")]
+        if matches!(request, Request::Refresh | Request::Check)
+            && self.events.as_ref().is_none_or(|rx| rx.is_closed())
+        {
+            self.events = device_cmd::subscribe(ctx.clone(), "nmcli", "monitor", |_| true);
+        }
         let (tx, rx) = mpsc::channel();
         self.worker = Some(rx);
         self.error.clear();
@@ -99,7 +173,16 @@ impl Network {
         });
     }
 
-    pub fn show(&mut self, ui: &mut Ui) {
+    pub fn show(&mut self, ui: &mut Ui, scale: f32) -> Option<Shortcut> {
+        let palette = crate::theme::palette();
+        let action = |key: &str| vetrune_ui::action(tr(key));
+        let primary = |key: &str| palette.primary_action(tr(key));
+        ui.spacing_mut().item_spacing.y = 6. * scale;
+        let mut shortcut = None;
+        #[cfg(target_os = "linux")]
+        if !self.visible && self.worker.is_some() && matches!(self.page, Page::List) {
+            self.events = device_cmd::subscribe(ui.ctx().clone(), "nmcli", "monitor", |_| true);
+        }
         if !self.visible && self.worker.is_none() && matches!(self.page, Page::List) {
             self.start(ui.ctx(), Request::Refresh);
         }
@@ -126,10 +209,56 @@ impl Network {
                 }
             }
         }
+        #[cfg(target_os = "linux")]
+        if self.worker.is_none()
+            && matches!(self.page, Page::List)
+            && self
+                .events
+                .as_ref()
+                .is_some_and(|events| events.try_recv().is_ok())
+        {
+            self.start(ui.ctx(), Request::Refresh);
+        }
         let busy = self.worker.is_some();
         let mut request = None;
         let mut next = None;
-        if !self.error.is_empty() {
+        if matches!(self.page, Page::List) {
+            ui.horizontal_wrapped(|ui| {
+                for (label, target) in [
+                    ("Wi-Fi", Shortcut::Wifi),
+                    ("VPN", Shortcut::Vpn),
+                    ("proxy.title", Shortcut::Proxy),
+                ] {
+                    if ui.add(action(label)).clicked() {
+                        shortcut = Some(target);
+                    }
+                }
+            });
+            ui.add_space(10.);
+            if self.error.is_empty() {
+                self.snapshot.summary(ui, busy);
+            } else {
+                ui.strong(tr("network.failed"));
+                ui.collapsing(tr("network.details"), |ui| {
+                    ui.label(&self.error);
+                });
+            }
+            ui.horizontal_wrapped(|ui| {
+                let title = if self.error.is_empty() {
+                    "network.check"
+                } else {
+                    "Retry"
+                };
+                if ui.add_enabled(!busy, primary(title)).clicked() {
+                    request = Some(Request::Check);
+                }
+                if ui.add_enabled(!busy, action("Refresh")).clicked() {
+                    request = Some(Request::Refresh);
+                }
+            });
+            ui.add_space(6.);
+            ui.separator();
+        } else if !self.error.is_empty() {
             ui.colored_label(ui.visuals().error_fg_color, &self.error);
         }
         if self.saved {
@@ -138,20 +267,19 @@ impl Network {
         if busy {
             ui.spinner();
         }
-        ui.add_enabled_ui(!busy, |ui| {
+        let enabled = !busy && (!matches!(self.page, Page::List) || self.error.is_empty());
+        ui.add_enabled_ui(enabled, |ui| {
+            let mut cancel = false;
             match &mut self.page {
                 Page::List => {
                     ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .add(crate::theme::palette().primary(tr("network.add_ethernet")))
-                            .clicked()
-                        {
+                        if ui.add(action("network.add_ethernet")).clicked() {
                             let iface = self
                                 .snapshot
                                 .devices
                                 .iter()
-                                .find(|d| !wifi(&d.1))
-                                .map(|d| d.0.clone())
+                                .find(|d| !wifi(&d.kind))
+                                .map(|d| d.name.clone())
                                 .unwrap_or_default();
                             next = Some(Page::Editor {
                                 existing: None,
@@ -163,26 +291,33 @@ impl Network {
                                 },
                             });
                         }
-                        if ui.button(tr("Refresh")).clicked() {
-                            request = Some(Request::Refresh);
+                    });
+                    ui.add_space(10.);
+                    ui.collapsing(tr("network.devices"), |ui| {
+                        for Device {
+                            name,
+                            kind,
+                            state,
+                            connection,
+                            ..
+                        } in &self.snapshot.devices
+                        {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.strong(name);
+                                ui.label(if wifi(kind) { "Wi-Fi" } else { "Ethernet" });
+                                let key = format!("network.state.{state}");
+                                ui.weak(
+                                    tr(&key).strip_prefix("network.state.").unwrap_or(tr(&key)),
+                                );
+                            });
+                            if !connection.is_empty() {
+                                ui.add(Label::new(connection).truncate());
+                            }
                         }
                     });
                     ui.add_space(10.);
-                    ui.strong(tr("network.devices"));
-                    for (name, kind, state, connection) in &self.snapshot.devices {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.strong(name);
-                            ui.label(if wifi(kind) { "Wi-Fi" } else { "Ethernet" });
-                            let key = format!("network.state.{state}");
-                            ui.weak(tr(&key).strip_prefix("network.state.").unwrap_or(tr(&key)));
-                        });
-                        if !connection.is_empty() {
-                            ui.add(Label::new(connection).truncate());
-                        }
-                    }
-                    ui.add_space(10.);
                     ui.strong(tr("network.profiles"));
-                    if self.snapshot.profiles.is_empty() && !busy {
+                    if self.snapshot.profiles.is_empty() && enabled {
                         ui.weak(tr("network.none"));
                     }
                     for p in &self.snapshot.profiles {
@@ -198,21 +333,23 @@ impl Network {
                             } else {
                                 p.name.clone()
                             };
-                            ui.add(Label::new(RichText::new(label).strong()).truncate())
-                                .on_hover_text(&p.uuid);
                             ui.horizontal_wrapped(|ui| {
                                 ui.weak(if p.wifi { "Wi-Fi" } else { "Ethernet" });
+                                ui.add(Label::new(RichText::new(label).strong()).truncate())
+                                    .on_hover_text(&p.uuid);
+                            });
+                            ui.horizontal_wrapped(|ui| {
                                 if ui
-                                    .button(tr(if p.active { "Disconnect" } else { "Connect" }))
+                                    .add(action(if p.active { "Disconnect" } else { "Connect" }))
                                     .clicked()
                                 {
                                     request = Some(Request::Toggle(p.clone()));
                                 }
-                                if ui.button(tr("network.edit")).clicked() {
+                                if ui.add(action("network.edit")).clicked() {
                                     request = Some(Request::Read(p.clone()));
                                 }
                                 if ui
-                                    .add_enabled(!p.active, Button::new(tr("network.forget")))
+                                    .add_enabled(!p.active, action("network.forget"))
                                     .clicked()
                                 {
                                     next = Some(Page::Delete(p.clone()));
@@ -225,9 +362,15 @@ impl Network {
                     ui.strong(tr("network.forget_question"));
                     ui.label(&p.name);
                     ui.weak(&p.uuid);
-                    if ui.button(tr("network.forget")).clicked() {
-                        request = Some(Request::Delete(p.clone()));
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .add(palette.destructive_action(tr("network.forget")))
+                            .clicked()
+                        {
+                            request = Some(Request::Delete(p.clone()));
+                        }
+                        cancel = ui.add(action("Cancel")).clicked();
+                    });
                 }
                 Page::Editor { existing, form } => {
                     ui.strong(tr(if existing.is_some() {
@@ -243,22 +386,20 @@ impl Network {
                             .iter()
                             .all(|f| f.method != "manual" || !f.address.trim().is_empty())
                         && existing.as_ref().is_none_or(|(_, old)| old != form);
-                    if ui
-                        .add_enabled(
-                            valid,
-                            crate::theme::palette().primary(tr(if existing.is_some() {
-                                "network.save"
-                            } else {
-                                "network.create"
-                            })),
-                        )
-                        .clicked()
-                    {
-                        request = Some(Request::Save(existing.clone(), form.clone()));
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        let title = if existing.is_some() {
+                            "network.save"
+                        } else {
+                            "network.create"
+                        };
+                        if ui.add_enabled(valid, primary(title)).clicked() {
+                            request = Some(Request::Save(existing.clone(), form.clone()));
+                        }
+                        cancel = ui.add(action("Cancel")).clicked();
+                    });
                 }
             }
-            if !matches!(self.page, Page::List) && ui.button(tr("Cancel")).clicked() {
+            if cancel {
                 request = Some(Request::Refresh);
                 next = Some(Page::List);
             }
@@ -271,98 +412,108 @@ impl Network {
         if let Some(req) = request {
             self.start(ui.ctx(), req);
         }
+        shortcut
     }
 }
 
 fn fields(ui: &mut Ui, form: &mut Form, create: bool) {
     let width = (ui.available_width() - 148.).max(95.);
+    let row = |ui: &mut Ui, title: &str, value: &mut String, hint: &str| {
+        ui.label(tr(title));
+        ui.add(
+            TextEdit::singleline(value)
+                .hint_text(hint)
+                .desired_width(width)
+                .char_limit(4096),
+        );
+        ui.end_row();
+    };
     Grid::new("network-fields")
         .num_columns(2)
         .spacing([8., 6.])
         .show(ui, |ui| {
-            let row = |ui: &mut Ui, title: &str, value: &mut String, hint: &str| {
-                ui.label(tr(title));
-                ui.add(
-                    TextEdit::singleline(value)
-                        .hint_text(hint)
-                        .desired_width(width)
-                        .char_limit(4096),
-                );
-                ui.end_row();
-            };
             row(ui, "network.name", &mut form.name, "LAN");
             if create {
                 row(ui, "network.interface", &mut form.iface, "enp1s0");
             }
-            for (i, family) in form.ip.iter_mut().enumerate() {
-                let v4 = i == 0;
-                ui.strong(if v4 { "IPv4" } else { "IPv6" });
-                let selected = format!("network.{}", family.method);
-                ComboBox::from_id_salt(("ip-method", i))
-                    .selected_text(
-                        tr(&selected)
-                            .strip_prefix("network.")
-                            .unwrap_or(tr(&selected)),
-                    )
-                    .show_ui(ui, |ui| {
-                        for mode in ["auto", "manual", "disabled"] {
-                            if ui
-                                .selectable_value(
-                                    &mut family.method,
-                                    mode.into(),
-                                    tr(&format!("network.{mode}")),
-                                )
-                                .changed()
-                                && mode == "auto"
-                            {
-                                family.address.clear();
-                                family.gateway.clear();
-                            }
-                        }
-                    });
-                ui.end_row();
-                if family.method != "disabled" {
-                    row(
-                        ui,
-                        "network.address",
-                        &mut family.address,
-                        if v4 {
-                            "192.168.1.20/24"
-                        } else {
-                            "2001:db8::20/64"
-                        },
-                    );
-                    row(
-                        ui,
-                        "network.gateway",
-                        &mut family.gateway,
-                        if v4 { "192.168.1.1" } else { "2001:db8::1" },
-                    );
-                    row(
-                        ui,
-                        "network.dns",
-                        &mut family.dns,
-                        if v4 {
-                            "1.1.1.1,8.8.8.8"
-                        } else {
-                            "2606:4700:4700::1111"
-                        },
-                    );
-                    row(
-                        ui,
-                        "network.routes",
-                        &mut family.routes,
-                        if v4 {
-                            "192.168.10.0/24 192.168.1.1 100"
-                        } else {
-                            "2001:db8:1::/64 2001:db8::1 100"
-                        },
-                    );
-                }
-            }
         });
     ui.checkbox(&mut form.autoconnect, tr("network.autoconnect"));
-    ui.small(tr("network.hint"));
+    CollapsingHeader::new(tr("network.advanced"))
+        .id_salt(("network-ip", create))
+        .show(ui, |ui| {
+            Grid::new("ip-fields")
+                .num_columns(2)
+                .spacing([8., 6.])
+                .show(ui, |ui| {
+                    for (i, family) in form.ip.iter_mut().enumerate() {
+                        let v4 = i == 0;
+                        ui.strong(if v4 { "IPv4" } else { "IPv6" });
+                        let selected = format!("network.{}", family.method);
+                        ComboBox::from_id_salt(("ip-method", i))
+                            .selected_text(
+                                tr(&selected)
+                                    .strip_prefix("network.")
+                                    .unwrap_or(tr(&selected)),
+                            )
+                            .show_ui(ui, |ui| {
+                                for mode in ["auto", "manual", "disabled"] {
+                                    if ui
+                                        .selectable_value(
+                                            &mut family.method,
+                                            mode.into(),
+                                            tr(&format!("network.{mode}")),
+                                        )
+                                        .changed()
+                                        && mode == "auto"
+                                    {
+                                        family.address.clear();
+                                        family.gateway.clear();
+                                    }
+                                }
+                            });
+                        ui.end_row();
+                        if family.method != "disabled" {
+                            row(
+                                ui,
+                                "network.address",
+                                &mut family.address,
+                                if v4 {
+                                    "192.168.1.20/24"
+                                } else {
+                                    "2001:db8::20/64"
+                                },
+                            );
+                            row(
+                                ui,
+                                "network.gateway",
+                                &mut family.gateway,
+                                if v4 { "192.168.1.1" } else { "2001:db8::1" },
+                            );
+                            row(
+                                ui,
+                                "network.dns",
+                                &mut family.dns,
+                                if v4 {
+                                    "1.1.1.1,8.8.8.8"
+                                } else {
+                                    "2606:4700:4700::1111"
+                                },
+                            );
+                            row(
+                                ui,
+                                "network.routes",
+                                &mut family.routes,
+                                if v4 {
+                                    "192.168.10.0/24 192.168.1.1 100"
+                                } else {
+                                    "2001:db8:1::/64 2001:db8::1 100"
+                                },
+                            );
+                        }
+                    }
+                });
+            ui.small(tr("network.hint"));
+        });
     ui.add_space(6.);
 }
 
@@ -488,8 +639,9 @@ fn save(existing: Option<(Profile, Form)>, form: Form) -> Result<(), String> {
 }
 fn execute(req: Request) -> Result<Response, String> {
     let mut saved = false;
+    let check = matches!(req, Request::Check);
     match req {
-        Request::Refresh => {}
+        Request::Refresh | Request::Check => {}
         Request::Read(p) => return Ok(Response::Editor(p.clone(), read(&p)?)),
         Request::Save(old, form) => {
             save(old, form)?;
@@ -517,10 +669,10 @@ fn execute(req: Request) -> Result<Response, String> {
             nm(&["connection", "delete", "uuid", &p.uuid])?;
         }
     }
-    let devices = nm(&[
+    let mut devices: Vec<Device> = nm(&[
         "-t",
         "-e",
-        "no",
+        "yes",
         "-f",
         "DEVICE,TYPE,STATE,CONNECTION",
         "device",
@@ -528,15 +680,60 @@ fn execute(req: Request) -> Result<Response, String> {
     ])?
     .lines()
     .filter_map(|line| {
-        let mut parts = line.splitn(4, ':');
+        let mut parts = crate::radios::parse_nmcli_fields(line).into_iter();
         let (name, kind, state, connection) =
             (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-        supported(kind).then(|| (name.into(), kind.into(), state.into(), connection.into()))
+        supported(&kind).then_some(Device {
+            name,
+            kind,
+            state,
+            connection,
+            access_point: None,
+        })
     })
     .collect();
+    if devices
+        .iter()
+        .any(|d| wifi(&d.kind) && d.state.starts_with("connected"))
+    {
+        // Use cached access points only. Reading Settings must not force a scan.
+        if let Ok(raw) = nm(&[
+            "-t",
+            "-e",
+            "yes",
+            "-f",
+            "IN-USE,DEVICE,SSID,SIGNAL",
+            "device",
+            "wifi",
+            "list",
+            "--rescan",
+            "no",
+        ]) {
+            for line in raw.lines() {
+                let fields = crate::radios::parse_nmcli_fields(line);
+                if let [active, iface, ssid, signal] = fields.as_slice()
+                    && active == "*"
+                    && let Ok(percent @ 0..=100) = signal.parse::<u8>()
+                    && let Some(device) = devices.iter_mut().find(|d| &d.name == iface)
+                {
+                    device.access_point = Some((ssid.clone(), percent));
+                }
+            }
+        }
+    }
+    let mut args = vec!["-t", "networking", "connectivity"];
+    if check {
+        args.push("check");
+    }
+    let (connectivity, check_error) = match nm(&args) {
+        Ok(status) => (status.trim().to_owned(), None),
+        Err(error) => ("unknown".into(), Some(error)),
+    };
     Ok(Response::List(
         Snapshot {
             devices,
+            connectivity,
+            check_error,
             profiles: profiles()?,
         },
         saved,

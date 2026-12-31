@@ -49,7 +49,10 @@ pub struct TeleportRequest {
 
 // Send the original readback on the control thread. The render thread never
 // serializes pixels or waits for a socket. A zero revision means unchanged.
-fn write_capture(stream: &mut UnixStream, capture: crate::export::TeleportCapture) -> std::io::Result<()> {
+fn write_capture(
+    stream: &mut UnixStream,
+    capture: crate::export::TeleportCapture,
+) -> std::io::Result<()> {
     use crate::export::TeleportCapture::*;
     match capture {
         Closed => Ok(()),
@@ -122,7 +125,11 @@ fn teleport_peer_allowed(stream: &UnixStream) -> bool {
                 .and_then(Path::file_name)
                 .is_some_and(|name| name == "compositor")
         {
-            if let Some(root) = bin_dir.parent().and_then(Path::parent).and_then(Path::parent) {
+            if let Some(root) = bin_dir
+                .parent()
+                .and_then(Path::parent)
+                .and_then(Path::parent)
+            {
                 desktop_paths.push(
                     root.join("target")
                         .join(bin_dir.file_name().expect("checked above"))
@@ -131,9 +138,8 @@ fn teleport_peer_allowed(stream: &UnixStream) -> bool {
             }
         }
         desktop_paths.into_iter().any(|path| {
-            fs::metadata(path).is_ok_and(|meta| {
-                meta.dev() == peer_meta.dev() && meta.ino() == peer_meta.ino()
-            })
+            fs::metadata(path)
+                .is_ok_and(|meta| meta.dev() == peer_meta.dev() && meta.ino() == peer_meta.ino())
         })
     }
     #[cfg(not(target_os = "linux"))]
@@ -269,7 +275,7 @@ pub fn listen(tx: channel::Sender<Request>, epoch: TeleportEpoch) -> std::io::Re
     let render = tx.clone();
     std::thread::spawn(move || {
         for (line, mut stream) in captures {
-            if line.trim() == "teleport-list" {
+            if matches!(line.trim(), "teleport-list" | "teleport-outputs") {
                 let (reply, answer) = mpsc::channel();
                 if render.send(Request::Command(line, reply)).is_err() {
                     break;
@@ -331,11 +337,13 @@ pub fn listen(tx: channel::Sender<Request>, epoch: TeleportEpoch) -> std::io::Re
                 let _ = stream.write_all(epoch.response().as_bytes());
                 continue;
             }
-            if line.trim_start().starts_with("teleport-frame") || line.trim() == "teleport-list" {
+            if line.trim_start().starts_with("teleport-frame")
+                || matches!(line.trim(), "teleport-list" | "teleport-outputs")
+            {
                 match capture_tx.try_send((line, stream)) {
                     Ok(()) => {}
                     Err(mpsc::TrySendError::Full((line, mut stream)))
-                        if line.trim() == "teleport-list" =>
+                        if matches!(line.trim(), "teleport-list" | "teleport-outputs") =>
                     {
                         let _ = stream.write_all(b"busy");
                     }
@@ -435,11 +443,12 @@ impl Smallvil {
             // excluded until their explicit-sync path is independently
             // authorized and tested.
             && window.toplevel().is_some()
+            && !app_lower.starts_with("vetrune-share")
+            && !app_lower.starts_with("vetrune-teleport")
             && !app_lower.contains("polkit")
             && !matches!(
                 app_lower.as_str(),
-                "vetrune-teleport"
-                    | "vetrune-greeter"
+                "vetrune-greeter"
                     | "vetrune-lock"
                     | "vetrune-portal"
                     | "vetrune-portal-modal"
@@ -475,6 +484,45 @@ impl Smallvil {
         serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
     }
 
+    // Never reuse an output's ordinal after hotplug. A different connector,
+    // geometry or Smithay output instance invalidates the original invitation.
+    fn share_outputs(
+        &self,
+    ) -> impl Iterator<Item = (String, String, Rectangle<i32, Logical>)> + '_ {
+        self.space.outputs().filter_map(|output| {
+            let geometry = self.space.output_geometry(output)?;
+            let name = output.name();
+            let mut hash = DefaultHasher::new();
+            output.hash(&mut hash);
+            name.hash(&mut hash);
+            (
+                geometry.loc.x,
+                geometry.loc.y,
+                geometry.size.w,
+                geometry.size.h,
+            )
+                .hash(&mut hash);
+            Some((format!("screen-{:016x}", hash.finish()), name, geometry))
+        })
+    }
+
+    pub(crate) fn teleport_outputs(&self) -> String {
+        let items: Vec<_> = self
+            .share_outputs()
+            .map(|(id, name, area)| {
+                serde_json::json!({"id": id, "title": name,
+                "app": format!("{} × {}", area.size.w, area.size.h)})
+            })
+            .collect();
+        serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+    }
+
+    pub(crate) fn teleport_output(&self, id: &str) -> Option<Rectangle<i32, Logical>> {
+        self.share_outputs()
+            .find(|(key, _, _)| key == id)
+            .map(|(_, _, rect)| rect)
+    }
+
     pub(crate) fn teleport_window(&self, id: &str) -> Option<Window> {
         self.teleport_ids.iter().find_map(|(window, candidate)| {
             (candidate == id && self.teleport_candidate(window)).then(|| window.clone())
@@ -493,14 +541,18 @@ impl Smallvil {
         if !(args.len() == 2 || args.len() == 3) || args[0] != "teleport-frame" {
             return Err("invalid");
         }
-        let Some(id) = args.get(1).copied().filter(|id| id.len() <= 128 && id.is_ascii()) else {
+        let Some(id) = args
+            .get(1)
+            .copied()
+            .filter(|id| id.len() <= 128 && id.is_ascii())
+        else {
             return Err("invalid");
         };
         let last_revision = args
             .get(2)
             .map(|value| value.parse().map_err(|_| "invalid"))
             .transpose()?;
-        if self.teleport_window(id).is_none() {
+        if self.teleport_window(id).is_none() && self.teleport_output(id).is_none() {
             return Err("closed");
         }
         if self.teleport_pending.is_some() {
@@ -904,7 +956,10 @@ impl Smallvil {
         for window in self.maximized.keys() {
             if !self.is_visible_window(window)
                 || is_fullscreen_window(window)
-                || !self.space.element_geometry(window).is_some_and(|r| self.screen_for(r) == screen)
+                || !self
+                    .space
+                    .element_geometry(window)
+                    .is_some_and(|r| self.screen_for(r) == screen)
             {
                 continue;
             }
@@ -925,9 +980,40 @@ impl Smallvil {
         }
     }
 
+    // Space, hit testing and client configure sizes all use logical points.
     pub(crate) fn points(&self, n: i32) -> i32 {
-        let (w, h) = self.output_size();
-        (crate::display::scale(w as u32, h as u32) * n as f32).round() as i32
+        n
+    }
+
+    // Smithay raises a window on map, even when activate is false.
+    pub(crate) fn reposition_in_stack(&mut self, window: &Window, loc: Point<i32, Logical>) {
+        if self.space.element_location(window) == Some(loc) {
+            return;
+        }
+        let above: Vec<_> = self
+            .space
+            .elements()
+            .skip_while(|w| *w != window)
+            .skip(1)
+            .cloned()
+            .collect();
+        self.space.map_element(window.clone(), loc, false);
+        for other in above {
+            self.space.raise_element(&other, false);
+        }
+    }
+
+    /// Recompute compositor-owned geometry. Native clients submit their own
+    /// new buffers and the Dock publishes its interactive bounds separately.
+    pub(crate) fn reload_scale(&mut self) -> bool {
+        if !crate::display::reload() {
+            return false;
+        }
+        if self.space.outputs().any(|out| out.name() == "winit") {
+            let (width, height) = self.pixel_size();
+            self.resize_nested(width, height);
+        }
+        true
     }
 
     pub(crate) fn work_area(&self) -> (i32, i32) {
@@ -1371,7 +1457,12 @@ impl Smallvil {
             if let Ok(parts) = bounds {
                 if let &[x, y, w, h, ref rest @ ..] = parts.as_slice() {
                     if matches!(rest, [] | [0..=160])
-                        && x >= 0 && y >= 0 && w > 0 && h > 0 && x <= width - w && y <= height - h
+                        && x >= 0
+                        && y >= 0
+                        && w > 0
+                        && h > 0
+                        && x <= width - w
+                        && y <= height - h
                     {
                         self.dock_bounds = Some(Rectangle::new((x, y).into(), (w, h).into()));
                         self.set_dock_reserve(rest.first().copied().unwrap_or(108));
@@ -1457,13 +1548,13 @@ impl Smallvil {
         if matches!(action, "overlay" | "banner" | "notifications") {
             self.passive_overlay = action == "banner";
             self.flat_overlay = action != "overlay";
-            let (width, height) = self.output_size();
+            let (width, height) = self.pixel_size();
             let fields: Vec<i32> = words.filter_map(|v| v.parse().ok()).collect();
             self.overlay = match fields.as_slice() {
                 &[x, y, w, h]
                     if (0..width).contains(&x)
                         && (0..height).contains(&y)
-                        && (1..self.points(800)).contains(&w)
+                        && (1..(800. * self.primary_scale()).round() as i32).contains(&w)
                         && (1..=height).contains(&h) =>
                 {
                     Some(smithay::utils::Rectangle::new(

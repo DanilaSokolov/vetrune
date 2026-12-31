@@ -56,14 +56,14 @@ Then add this after the heading:
 ```rust
 ui.label("Your name");
 ui.text_edit_singleline(&mut self.name);
-if ui.add(palette.primary("Say hello")).clicked() {
+if ui.add(palette.primary_action("Say hello")).clicked() {
     self.clicks = self.clicks.saturating_add(1);
 }
 let name = self.name.trim();
 ui.label(format!("Hello, {}!", if name.is_empty() { "Vetrune" } else { name }));
 ```
 
-Keep `Palette::apply(ctx)` in the startup closure and in the theme-change path. Use `Palette::primary`, `secondary` and `destructive` for actions, and `frames::card()` for grouped content. The `window` helpers in the template provide dragging, close, minimize, maximize and resize behavior for the undecorated window.
+Keep `Palette::apply(ctx)` in the startup closure and in the theme-change path. Use `Palette::primary_action`, `vetrune_ui::action` and `Palette::destructive_action` for actions, and `frames::card()` for grouped content. The `window` helpers in the template provide dragging, close, minimize, maximize and resize behavior for the undecorated window.
 
 Build the result again:
 

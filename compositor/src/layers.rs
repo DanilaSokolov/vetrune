@@ -103,6 +103,10 @@ impl LayerManager {
                     .output_geometry(&output)
                     .map(|geometry| geometry.loc)
                     .unwrap_or_default();
+                let scale = output.current_scale().fractional_scale();
+                record
+                    .surface
+                    .with_surfaces(|wl, data| crate::fractional::prefer(wl, data, scale));
                 record.output = Some(output.clone());
                 record.mapped = true;
                 state.space.refresh();
@@ -341,9 +345,10 @@ impl WlrLayerShellHandler for Smallvil {
 
     fn new_popup(
         &mut self,
-        _parent: ProtocolLayerSurface,
+        parent: ProtocolLayerSurface,
         popup: smithay::wayland::shell::xdg::PopupSurface,
     ) {
+        crate::fractional::inherit(popup.wl_surface(), parent.wl_surface());
         let _ = self
             .popups
             .track_popup(smithay::desktop::PopupKind::Xdg(popup));
