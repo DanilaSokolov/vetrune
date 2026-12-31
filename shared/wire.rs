@@ -109,7 +109,8 @@ pub struct Layer {
     /// while projecting its logical bounds onto each scanout. Not serialized.
     pub logical_rect: Option<[i32; 4]>,
     pub destination: Option<[u32; 2]>,
-    /// Decoder-local hint (base revision and x, y, width, height). Never serialized.
+    /// Native/export and decoder hint (base revision and x, y, width, height).
+    /// The wire encoder may reuse this rectangle when its baseline matches.
     pub damage: Option<(u64, [u32; 4])>,
 }
 fn require(ok: bool) -> io::Result<()> {
@@ -139,6 +140,19 @@ fn patch(layer: &Layer, old: Option<&Layer>) -> [u32; 4] {
     };
     if old.revision == layer.revision {
         return [0; 4];
+    }
+    // A coalesced viewer frame may skip revisions. Trust native damage
+    // only against the exact retained base, otherwise compare snapshots.
+    if let Some((base, rect @ [x, y, w, h])) = layer.damage {
+        if base == old.revision
+            && w > 0
+            && h > 0
+            && x.checked_add(w).is_some_and(|r| r <= layer.width)
+            && y.checked_add(h).is_some_and(|b| b <= layer.height)
+            && (w < layer.width || h < layer.height)
+        {
+            return rect;
+        }
     }
     let (w, h) = (layer.width as usize, layer.height as usize);
     let (mut x0, mut x1, mut y0, mut y1) = (w, 0, h, 0);

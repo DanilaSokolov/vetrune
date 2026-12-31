@@ -109,6 +109,7 @@ struct Shell {
     clients: Vec<windows::WindowInfo>,
     watch: watch::Watch,
     feed: windows::Feed,
+    shell_resize: Option<(Vec2, Vec2)>,
 }
 
 fn landscape(ctx: &Context, variant: usize) -> (TextureHandle, TextureHandle) {
@@ -202,6 +203,20 @@ impl eframe::App for Shell {
         let previous_scale = display::scale();
         let previous_size = display::size();
         let refresh = i18n::changed(&mut self.watch, ctx, paths);
+        if display::fractional_scale_mode() && windows::wayland() {
+            // winit may size the first buffer using the ceiling wl_output
+            // scale before the fractional preferred scale arrives. Repair
+            // only the shell, once per mismatched size, never client windows.
+            let actual = ctx.screen_rect().size();
+            let (width, height) = display::size();
+            let target = (vec2(width as f32, height as f32) / ctx.pixels_per_point()).ceil();
+            let mismatch = (target - actual).abs().max_elem() > 1.;
+            let request = mismatch.then_some((actual, target));
+            if mismatch && self.shell_resize != request {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(target));
+            }
+            self.shell_resize = request;
+        }
         if previous_scale != display::scale() || previous_size != display::size() {
             self.wallpaper = None;
             self.overlay = None;
@@ -327,9 +342,10 @@ impl eframe::App for Shell {
 }
 
 fn class_matches(class: &str, expected: &str) -> bool {
-    class
-        .split('.')
-        .any(|part| part.eq_ignore_ascii_case(expected))
+    class.split('.').any(|part| {
+        part.eq_ignore_ascii_case(expected)
+            || (expected == "vetrune-settings" && part == "vetrune-displays")
+    })
 }
 
 fn install_fonts(ctx: &Context) {
@@ -389,7 +405,58 @@ fn install_fonts(ctx: &Context) {
     ctx.set_fonts(fonts);
 }
 
+// Only map known entry points. Never record argv, user-supplied paths or URLs.
+fn diagnostics_component() -> Option<&'static str> {
+    let executable = std::env::args_os().next().map(std::path::PathBuf::from);
+    let binary = executable
+        .as_deref()
+        .and_then(std::path::Path::file_name)
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.strip_prefix("vetrune-"));
+    let arg = std::env::args_os().nth(1);
+    let name = binary
+        .or_else(|| arg.as_deref()?.to_str()?.strip_prefix("--"))
+        .unwrap_or("desktop");
+    match name {
+        "hardware-json" | "power-json" | "print-resolution" | "measure" | "frames"
+        | "apply-live-plan" | "sync-xvfb" => None,
+        "energy" => Some("monitor"),
+        "power-daemon" | "power-profile" | "power-experimental" => Some("power"),
+        "diagnostics" | "displays" | "security" | "vpn" | "proxy" | "dock" | "bluetooth"
+        | "sound" => Some("settings"),
+        "terminal-profile" => Some("terminal"),
+        "search" => Some("apps"),
+        "ui-gallery" => Some("gallery"),
+        "portal-dialog" | "share-display" => Some("portal"),
+        "polkit-dialog" => Some("polkit"),
+        "arch-install"
+        | "arch-install-preview"
+        | "fedora-install-preview"
+        | "debian-install-preview"
+        | "live-install" => Some("installer"),
+        "gpu-relay" => Some("relay"),
+        "recovery-shell" => Some("recovery"),
+        "welcome" => Some("tour"),
+        _ => Some(
+            vetrune_log::COMPONENTS
+                .iter()
+                .copied()
+                .find(|&s| s == name)
+                .unwrap_or("desktop"),
+        ),
+    }
+}
+
 fn main() -> eframe::Result {
+    let _log = diagnostics_component().and_then(vetrune_log::init);
+    let result = run_desktop();
+    if result.is_err() {
+        vetrune_log::error("failed");
+    }
+    result
+}
+
+fn run_desktop() -> eframe::Result {
     #[cfg(target_os = "linux")]
     if std::env::args_os()
         .nth(1)
@@ -622,7 +689,7 @@ fn main() -> eframe::Result {
         Some("--portal-dialog") => return portal::dialog(),
         #[cfg(target_os = "linux")]
         Some("--share-display") => return portal::share_display(),
-        Some("--settings" | "--security") => return settings::run(),
+        Some("--settings" | "--security" | "--diagnostics") => return settings::run(),
         Some("--tour") => return tour::run(false),
         Some("--welcome") => return tour::run(true),
         #[cfg(target_os = "linux")]
@@ -716,6 +783,7 @@ fn main() -> eframe::Result {
     portal::start();
     #[cfg(target_os = "linux")]
     storage::start_automount();
+    vetrune_log::debug("configuration_loaded");
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_decorations(false)

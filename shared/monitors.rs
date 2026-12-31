@@ -70,6 +70,23 @@ pub enum Change {
     Revert(u64),
 }
 
+/// Stable across primary changes and physical rearrangements.
+#[allow(dead_code)]
+pub fn profile_filename(layout: &[Monitor]) -> String {
+    let mut names: Vec<_> = layout.iter().map(|m| m.name.as_str()).collect();
+    names.sort_unstable();
+    let key = names.join("_");
+    if key.len() <= 200 {
+        return format!("displays-{key}.json");
+    }
+    // Leave space for the temporary suffix used by preferences::write.
+    // Profile loading also validates the full connector set against the file.
+    let fingerprint = key.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+    });
+    format!("displays-set-{fingerprint:016x}.json")
+}
+
 pub fn compact(monitors: &[Monitor]) -> Vec<Monitor> {
     monitors
         .iter()

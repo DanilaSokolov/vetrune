@@ -2,7 +2,7 @@
 
 **A Rust and Wayland desktop for Linux. Show your slides to the whole class while keeping your notes in a separate window.**
 
-[Download v0.11.2](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.11.2) · [Install on Linux](#install-on-linux) · [Try in Docker](#try-vetrune) · [Русский](README.ru.md)
+[Download v0.11.3](https://github.com/DanilaSokolov/vetrune/releases/tag/v0.11.3) · [Install on Linux](#install-on-linux) · [Try in Docker](#try-vetrune) · [Русский](README.ru.md)
 
 [![A Vetrune Teleport viewer following tab changes in UI Gallery](docs/screenshots/teleport.png)](docs/window-handoff.md)
 
@@ -10,7 +10,7 @@
 
 ## Try Vetrune Teleport
 
-**v0.11.2** offers two experimental ways to share one Wayland window. Open **Window → Vetrune Teleport** or search for Teleport in Applications. Devices must be able to reach each other on the same trusted IPv4 network over Wi-Fi or Ethernet.
+**v0.11.3** offers two experimental ways to share one Wayland window. Open **Window → Vetrune Teleport** or search for Teleport in Applications. Devices must be able to reach each other on the same trusted IPv4 network over Wi-Fi or Ethernet.
 
 | Audience | What viewers need | How to join |
 | --- | --- | --- |
@@ -87,6 +87,10 @@ To stop the preview, run `docker compose -f compose.wayland.yaml down`. The name
 
 On a native Linux desktop, open **Settings → Displays**, select a monitor in the diagram and choose **Automatic**, a preset or a custom percentage from 75% to 300%. Both `137.5` and `137,5%` work. Repeat for each extended display, click **Apply** and keep the changes within 15 seconds. Vetrune saves the layout and scale for that set of connectors. Mirroring uses the primary display’s scale and preserves the other display’s independent setting. Changing scale alone leaves resolution and refresh rate unchanged.
 
+**Switch displays during a game.** Press **Super+P** to open Displays. In a native DRM session, confirm your layout, then select **Save as… → Work** or **Gaming**. Each shortcut stores the primary screen, positions, mirroring, resolution, refresh rate, scale and VRR choices for the connected ports. Open the brightness menu to switch profiles or change one display’s refresh rate. Keep the change within 15 seconds or the compositor restores the previous layout. A power profile can limit the active rate. The X11 scaling preference stays separate. If you already customized shortcuts, assign **Displays** in Keyboard settings.
+
+**Mixed refresh rates.** In an extended desktop with mirroring off, Vetrune schedules each monitor at its own refresh rate within the power limit. With direct Vulkan presentation, each output gets a separate render thread and queue when rates differ. Each queue can import eligible linear DMA-BUFs on the same GPU. Windows spanning outputs use a shared pixel copy. KMS also supports per-output fullscreen scanout, with experimental DMA-BUF export and overlay planes available separately. [Hardware checks and limitations](GPU.md#разные-частоты-обновления).
+
 When a window crosses displays, the one containing the largest part of the window determines its preferred scale. Vetrune advertises `wp_fractional_scale_v1` and `wp_viewporter` so Wayland clients can redraw at the new density. The compositor rounds to the nearest 1/120. Integer-only clients may appear softer. See [rendering and hardware checks](GPU.md#масштаб-мониторов).
 
 In **Settings → Displays → X11 applications · all displays**, choose how integrated XWayland scales applications. The setting is saved immediately and applies to all X11 windows. Some applications need to be reopened.
@@ -104,7 +108,7 @@ In **Notes**, click **+** or press **Ctrl+N** to start a note. **Aa** previews i
 
 [Vetrune Power Bench](tools/power-bench/README.md) measures battery discharge on the same laptop under Vetrune, Windows 10 and Windows 11. Record fixed-duration workloads or time a charge window such as 80% to 20%. Compare repeated runs in a local HTML report.
 
-[Download Power Bench 0.1.0](https://github.com/DanilaSokolov/vetrune/releases/download/v0.11.2/Vetrune-Power-Bench-0.1.0.zip) separately from the desktop packages. The ZIP includes Linux x86_64 and Windows x64 recorders and an Apple Silicon build for offline comparisons.
+[Download Power Bench 0.1.0](https://github.com/DanilaSokolov/vetrune/releases/download/v0.11.3/Vetrune-Power-Bench-0.1.0.zip) separately from the desktop packages. The ZIP includes Linux x86_64 and Windows x64 recorders and an Apple Silicon build for offline comparisons.
 
 The Live installer identifies ThinkPad, ASUS ROG and Zephyrus, Dell XPS 13, 15 and 16, Dell G Series, Ninkear S14 Pro / S14 and SDEVICES SDNB-M16iA machines. It proposes packages based on detected devices and the distribution catalog. Review them on the driver page. Auto Boost requests Performance on external power and Power Saver when discharging. Existing profile choices are preserved.
 
@@ -331,8 +335,8 @@ For a windowed smoke check, run `VETRUNE_BIN_DIR="$PWD/target/release" ./linux-n
 
 | Host | Build command | Output directory |
 | --- | --- | --- |
-| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.2 1 deb` | `dist/` |
-| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.2 1 rpm` | `dist/` |
+| Debian 13 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.3 1 deb` | `dist/` |
+| Fedora 44 | `bash linux/packages/build.sh "$PWD/target/release" "$PWD/dist" 0.11.3 1 rpm` | `dist/` |
 | Arch Linux | `(cd arch && makepkg -s)` | `arch/` |
 
 On Arch, you can go straight to `makepkg -s`. The [PKGBUILD](arch/PKGBUILD) compiles the binaries and authentication helpers from the local checkout. Run it without `sudo`.
@@ -360,24 +364,24 @@ printf 'Packages in %s\n' "$out"
 
 ## Install on Linux
 
-Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.11.2-1`. Substitute the filename from your build if it differs.
+Use a package that matches your installed distribution and CPU architecture. If you downloaded a workflow artifact, extract the ZIP, enter the extracted directory and run `sha256sum -c SHA256SUMS`. For a local build, enter the output directory from the build step. The examples below use version `0.11.3-1`. Substitute the filename from your build if it differs.
 
 ### Debian 13
 
 ```sh
-sudo apt install ./vetrune-desktop_0.11.2-1_amd64.deb
+sudo apt install ./vetrune-desktop_0.11.3-1_amd64.deb
 ```
 
 ### Fedora 44
 
 ```sh
-sudo dnf install ./vetrune-desktop-0.11.2-1.x86_64.rpm
+sudo dnf install ./vetrune-desktop-0.11.3-1.x86_64.rpm
 ```
 
 ### Arch Linux
 
 ```sh
-sudo pacman -U ./vetrune-desktop-0.11.2-1-x86_64.pkg.tar.zst
+sudo pacman -U ./vetrune-desktop-0.11.3-1-x86_64.pkg.tar.zst
 vetrune-desktop --check
 ```
 
@@ -386,7 +390,7 @@ vetrune-desktop --check
 You can use the bundled `.run` installer instead of the package manager commands above. In your existing graphical session, choose the matching installer and run it as your normal user. For Fedora, change `Debian` to `Fedora` in the filename.
 
 ```sh
-installer=./Vetrune-Debian-0.11.2-1-x86_64.run
+installer=./Vetrune-Debian-0.11.3-1-x86_64.run
 chmod +x "$installer"
 "$installer" --check
 "$installer"
@@ -427,6 +431,28 @@ sudo ./arch/live/build-iso.sh "$package" /var/tmp/vetrune-iso
 
 Boot the resulting ISO in UEFI mode with Secure Boot disabled. The [Arch installer](arch/live/README.md) requires network access and an empty internal drive of at least 32 GiB. Back up your files first. The installer is designed for a fresh installation. It does not preserve existing partitions or set up dual boot. Check the target drive and partition plan carefully before confirming. When the installation completes, remove the live medium and reboot.
 
+## Vetrune Diagnostics
+
+Open **Settings → General → Diagnostics** or run `desktop --diagnostics`. Check components, review recent events and crashes, then preview the JSON report. Save or copy the preview after reviewing it. Opening GitHub is a separate action that pre-fills a template with the version and build. It does not attach the report or submit an issue.
+
+From a local TTY, use the same Linux account as the desktop. The CLI also works when the shell cannot start.
+
+```sh
+vetrune-diag status
+vetrune-diag logs --component compositor --limit 50 --follow
+vetrune-diag crashes
+vetrune-diag gpu
+vetrune-diag power
+vetrune-diag debug on
+vetrune-diag debug off
+vetrune-diag report --preview
+vetrune-diag report
+```
+
+`report` saves a new snapshot. `report --preview` prints it without saving. The report includes system and build information, available GPU and display details, power, memory, component status and recent event codes. Missing hardware data is normal in containers. Debug and trace events stay enabled until `debug off`.
+
+The shared Rust logger writes structured events asynchronously. It keeps up to three 2 MiB files under `$XDG_STATE_HOME/vetrune/diagnostics` (default `~/.local/state/vetrune/diagnostics`) and also sends event codes to journald when available. Saved reports are in `reports/`. The latest 20 local Rust panic records can include a stack and the last 40 events. Stripped binaries may lack symbols. For native crashes, Diagnostics reads available systemd-coredump metadata for the current user. It never opens a memory dump. Reports exclude stacks, process IDs, raw messages, file paths and command lines. Nothing is uploaded automatically.
+
 ## Development
 
 New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good first issue](https://github.com/DanilaSokolov/vetrune/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
@@ -434,7 +460,7 @@ New to Vetrune? Read the [contributing guide](CONTRIBUTING.md) or pick a [good f
 ### Release channels
 
 - **Nightly** tracks the latest successful `main` build. All three distribution workflows must succeed for the same commit. A newer push supersedes an unfinished nightly. Nightly builds update one prerelease and leave the latest stable release unchanged.
-- **Stable** builds all three packages from a version tag such as `v0.11.2`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.11.2 -m "Vetrune 0.11.2"` followed by `git push origin v0.11.2`. Use a new version for the next stable release.
+- **Stable** builds all three packages from a version tag such as `v0.11.3`. The tag must match `pkgver` in [arch/PKGBUILD](arch/PKGBUILD). The filenames include the package revision from `pkgrel`. To publish, tag the intended commit and push that tag, for example `git tag -a v0.11.3 -m "Vetrune 0.11.3"` followed by `git push origin v0.11.3`. Use a new version for the next stable release.
 
 The workflows inspect package contents and checksums. Booting the installed desktop is a separate manual check.
 

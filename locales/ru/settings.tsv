@@ -3,6 +3,47 @@ Appearance	Оформление
 Dock	Dock
 Wallpapers	Обои
 General	Основные
+diagnostics.active	Обнаружено
+diagnostics.unknown	Не обнаружено
+diagnostics.no_events	Событий пока нет
+diagnostics.no_crashes	Записей о сбоях нет
+diagnostics.started	Запуск
+diagnostics.stopped	Завершение
+diagnostics.failed	Ошибка
+diagnostics.panic	Сбой Rust
+diagnostics.signal	Сигнал
+diagnostics.desktop	Оболочка
+diagnostics.compositor	Композитор
+diagnostics.title	Диагностика
+diagnostics.open	Открыть диагностику
+diagnostics.description	Проверьте состояние Vetrune, последние события и подготовьте очищенный отчёт.
+diagnostics.status	Проверить состояние
+diagnostics.logs	Последние события
+diagnostics.crashes	История сбоев
+diagnostics.working	Сбор диагностики…
+diagnostics.status_heading	Состояние компонентов
+diagnostics.logs_heading	Последние события
+diagnostics.crashes_heading	История сбоев
+diagnostics.report_heading	Отчёт для поддержки
+diagnostics.report_description	Отчёт содержит сведения об оборудовании и сеансе, без документов, паролей и токенов.
+diagnostics.preview	Предпросмотр отчёта
+diagnostics.save	Сохранить отчёт
+diagnostics.issue	Подготовить обращение GitHub
+diagnostics.preview_heading	Предпросмотр отчёта
+diagnostics.copy	Копировать отчёт
+diagnostics.issue_ready	В GitHub откроется шаблон с версией и сборкой Vetrune. Отчёт останется на устройстве.
+diagnostics.open_issue	Открыть GitHub
+diagnostics.preview_ready	Отчёт создан. Проверьте его перед сохранением или открытием обращения.
+diagnostics.saved	Отчёт сохранён
+diagnostics.helper_error	Не удалось запустить утилиту диагностики
+diagnostics.timeout	Утилита диагностики превысила время ожидания
+diagnostics.debug_heading	Расширенное журналирование
+diagnostics.debug_description	Подробные события записываются до отключения этой настройки.
+diagnostics.debug_on	Расширенное журналирование включено
+diagnostics.debug_off	Расширенное журналирование выключено
+diagnostics.enable_debug	Включить
+diagnostics.disable_debug	Выключить
+diagnostics.privacy	Данные не отправляются автоматически. Удалите личные сведения перед передачей отчёта.
 System Information	Сведения о системе
 Search settings	Поиск настроек
 Window style	Стиль окон

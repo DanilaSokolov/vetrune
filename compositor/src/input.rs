@@ -164,6 +164,7 @@ impl Smallvil {
                         Action::Files => self.launch("vetrune-files"),
                         Action::Terminal => self.launch("vetrune-terminal"),
                         Action::Settings => self.launch("vetrune-settings"),
+                        Action::Displays => self.launch("vetrune-displays"),
                     }
                 }
             }
@@ -335,7 +336,10 @@ impl Smallvil {
     }
 
     fn launch(&mut self, command: &str) {
-        if matches!(command, "vetrune-apps" | "vetrune-settings") {
+        if matches!(
+            command,
+            "vetrune-apps" | "vetrune-settings" | "vetrune-displays"
+        ) {
             let list = self.control("list");
             for line in list.lines() {
                 let mut fields = line.split('\t');
@@ -354,10 +358,16 @@ impl Smallvil {
                 }
             }
         }
-        let mut process = self.client(command);
+        let mut process = if command == "vetrune-displays" {
+            let mut settings = self.client("vetrune-settings");
+            settings.arg("--displays");
+            settings
+        } else {
+            self.client(command)
+        };
         if command == "vetrune-apps" {
             process.arg("--search");
-        } else if command == "vetrune-settings" {
+        } else if matches!(command, "vetrune-settings" | "vetrune-displays") {
             process.env_remove("VETRUNE_CAN_LOCK");
             if crate::lock::available() {
                 process.env("VETRUNE_CAN_LOCK", "1");

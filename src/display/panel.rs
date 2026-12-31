@@ -20,9 +20,22 @@ fn hz(rate: u32) -> String {
     )
 }
 
+fn refresh_rates(output: &Monitor) -> Vec<u32> {
+    let mut rates: Vec<_> = output
+        .modes
+        .iter()
+        .filter(|mode| mode.width == output.mode.width && mode.height == output.mode.height)
+        .map(|mode| mode.refresh)
+        .collect();
+    rates.sort_unstable();
+    rates.dedup();
+    rates
+}
+
 #[derive(Default)]
 pub struct DisplayPanel {
     pub(super) scale_control: super::scale_control::ScaleControl,
+    profiles: super::profiles::Profiles,
     client: screens::Client,
     snapshot: Option<Snapshot>,
     selected: usize,
@@ -33,6 +46,72 @@ pub struct DisplayPanel {
 }
 
 impl DisplayPanel {
+    /// Only poll while the popup is open. Use the same transaction and
+    /// confirmation path as Settings, including a preview started elsewhere.
+    pub(crate) fn quick(&mut self, ui: &mut Ui) {
+        if std::env::var("VETRUNE_NATIVE_DISPLAYS").as_deref() == Ok("1") {
+            if let Some(snapshot) = self.client.poll(ui.ctx()).cloned() {
+                self.receive(snapshot);
+            }
+            if let Some(snap) = self.snapshot.clone() {
+                if snap.remaining > 0 || snap.presenting {
+                    self.actions(ui, &snap);
+                    return;
+                }
+                if !self.message.is_empty() {
+                    ui.weak(&self.message);
+                }
+                self.profiles.show(ui, &snap, &mut self.client, false);
+                for (index, output) in snap.outputs.iter().enumerate() {
+                    let source = if output.mirror {
+                        &snap.outputs[0]
+                    } else {
+                        output
+                    };
+                    let scale = source.scale_milli.unwrap_or_else(|| {
+                        (super::pixels::automatic(source.mode.width, source.mode.height) * 1000.)
+                            .round() as u32
+                    });
+                    let active = snap
+                        .active_refresh
+                        .get(index)
+                        .copied()
+                        .unwrap_or(output.mode.refresh);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(&output.name);
+                        ui.weak(format!(
+                            "{} · {}",
+                            super::scale_control::format_tenths(scale),
+                            hz(active)
+                        ));
+                        if snap.active_vrr.get(index) == Some(&true) {
+                            ui.weak("VRR");
+                        }
+                    });
+                    let rates = refresh_rates(output);
+                    if rates.len() > 1 {
+                        ui.horizontal_wrapped(|ui| {
+                            for rate in rates {
+                                let selected = output.mode.refresh == rate;
+                                if ui.selectable_label(selected, hz(rate)).clicked() && !selected {
+                                    let mut layout = monitors::compact(&snap.outputs);
+                                    layout[index].mode.refresh = rate;
+                                    self.client.apply(snap.generation, layout);
+                                }
+                            }
+                        });
+                    }
+                    if active != output.mode.refresh {
+                        ui.weak(tr("display.power_rate"));
+                    }
+                }
+            } else {
+                ui.weak(tr("Detecting connected displays…"));
+            }
+        }
+        self.scale_control.x11_mode(ui);
+    }
+
     /// Returns true when the native display page is active. Docker keeps the
     /// old single-resolution page and never enters this panel.
     pub fn show(&mut self, ui: &mut Ui) -> bool {
@@ -117,6 +196,14 @@ impl DisplayPanel {
                 ui.set_width(ui.available_width());
                 ui.add_enabled_ui(snapshot.remaining == 0, |ui| {
                     ui.vertical(|ui| {
+                        if snapshot.remaining == 0 && !snapshot.presenting {
+                            let clean = self.monitors() == snapshot.outputs
+                                && self.scale_control.valid_draft();
+                            ui.add_enabled_ui(clean, |ui| {
+                                self.profiles.show(ui, &snapshot, &mut self.client, true);
+                            });
+                            ui.separator();
+                        }
                         let selected = self.selected;
                         // Scale is part of the mutable display draft. Clone the
                         // primary only for the mirrored read-only presentation;
@@ -315,13 +402,16 @@ impl DisplayPanel {
             );
             if let Some(snapshot) = &self.snapshot {
                 // A draft can change the primary monitor and reorder outputs.
-                if let Some((_, rate)) = snapshot
+                if let Some((output, rate)) = snapshot
                     .outputs
                     .iter()
                     .zip(&snapshot.active_refresh)
                     .find(|(output, _)| output.name == monitor.name)
                 {
                     ui.weak(format!("{} · {}", tr("Active refresh rate"), hz(*rate)));
+                    if output.mode.refresh != *rate {
+                        ui.weak(tr("display.power_rate"));
+                    }
                 }
             }
             let gpu = if monitor.gpu.is_empty() {
@@ -401,17 +491,7 @@ impl DisplayPanel {
                 ComboBox::from_id_salt(("refresh", selected_index))
                     .selected_text(hz(monitor.mode.refresh))
                     .show_ui(ui, |ui| {
-                        let mut rates: Vec<_> = monitor
-                            .modes
-                            .iter()
-                            .filter(|m| {
-                                m.width == monitor.mode.width && m.height == monitor.mode.height
-                            })
-                            .map(|m| m.refresh)
-                            .collect();
-                        rates.sort_unstable();
-                        rates.dedup();
-                        for rate in rates {
+                        for rate in refresh_rates(&monitor) {
                             if ui
                                 .selectable_label(monitor.mode.refresh == rate, hz(rate))
                                 .clicked()

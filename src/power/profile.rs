@@ -341,8 +341,19 @@ impl Controller {
         report.daemon = daemon;
         report.kernel_events = kernel_events;
         report.plan = plan;
+        if changed {
+            vetrune_log::info("profile_changed");
+        }
         if changed || cap_changed || !report.compositor {
+            let prior = report.compositor;
             report.compositor = set_fps(plan.fps_limit).unwrap_or(false);
+            if prior != report.compositor || changed || cap_changed {
+                if report.compositor {
+                    vetrune_log::debug("profile_applied");
+                } else {
+                    vetrune_log::warn("power_apply_failed");
+                }
+            }
         }
         // A missed compositor acknowledgement must not consume the user's
         // profile request. A low-charge FPS change alone never writes to PPD.

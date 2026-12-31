@@ -7,6 +7,8 @@ mod hardware;
 pub(crate) mod import;
 mod kms;
 mod outputs;
+mod overlay;
+mod pacing;
 pub(crate) use outputs::Screens;
 #[path = "../../../shared/landscape.rs"]
 mod landscape;
@@ -172,6 +174,7 @@ fn viewport(
         // notifications as an unclickable desktop on the other monitors.
         local.layers.retain(|l| l.kind != 1);
         local.overlay = None;
+        local.flat_overlay = false;
         local.layers.insert(0, background.clone());
     }
     local
@@ -204,10 +207,36 @@ fn importer(path: &Path) -> Result<(GlesRenderer, Option<smithay::backend::drm::
     Ok((unsafe { GlesRenderer::new(context) }?, node))
 }
 
-fn finish_frame(state: &mut Smallvil, waylands: &[Output]) {
+fn finish_frame(state: &mut Smallvil, waylands: &[Output], mut pacing: Option<&mut pacing::Pacer>) {
+    // Window and LayerSurface both expose a Smithay surface-tree visitor.
+    macro_rules! allowed {
+        ($surface:expr, $index:expr) => {
+            pacing.as_deref_mut().is_none_or(|pacer| {
+                pacer.allow($index, || {
+                    use smithay::wayland::compositor::SurfaceAttributes;
+                    let mut pending = false;
+                    $surface.with_surfaces(|_, data| {
+                        pending |= !data
+                            .cached_state
+                            .get::<SurfaceAttributes>()
+                            .current()
+                            .frame_callbacks
+                            .is_empty();
+                    });
+                    pending
+                })
+            })
+        };
+    }
     let time = state.start_time.elapsed();
     for layer in state.layers.mapped_layers() {
         let out = &layer.output;
+        if !allowed!(
+            layer.surface,
+            waylands.iter().position(|o| o == out).unwrap_or(0)
+        ) {
+            continue;
+        }
         layer
             .surface
             .send_frame(out, time, Some(Duration::ZERO), |_, _| Some(out.clone()));
@@ -220,10 +249,14 @@ fn finish_frame(state: &mut Smallvil, waylands: &[Output]) {
             .space
             .element_geometry(window)
             .map(|g| state.screen_for(g));
-        let out = waylands
+        let index = waylands
             .iter()
-            .find(|o| state.space.output_geometry(o) == screen)
-            .unwrap_or(&waylands[0]);
+            .position(|o| state.space.output_geometry(o) == screen)
+            .unwrap_or(0);
+        if !allowed!(window, index) {
+            continue;
+        }
+        let out = &waylands[index];
         window.send_frame(out, time, Some(Duration::ZERO), |_, _| Some(out.clone()));
     }
     state.force_redraw = false;
@@ -369,10 +402,19 @@ pub(super) fn init(
         modes,
     )?;
     let mut previous = None;
+    let (wake, completed) = smithay::reexports::calloop::ping::make_ping()?;
+    handle.insert_source(completed, |_, _, data| {
+        let screens = &mut data.state.screens;
+        if !screens.suspended && data.state.lock.is_none() {
+            screens.repaint_at = Some(std::time::Instant::now());
+        }
+    })?;
+    let mut pacing = pacing::Pacer::default();
     let mut animating = false;
     let zero_copy = env::var("VETRUNE_ZERO_COPY").as_deref() != Ok("0");
-    let mut scanning = false;
     Ok(Box::new(move |state| {
+        state.screens.repaint_at = None;
+        state.screens.event_at = None;
         if !session.is_active() || (state.lock.is_some() && state.screens.sleeping()) {
             return Ok(false);
         }
@@ -383,10 +425,10 @@ pub(super) fn init(
             return Ok(false);
         }
         if state.force_redraw {
+            pacing.clear();
             cursors.clear();
             previous = None;
             animating = false;
-            scanning = false;
         }
         if target.is_none() || displays.modes.is_empty() {
             return Ok(false);
@@ -398,12 +440,16 @@ pub(super) fn init(
         // cards, share the exporter's revision-cached pixel data instead.
         let local_import = importer_card.ptr_eq(&Rc::downgrade(&owner.card.0))
             && modes.iter().all(|m| m.gpu == main.gpu);
-        let linear = local_import && owner.gpu.linear;
-        if layers.device.is_some() != linear {
-            layers = Exporter::default();
-            layers.device = linear.then(|| owner.gpu.device.clone());
-            previous = None;
-            eprintln!("Vetrune DRM: shared layer copies = {}", !linear);
+        layers.routes.clear();
+        if local_import && zero_copy {
+            for (output, presentation) in displays.waylands.iter().zip(target.as_ref().unwrap()) {
+                if let (Some(bounds), Some(route)) = (
+                    state.space.output_geometry(output),
+                    presentation.route(&owner.gpu),
+                ) {
+                    layers.routes.push((bounds, route));
+                }
+            }
         }
         let waylands = &displays.waylands;
         let wallpapers = &displays.wallpapers;
@@ -423,29 +469,32 @@ pub(super) fn init(
             state.screens.wake_dpms();
         }
         if let Some(lock) = &mut state.lock {
+            pacing.clear();
             cursors.clear();
             previous = None;
-            scanning = false;
             animating = false;
             let result = present(
                 &devices,
                 modes,
                 target.as_mut().unwrap(),
                 |_, mode, gpu, presentation| {
+                    presentation.disarm()?;
                     let (w, h) = mode.mode.size();
                     let mut local = lock.frame(w.into(), h.into(), eco_glass);
                     if let Some(o) = waylands.iter().find(|o| o.name() == mode.name) {
                         local.scale_milli =
                             (o.current_scale().fractional_scale() * 1000.).round() as u32;
                     }
-                    presentation.draw(gpu, &local, None, CursorIcon::Default, None)
+                    presentation.draw(gpu, &local, None, CursorIcon::Default, None, false)
                 },
             );
             match result {
                 Ok((retry, count)) => {
                     if count == modes.len() as u64 {
                         displays.consecutive_failures = 0;
-                        state.screens.record_vrr(target.as_ref().unwrap());
+                        state
+                            .screens
+                            .record_vrr(target.as_ref().unwrap(), state.power_hz);
                         // Arm DPMS only after every connector accepted a
                         // complete lock frame. If the deadline has arrived,
                         // this freshly committed frame is the final visible
@@ -488,33 +537,52 @@ pub(super) fn init(
         if state.cursor_hidden {
             cursors.update(&devices, modes, waylands, None, CursorIcon::Default);
         }
-        if zero_copy
-            && !state.capture.pending()
-            && state.layers.mapped_layers().is_empty()
-            && local_import
-            && modes.len() == 1
-            && match target.as_mut().unwrap()[0].try_scanout(state, &mut gl.borrow_mut()) {
-                Ok(direct) => direct,
-                Err(e) => {
+        let independent = outputs::mixed(modes);
+        layers.bypassed.clear();
+        let mut steps = vec![bypass::Step::default(); modes.len()];
+        let allow = zero_copy && !modes.iter().any(|mode| mode.mirror);
+        for (i, presentation) in target.as_mut().unwrap().iter_mut().enumerate() {
+            let presentation_was_direct = presentation.scanning();
+            let result = if allow {
+                presentation.offload(
+                    state,
+                    &mut gl.borrow_mut(),
+                    &waylands[i],
+                    independent,
+                    !independent || pacing.due(i),
+                )
+            } else {
+                presentation.disarm().map(|_| Default::default())
+            };
+            match result {
+                Ok(step) => {
+                    if presentation_was_direct && !step.direct && !independent {
+                        previous = None;
+                    }
+                    if let Some(id) = step.skip {
+                        layers.bypassed.insert(id);
+                    }
+                    steps[i] = step;
+                }
+                Err(error) => {
                     cursors.clear();
-                    displays.failed(state, target, e);
+                    pacing.clear();
+                    displays.failed(state, target, error);
                     return Ok(false);
                 }
             }
-        {
-            if !scanning {
-                eprintln!("Vetrune zero-copy: fullscreen DMA-BUF -> KMS PRIME");
-            }
-            scanning = true;
+        }
+        if !independent && steps.iter().all(|s| s.direct) {
             previous = None;
             animating = false;
-            state.screens.record_vrr(target.as_ref().unwrap());
+            state
+                .screens
+                .record_vrr(target.as_ref().unwrap(), state.power_hz);
             displays.consecutive_failures = 0;
-            state.presented += 1;
-            finish_frame(state, waylands);
+            state.presented += steps.iter().filter(|s| s.updated).count() as u64;
+            finish_frame(state, waylands, None);
             return Ok(false);
         }
-        scanning = false;
         let frame = layers.capture(state, &mut gl.borrow_mut(), size)?;
         let cursor = state
             .seat
@@ -529,6 +597,39 @@ pub(super) fn init(
         // The first KMS commit establishes the CRTC routing. Only probe the
         // cursor plane once that commit has completed. Hardware motion is not
         // part of the software scene, so it needs no Vulkan present.
+        if outputs::mixed(modes) {
+            previous = None;
+            animating = false;
+            let pointer = if pacing.ready()
+                && cursors.update(&devices, modes, waylands, position, cursor_icon)
+            {
+                None
+            } else {
+                position
+            };
+            let targets = target.as_mut().unwrap();
+            if let Err(e) = pacing.draw(
+                state,
+                &devices,
+                &displays,
+                targets,
+                &steps,
+                &layers,
+                &frame,
+                pointer,
+                cursor_icon,
+                &wake,
+            ) {
+                cursors.clear();
+                pacing.clear();
+                displays.failed(state, target, e);
+            } else if pacing.ready() {
+                displays.consecutive_failures = 0;
+                state.screens.record_vrr(targets, state.power_hz);
+            }
+            return Ok(false);
+        }
+        pacing.clear();
         let first = previous.is_none();
         let cursor = if first
             || position.is_none()
@@ -541,32 +642,34 @@ pub(super) fn init(
         let changed = previous.as_ref().is_none_or(|(old, pos, icon)| {
             !frame.same_scene(old) || *pos != cursor || (cursor.is_some() && *icon != cursor_icon)
         });
-        let mut ready = !frame.layers.is_empty();
-        if ready && (animating || changed || state.force_redraw || state.capture.pending()) {
+        if !changed && !animating && !state.force_redraw && !state.capture.pending() {
+            state.presented += steps.iter().filter(|s| s.updated).count() as u64;
+        }
+        // A modeset needs its first present even while the shell restarts.
+        let mut ready = false;
+        if animating || changed || state.force_redraw || state.capture.pending() {
             let result = present(
                 &devices,
                 modes,
                 target.as_mut().unwrap(),
                 |i, source, gpu, presentation| {
+                    if steps[i].direct {
+                        return Ok((false, true));
+                    }
                     let local = viewport(state, &frame, source, wallpapers[i].as_ref());
-                    let local_cursor = cursor.and_then(|p| {
-                        let output = waylands.iter().find(|o| o.name() == source.name)?;
-                        let mode = output.current_mode()?;
-                        let scale = output.current_scale().fractional_scale();
-                        let location = output.current_location();
-                        let x = p.x - f64::from(location.x);
-                        let y = p.y - f64::from(location.y);
-                        let width = f64::from(mode.size.w) / scale;
-                        let height = f64::from(mode.size.h) / scale;
-                        (x >= 0. && y >= 0. && x < width && y < height)
-                            .then_some([(x * scale) as f32, (y * scale) as f32])
-                    });
+                    let local_cursor =
+                        waylands
+                            .iter()
+                            .find(|o| o.name() == source.name)
+                            .and_then(|output| {
+                                pacing::local_cursor(output, cursor.map(|p| (p.x, p.y)))
+                            });
                     presentation.prepare(gpu, &local, &layers);
                     let capture = waylands
                         .iter()
                         .find(|o| o.name() == source.name && state.capture.wants(o))
                         .map(|o| (&mut state.capture, o));
-                    presentation.draw(gpu, &local, local_cursor, cursor_icon, capture)
+                    presentation.draw(gpu, &local, local_cursor, cursor_icon, capture, false)
                 },
             );
             match result {
@@ -575,7 +678,9 @@ pub(super) fn init(
                     ready = count == modes.len() as u64;
                     if ready {
                         displays.consecutive_failures = 0;
-                        state.screens.record_vrr(target.as_ref().unwrap());
+                        state
+                            .screens
+                            .record_vrr(target.as_ref().unwrap(), state.power_hz);
                     }
                     state.presented += count;
                 }
@@ -593,7 +698,7 @@ pub(super) fn init(
         if !first || ready {
             previous = Some((frame, cursor, cursor_icon));
         }
-        finish_frame(state, waylands);
+        finish_frame(state, waylands, None);
         Ok(animating)
     }))
 }

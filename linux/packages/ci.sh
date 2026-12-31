@@ -28,7 +28,7 @@ esac
 # Keep all generated files inside the container until validation succeeds.
 mkdir -p /build/{arch,packages}
 cd /build
-cp -a /source/{Cargo.toml,Cargo.lock,LICENSE,src,ui,shared,share,locales,linux,linux-native.sh,themes} .
+cp -a /source/{Cargo.toml,Cargo.lock,LICENSE,src,ui,shared,share,locales,linux,linux-native.sh,themes,diagnostics} .
 for crate in compositor viewer; do
     mkdir "$crate"
     cp -a "/source/$crate"/{Cargo.toml,Cargo.lock,src} "$crate/"
@@ -65,7 +65,7 @@ else
     fi
 fi
 
-for path in usr/lib/vetrune/bin/{desktop,vetrune-compositor,vetrune-viewer} \
+for path in usr/lib/vetrune/bin/{desktop,vetrune-compositor,vetrune-viewer,vetrune-diag} \
     usr/lib/vetrune/lock-auth usr/lib/vetrune/vetrune-power-helper \
     usr/share/polkit-1/actions/org.vetrune.power.manage.policy \
     usr/share/wayland-sessions/vetrune.desktop \

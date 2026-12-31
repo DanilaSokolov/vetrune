@@ -47,3 +47,7 @@ fn rounded_coverage(uv: vec2<f32>, extent: vec2<f32>, radius: f32) -> f32 {
   let rgb = select(pow((c.rgb+0.055)/1.055, vec3<f32>(2.4)), c.rgb/12.92, c.rgb<=vec3<f32>(0.04045));
   return vec4<f32>(rgb,c.a);
 }
+
+@fragment fn fs_clear(v: VertexOutput) -> @location(0) vec4<f32> {
+  return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}

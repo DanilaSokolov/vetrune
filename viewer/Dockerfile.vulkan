@@ -2,6 +2,7 @@
 FROM rust:slim-trixie AS build
 WORKDIR /src/viewer
 COPY viewer/Cargo.* ./
+COPY diagnostics /src/diagnostics
 RUN mkdir src && echo 'fn main(){}' >src/main.rs && cargo build --locked -j 4
 COPY shared /src/shared
 COPY viewer/src src

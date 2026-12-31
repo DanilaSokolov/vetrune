@@ -2,6 +2,7 @@ use eframe::egui::{self, *};
 use std::path::PathBuf;
 use std::{collections::HashMap, fs};
 
+mod diagnostics;
 mod panels;
 mod profile;
 mod wallpapers;
@@ -236,6 +237,7 @@ enum Page {
     Touchpad,
     Security,
     Power,
+    Diagnostics,
 }
 
 impl Page {
@@ -259,6 +261,7 @@ impl Page {
             Self::System => "System Information",
             Self::Power => "power.title",
             Self::Fingerprint => "Fingerprint",
+            Self::Diagnostics => "diagnostics.title",
         }
     }
 
@@ -282,6 +285,7 @@ impl Page {
             Self::System => "drive",
             Self::Power => "battery",
             Self::Fingerprint => "fingerprint",
+            Self::Diagnostics => "shield",
         }
     }
 }
@@ -304,6 +308,7 @@ struct SettingsApp {
     fingerprint: crate::fingerprint::FingerprintSettings,
     security: crate::security::SecurityPanel,
     profile: profile::ProfilePanel,
+    diagnostics: diagnostics::DiagnosticsPanel,
     wallpaper_category: usize,
     wallpaper_thumbnails: HashMap<usize, Option<TextureHandle>>,
 }
@@ -312,9 +317,15 @@ const INITIAL_SIZE: [f32; 2] = [755., 550.];
 
 pub fn run() -> eframe::Result {
     crate::i18n::refresh();
+    let displays = std::env::args().nth(1).as_deref() == Some("--displays");
+    let app_id = if displays {
+        "vetrune-displays"
+    } else {
+        "vetrune-settings"
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_app_id("vetrune-settings")
+            .with_app_id(app_id)
             .with_title(crate::i18n::tr("Settings"))
             .with_inner_size(crate::display::window(INITIAL_SIZE))
             .with_min_inner_size(crate::display::minimum([720.0, 500.0]))
@@ -323,7 +334,7 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "vetrune-settings",
+        app_id,
         options,
         Box::new(|cc| {
             crate::theme::init(&cc.egui_ctx);
@@ -337,12 +348,14 @@ pub fn run() -> eframe::Result {
                 wallpaper_category: wallpapers::tab_for_wallpaper(config.wallpaper),
                 config,
                 page: match std::env::args().nth(1).as_deref() {
+                    Some("--diagnostics") => Page::Diagnostics,
                     Some("--security") => Page::Security,
                     Some("--network") => Page::Network,
                     Some("--wifi") => Page::Device(crate::controls::Kind::Wifi),
                     Some("--vpn") => Page::Vpn,
                     Some("--proxy") => Page::Proxy,
                     Some("--dock") => Page::Dock,
+                    Some("--displays") => Page::Display,
                     Some("--power") => Page::Power,
                     Some("--bluetooth") => Page::Device(crate::controls::Kind::Bluetooth),
                     Some("--sound") => Page::Device(crate::controls::Kind::Volume),
@@ -358,6 +371,7 @@ pub fn run() -> eframe::Result {
                 fingerprint: Default::default(),
                 security: Default::default(),
                 profile: Default::default(),
+                diagnostics: Default::default(),
                 wallpaper_thumbnails: HashMap::new(),
             }))
         }),
@@ -443,6 +457,7 @@ impl eframe::App for SettingsApp {
                                 Page::Appearance,
                                 Page::Display,
                                 Page::Power,
+                                Page::Diagnostics,
                                 Page::Device(crate::controls::Kind::Volume),
                                 Page::Device(crate::controls::Kind::Bluetooth),
                                 Page::Device(crate::controls::Kind::Wifi),
@@ -545,6 +560,7 @@ impl eframe::App for SettingsApp {
                                         Page::Device(crate::controls::Kind::Volume) => 0xec4c67,
                                         Page::System => 0x687282,
                                         Page::Fingerprint => 0x7259c7,
+                                        Page::Diagnostics => 0x5b6fb5,
                                     }),
                                 );
                                 crate::glyph::draw(p, c, 15., page.icon(), Color32::WHITE);
@@ -649,6 +665,10 @@ impl eframe::App for SettingsApp {
                             self.power.settings(ui, card, scale);
                             return;
                         }
+                        if self.page == Page::Diagnostics {
+                            self.diagnostics.show(ui, card, scale);
+                            return;
+                        }
                         if self.page == Page::Profile {
                             self.profile.show(ui, &mut self.config, card, scale);
                             return;
@@ -691,10 +711,12 @@ impl eframe::App for SettingsApp {
                             );
                             return;
                         }
+                        let current_page = self.page;
                         preferences(
                             ui,
                             cfg,
-                            self.page,
+                            current_page,
+                            &mut self.page,
                             card,
                             scale,
                             &mut self.wallpaper_category,
@@ -754,6 +776,7 @@ fn preferences(
     ui: &mut Ui,
     cfg: &mut Config,
     page: Page,
+    navigate: &mut Page,
     card: Frame,
     scale: f32,
     wallpaper_category: &mut usize,
@@ -919,6 +942,21 @@ fn preferences(
             if page == Page::General {
                 ui.add_space(12.);
                 crate::i18n::picker(ui);
+                ui.add_space(12.);
+                card.show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.strong(crate::i18n::tr("diagnostics.title"));
+                    ui.label(crate::i18n::tr("diagnostics.description"));
+                    if ui
+                        .add(
+                            crate::theme::palette()
+                                .primary_action(crate::i18n::tr("diagnostics.open")),
+                        )
+                        .clicked()
+                    {
+                        *navigate = Page::Diagnostics;
+                    }
+                });
                 ui.add_space(12.);
                 card.show(ui, |ui| {
                     ui.set_width(ui.available_width());

@@ -13,6 +13,7 @@ const PRESETS: &[u32] = &[750, 900, 1000, 1100, 1250, 1500, 1750, 2000];
 #[derive(Default)]
 pub(super) struct ScaleControl {
     x11_whole: Option<bool>,
+    x11_watch: crate::watch::Watch,
     x11_error: Option<String>,
     value: String,
     last_scale: Option<u32>,
@@ -46,6 +47,7 @@ impl Drop for ScaleControl {
 impl ScaleControl {
     pub(super) fn x11_mode(&mut self, ui: &mut Ui) {
         if !super::fractional_scale_mode()
+            || std::env::var("VETRUNE_INTEGRATED_X11").as_deref() == Ok("0")
             || matches!(
                 std::env::var("VETRUNE_XWAYLAND").as_deref(),
                 Ok("0" | "false" | "off" | "satellite")
@@ -53,6 +55,12 @@ impl ScaleControl {
             || std::env::var("VETRUNE_XWAYLAND_SCALE").as_deref() == Ok("legacy")
         {
             return;
+        }
+        if self.x11_watch.update(
+            ui.ctx(),
+            &[crate::preferences::path(super::pixels::X11_FILE)],
+        ) {
+            self.x11_whole = Some(super::pixels::x11_whole_ui());
         }
         let current = *self
             .x11_whole
@@ -400,7 +408,7 @@ impl ScaleControl {
     }
 }
 
-fn format_tenths(tenths: u32) -> String {
+pub(super) fn format_tenths(tenths: u32) -> String {
     if tenths % 10 == 0 {
         format!("{}%", tenths / 10)
     } else {

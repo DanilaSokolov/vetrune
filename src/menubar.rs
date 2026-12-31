@@ -23,6 +23,7 @@ pub struct StatusArea {
     pub keyboard: Keyboard,
     pub notifications: crate::notifications::Center,
     controls: crate::controls::Controls,
+    displays: Option<crate::display::DisplayPanel>,
     modes: Option<crate::network_modes::NetworkModes>,
     show_modes: bool,
     power: crate::power::Indicator,
@@ -170,6 +171,7 @@ fn draw(
     let StatusArea {
         keyboard,
         controls,
+        displays,
         notifications,
         modes,
         show_modes,
@@ -481,6 +483,7 @@ fn draw(
                 if cfg.panels.search && ui.available_width() > 115. { search_button(ui, clients); }
                 control_button(ui, cfg, profiles);
                 if cfg.panels.tray { tray.show(ui); }
+                let mut display_popup = false;
                 for kind in crate::controls::ALL.into_iter().rev() {
                     if !cfg.panels.controls[kind as usize] || ui.available_width() < 25. {
                         controls.hide(kind);
@@ -492,7 +495,11 @@ fn draw(
                         ui.painter().rect_filled(r, 7, Color32::from_rgb(24, 140, 117));
                     }
                     glyph::draw(ui.painter(),r.center(),19.,kind.icon(),INK);
-                    h.clone().on_hover_text(tr(kind.title()));
+                    if kind == crate::controls::Kind::Brightness && windows::wayland() {
+                        h.clone().on_hover_text(shortcut_hint(tr("display.quick"), keyboard, Action::Displays));
+                    } else {
+                        h.clone().on_hover_text(tr(kind.title()));
+                    }
                     let visible=Popup::menu(&h).frame(popup_frame()).close_behavior(PopupCloseBehavior::CloseOnClickOutside).show(|menu|{
                         prepare_popup(menu);
                         menu.set_width(310.);
@@ -511,21 +518,36 @@ fn draw(
                                 });
                             } else { controls.show(menu,kind,true); }
                         } else {
-                            menu.strong(tr(kind.title()));
+                            let title = if kind == crate::controls::Kind::Brightness && windows::wayland() {
+                                "display.quick"
+                            } else { kind.title() };
+                            menu.strong(tr(title));
                             menu.separator();
                             controls.show(menu,kind,true);
                         }
-                        if kind != crate::controls::Kind::Brightness {
+                        if kind == crate::controls::Kind::Brightness && windows::wayland() {
+                            display_popup = true;
+                            menu.separator();
+                            ScrollArea::vertical().max_height((menu.ctx().screen_rect().height()-230.).clamp(150.,460.)).show(menu, |ui| {
+                                displays.get_or_insert_with(Default::default).quick(ui);
+                            });
+                        }
+                        if kind != crate::controls::Kind::Brightness || windows::wayland() {
                             menu.separator();
                             let links: &[(&str, &str)] = match kind {
                                 crate::controls::Kind::Wifi => &[("Wi-Fi", "--wifi"), ("device.network", "--network"), ("VPN", "--vpn"), ("proxy.title", "--proxy")],
                                 crate::controls::Kind::Bluetooth => &[("device.bluetooth_settings", "--bluetooth")],
                                 crate::controls::Kind::Volume => &[("device.mixer", "--sound")],
-                                _ => &[],
+                                crate::controls::Kind::Brightness => &[("Displays", "--displays")],
                             };
                             menu.horizontal_wrapped(|ui| {
                                 for &(label, flag) in links {
                                     if ui.link(tr(label)).clicked() {
+                                        if flag == "--displays" && let Some(win) = clients.iter().find(|w| w.class == "vetrune-displays") {
+                                            windows::activate(&win.id);
+                                            ui.close();
+                                            continue;
+                                        }
                                         if let Ok(mut child) = crate::session_proxy::command("vetrune-settings").arg(flag).spawn() {
                                             std::thread::spawn(move || child.wait());
                                         }
@@ -537,6 +559,7 @@ fn draw(
                     }).is_some();
                     if !visible {controls.hide(kind);}
                 }
+                if !display_popup { *displays = None; }
             });
         });
     });
@@ -876,7 +899,7 @@ pub(crate) fn application_name(client: &crate::windows::WindowInfo) -> String {
         "vetrune-apps" => return tr("Applications").into(),
         "vetrune-terminal" => return tr("Terminal").into(),
         "vetrune-files" => return tr("Files").into(),
-        "vetrune-settings" => return tr("System Settings").into(),
+        "vetrune-settings" | "vetrune-displays" => return tr("System Settings").into(),
         "vetrune-editor" => return tr("Text Editor").into(),
         "vetrune-calendar" => return tr("Calendar").into(),
         "vetrune-notes" => return tr("Notes").into(),

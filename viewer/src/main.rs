@@ -88,12 +88,14 @@ impl Gpu {
             info.backend, info.name, info.device_type
         );
         if info.device_type == wgpu::DeviceType::Cpu {
+            vetrune_log::warn("software_renderer");
             eprintln!(
                 "Software Vulkan adapter selected. Install the host GPU driver to enable acceleration."
             );
         }
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
+        let (device, queue) = pollster::block_on(
+            adapter.request_device(&crate::render::timing::descriptor(&adapter)),
+        )?;
         Ok(Self {
             adapter,
             device,
@@ -473,6 +475,14 @@ impl ApplicationHandler<Notice> for App {
     }
 }
 fn main() -> Result<()> {
+    let _log = vetrune_log::init("viewer");
+    let result = run_viewer();
+    if result.is_err() {
+        vetrune_log::error("renderer_failed");
+    }
+    result
+}
+fn run_viewer() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("--adapters") {
         let adapters = instance().enumerate_adapters(backends());
         if adapters.is_empty() {

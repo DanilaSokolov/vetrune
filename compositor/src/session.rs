@@ -55,6 +55,7 @@ impl Supervisor {
                 return;
             }
             let state = &mut data.state;
+            vetrune_log::warn("shell_exited");
             state.shell_pid = 0;
             state.shell = None;
             state.dock_surface = None;
@@ -113,6 +114,7 @@ impl Supervisor {
         if self.deadline() == Some(Duration::ZERO) && !state.stopped {
             self.retry = None;
             if let Err(error) = self.start(state, true) {
+                vetrune_log::error("shell_restart_failed");
                 eprintln!("Shell restart failed: {error}");
                 self.failed();
             }
@@ -147,6 +149,9 @@ impl Supervisor {
         self.retry = None;
         let pid = shell.id();
         state.shell_pid = pid;
+        if recovering {
+            vetrune_log::info("shell_restarted");
+        }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let status = shell.wait();

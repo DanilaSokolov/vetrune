@@ -1,4 +1,4 @@
-//! KMS PRIME scanout for a single unoccluded fullscreen surface. KMS owns
+//! KMS PRIME scanout for a single unoccluded primary or overlay surface. KMS owns
 //! the plane in this mode, so neither Vulkan WSI nor a CPU copy is involved.
 use super::{Card, GlesRenderer, Smallvil};
 use drm::{
@@ -60,42 +60,107 @@ impl Drop for ClientFrame {
     }
 }
 
-pub(super) fn candidate(state: &Smallvil, gl: &mut GlesRenderer) -> Option<Buffer> {
-    if !state.cursor_hidden
+#[derive(Default, Clone, Copy)]
+pub(super) struct Step {
+    pub skip: Option<u64>,
+    pub direct: bool,
+    pub updated: bool,
+    pub deferred: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Key {
+    pub id: u64,
+    pub commit: smithay::backend::renderer::utils::CommitCounter,
+    pub dst: [i32; 4],
+    pub fullscreen: bool,
+}
+
+/// Find one topmost opaque surface entirely contained in this output.
+///
+/// A direct scanout target is selected per output. Other windows are allowed
+/// on the desktop as long as their logical geometry does not intersect this
+/// output. This lets a fullscreen game occupy one monitor while an editor or
+/// panel remains composited on another monitor.
+pub(super) fn candidate_for(
+    state: &Smallvil,
+    gl: &mut GlesRenderer,
+    output: &smithay::output::Output,
+    allow_overlay: bool,
+) -> Option<(Key, Buffer)> {
+    if state.lock.is_some()
+        || state.capture.pending()
         || state.overlay.is_some()
         || state.panel_menu
-        || state.space.outputs().count() != 1
+        || output.current_transform() != Transform::Normal
     {
         return None;
     }
-    // Direct scanout has no logical-to-physical compositor stage. Refuse it
-    // for fractional output scales rather than presenting a buffer with a
-    // subtly wrong size or offset. A 1.0 scale remains byte-for-byte exact.
-    if (state.primary_scale() - 1.0).abs() > f64::EPSILON {
+    let geometry = state.space.output_geometry(output)?;
+    let mode = output.current_mode()?;
+    let scale = output.current_scale().fractional_scale();
+    if !scale.is_finite() || scale <= 0.0 {
         return None;
     }
-    let window = state
-        .space
-        .elements()
-        .rev()
-        .find(|w| state.is_visible_window(w) || state.is_shell_window(w))?;
-    if state.is_shell_window(window)
-        || !crate::control::is_fullscreen(window.toplevel()?)
-        || state.space.element_geometry(window)? != state.primary_rect()
+
+    // A software cursor is composited by Vulkan. It is safe to scan out only
+    // if the pointer is hidden or currently belongs to another output. A
+    // hardware cursor plane can still be used by the other output.
+    if !state.cursor_hidden {
+        let pointer = state.seat.get_pointer().map(|p| p.current_location());
+        if pointer.is_some_and(|point| geometry.to_f64().contains(point)) {
+            return None;
+        }
+    }
+
+    // A layer-shell surface, even a transparent one, can have an input or
+    // visual effect that is not represented by the fullscreen client layer.
+    // Refuse scanout until every layer for this output is unmapped.
+    if state
+        .layers
+        .mapped_layers()
+        .iter()
+        .any(|layer| layer.output == *output)
     {
+        return None;
+    }
+
+    let window = state.stacked_windows().rev().find(|w| {
+        (state.is_visible_window(w) || state.is_shell_window(w))
+            && state
+                .space
+                .element_geometry(w)
+                .is_some_and(|r| r.overlaps(geometry))
+    })?;
+    if state.is_shell_window(window) || state.caption(window).is_some() {
+        return None;
+    }
+    let rect = state.space.element_geometry(window)?;
+    let fullscreen = crate::control::is_fullscreen_window(window);
+    if fullscreen {
+        if rect != geometry {
+            return None;
+        }
+    } else if !allow_overlay || rect.intersection(geometry) != Some(rect) {
+        return None;
+    }
+    let relative = rect.loc - geometry.loc;
+    let pos = relative.to_physical_precise_round::<f64, i32>(scale);
+    let size = rect.size.to_physical_precise_round::<f64, i32>(scale);
+    let (width, height) = (size.w, size.h);
+    if width <= 0 || height <= 0 || (fullscreen && size != mode.size) {
         return None;
     }
     let geo = window.geometry();
     let parts: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
-        window.render_elements(gl, (-geo.loc.x, -geo.loc.y).into(), 1.0.into(), 1.0);
+        window.render_elements(gl, (-geo.loc.x, -geo.loc.y).into(), scale.into(), 1.0);
     let [part] = parts.as_slice() else {
         return None;
     };
-    let (w, h) = state.output_size();
     if part.transform() != Transform::Normal
         || part.alpha() != 1.0
-        || part.geometry(1.0.into()) != Rectangle::from_size((w, h).into())
-        || part.src() != Rectangle::from_size((w as f64, h as f64).into())
+        || part.geometry(scale.into()) != Rectangle::from_size((width, height).into())
+        || part.src() != Rectangle::from_size((f64::from(width), f64::from(height)).into())
     {
         return None;
     }
@@ -105,12 +170,26 @@ pub(super) fn candidate(state: &Smallvil, gl: &mut GlesRenderer) -> Option<Buffe
     let dma = get_dmabuf(buffer).ok()?;
     if dma.num_planes() != 1
         || dma.y_inverted()
-        || dma.size() != (w, h).into()
+        || dma.size() != (width, height).into()
         || dma.format().code != DrmFourcc::Xrgb8888
     {
         return None;
     }
-    Some(buffer.clone())
+    if !super::import::ready(dma.handles().next()?) {
+        return None;
+    }
+    if !fullscreen && dma.format().modifier != DrmModifier::Linear {
+        return None;
+    }
+    Some((
+        Key {
+            id: crate::export::stable_id(window),
+            commit: part.current_commit(),
+            dst: [pos.x, pos.y, width, height],
+            fullscreen,
+        },
+        buffer.clone(),
+    ))
 }
 
 pub(super) fn import(card: &Card, buffer: Buffer) -> Option<ClientFrame> {

@@ -28,3 +28,13 @@ scale.x11_native	Sharp text
 scale.x11_whole_hint	Text, icons and controls scale together. Fractional scales use more graphics memory.
 scale.x11_native_hint	Text stays sharper, but some icons and controls may remain small.
 scale.x11_restart	If the size stays the same, reopen the application.
+display.profiles	Display profiles
+display.quick	Displays and brightness
+display.work	Work
+display.game	Gaming
+display.save_as	Save as…
+display.replace	Replace the saved profile?
+display.saved	Profile saved.
+display.profile_hint	Save the current layout after confirming your changes.
+display.unavailable	The connected displays no longer support this mode.
+display.power_rate	The power profile is temporarily limiting the refresh rate.

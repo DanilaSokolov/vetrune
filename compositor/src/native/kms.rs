@@ -13,9 +13,12 @@ use std::{
     collections::HashMap,
     io,
     os::fd::{AsFd, AsRawFd},
+    rc::Rc,
 };
 
 use super::{Card, Result};
+#[path = "prime.rs"]
+pub(in crate::native) mod prime;
 
 const MIN_WIDTH: u32 = 1024;
 const MAX_WIDTH: u32 = 5120;
@@ -722,64 +725,66 @@ pub struct Scanout {
     output: Output,
     buffers: [Option<ScanoutBuffer>; 2],
     front: usize,
-    flip_pending: bool,
+    flip_pending: Option<std::time::Instant>,
     modeset: bool,
     vrr: Option<Vrr>,
     client: Option<super::bypass::ClientFrame>,
     pending_client: Option<super::bypass::ClientFrame>,
+    /// Previous client scanout held until the page flip retires it.
+    retired_client: Option<super::bypass::ClientFrame>,
+    prime: Option<Rc<prime::PrimeFramebuffer>>,
+    pending_prime: Option<Rc<prime::PrimeFramebuffer>>,
+    /// Previous PRIME scanout held until the page flip retires it.
+    retired_prime: Option<Rc<prime::PrimeFramebuffer>>,
 }
 
 impl Scanout {
     pub fn new(card: Card, output: &Output) -> Result<Self> {
-        let (width, height) = output.mode.size();
-        let size = (u32::from(width), u32::from(height));
         let vrr = Vrr::for_output(card.clone(), output);
-        let mut this = Self {
+        Ok(Self {
             card,
             output: output.clone(),
             buffers: [None, None],
             front: 0,
-            flip_pending: false,
+            flip_pending: None,
             modeset: false,
             vrr,
             client: None,
             pending_client: None,
-        };
-        for slot in &mut this.buffers {
-            let dumb = this
-                .card
-                .create_dumb_buffer(size, DrmFourcc::Xrgb8888, 32)?;
-            let framebuffer = match this.card.add_framebuffer(&dumb, 24, 32) {
-                Ok(fb) => fb,
-                Err(e) => {
-                    let _ = this.card.destroy_dumb_buffer(dumb);
-                    return Err(e.into());
-                }
-            };
-            *slot = Some(ScanoutBuffer {
-                dumb: Some(dumb),
-                framebuffer,
-            });
-        }
-        Ok(this)
+            retired_client: None,
+            prime: None,
+            pending_prime: None,
+            retired_prime: None,
+        })
     }
 
     pub(super) fn vrr_active(&self) -> bool {
         self.vrr.as_ref().is_some_and(Vrr::active)
     }
 
+    pub(super) fn retiring_client(&self) -> bool {
+        self.retired_client.is_some()
+    }
+
     fn wait_flip(&mut self) -> Result<()> {
-        if !self.flip_pending {
-            return Ok(());
-        }
+        self.poll_flip(true).map(|_| ())
+    }
+
+    /// Probe a busy CRTC without blocking other outputs. The fd is shared
+    /// per card, so retain every other CRTC's completion for its owner.
+    pub(super) fn poll_flip(&mut self, blocking: bool) -> Result<bool> {
+        let Some(queued) = self.flip_pending else {
+            return Ok(true);
+        };
         {
             let mut events = self.card.0.events.borrow_mut();
             if let Some(index) = events.iter().position(
                 |event| matches!(event, Event::PageFlip(page) if page.crtc == self.output.crtc),
             ) {
                 events.swap_remove(index);
-                self.flip_pending = false;
-                return Ok(());
+                drop(events);
+                self.complete_flip();
+                return Ok(true);
             }
         }
         let fd = self.card.as_fd().as_raw_fd();
@@ -788,14 +793,17 @@ impl Scanout {
             events: libc::POLLIN,
             revents: 0,
         };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-        while self.flip_pending {
+        let deadline = queued + std::time::Duration::from_secs(1);
+        while self.flip_pending.is_some() {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
-            if left.is_zero() {
-                return Err("timed out waiting for DRM page flip".into());
-            }
+            // Even a frame queued before a long idle may already be readable.
+            let timeout = if blocking && !left.is_zero() {
+                left.as_millis().max(1) as i32
+            } else {
+                0
+            };
             // SAFETY: one live pollfd referring to our owned card descriptor.
-            let result = unsafe { libc::poll(&mut pollfd, 1, left.as_millis().max(1) as i32) };
+            let result = unsafe { libc::poll(&mut pollfd, 1, timeout) };
             if result < 0 {
                 let error = io::Error::last_os_error();
                 if error.kind() == io::ErrorKind::Interrupted {
@@ -804,6 +812,12 @@ impl Scanout {
                 return Err(error.into());
             }
             if result == 0 {
+                if std::time::Instant::now() >= deadline {
+                    return Err("timed out waiting for DRM page flip".into());
+                }
+                if !blocking {
+                    return Ok(false);
+                }
                 continue;
             }
             if pollfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
@@ -813,22 +827,121 @@ impl Scanout {
             // including events following our own completion.
             for event in self.card.receive_events()? {
                 match event {
-                    Event::PageFlip(page) if page.crtc == self.output.crtc => {
-                        self.flip_pending = false
-                    }
+                    Event::PageFlip(page) if page.crtc == self.output.crtc => self.complete_flip(),
                     other @ Event::PageFlip(_) => self.card.0.events.borrow_mut().push(other),
                     _ => (),
                 }
             }
         }
-        Ok(())
+        Ok(true)
+    }
+
+    fn promote_prime(&mut self) {
+        if self.flip_pending.is_none() {
+            if let Some(next) = self.pending_prime.take() {
+                self.prime = Some(next);
+            }
+        }
+    }
+
+    fn complete_flip(&mut self) {
+        self.flip_pending = None;
+        // The old DMA-BUF is no longer scanned out after the page-flip event.
+        // Drop its KMS framebuffer and GEM reference before promoting the
+        // newly queued PRIME frame.
+        self.retired_prime.take();
+        self.retired_client.take();
+        if let Some(next) = self.pending_client.take() {
+            self.client = Some(next);
+        }
+        self.promote_prime();
+    }
+
+    /// Queue an already-rendered Vulkan DMA-BUF directly on the primary plane.
+    /// The caller owns the Vulkan image until this method accepts it.  A busy
+    /// CRTC returns `Ok(false)` and leaves the supplied buffer untouched.
+    ///
+    /// The KMS framebuffer is retained across the page flip, so the producer
+    /// must not close or reuse its DMA-BUF until the next call accepts a new
+    /// frame or the scanout is dropped.
+    pub(in crate::native) fn present_prime(
+        &mut self,
+        frame: Rc<prime::PrimeFramebuffer>,
+        independent: bool,
+    ) -> Result<bool> {
+        let (width, height) = self.output.mode.size();
+        if frame.size() != (u32::from(width), u32::from(height))
+            || frame.pitch() < u32::from(width) * 4
+            || frame.format() != DrmFourcc::Xrgb8888
+        {
+            return Err("PRIME framebuffer does not match KMS mode".into());
+        }
+        if !self.poll_flip(!independent)? {
+            return Ok(false);
+        }
+        self.promote_prime();
+        if !self.modeset {
+            self.card.set_crtc(
+                self.output.crtc,
+                Some(frame.framebuffer),
+                (0, 0),
+                &[self.output.connector],
+                Some(self.output.mode),
+            )?;
+            self.modeset = true;
+            self.prime = Some(frame);
+            if let Some(vrr) = self.vrr.as_mut() {
+                vrr.apply_after_modeset(&self.output.name);
+            }
+            return Ok(true);
+        }
+        let old_prime = self.prime.take();
+        if let Err(error) = self.card.page_flip(
+            self.output.crtc,
+            frame.framebuffer,
+            PageFlipFlags::EVENT,
+            None,
+        ) {
+            self.prime = old_prime;
+            return Err(error.into());
+        }
+        let old_client = self.client.take();
+        self.retired_prime = old_prime;
+        self.retired_client = old_client;
+        self.flip_pending = Some(std::time::Instant::now());
+        self.pending_prime = Some(frame);
+        if !independent {
+            self.wait_flip()?;
+            self.promote_prime();
+        }
+        Ok(true)
     }
 
     pub(super) fn try_client(
         &mut self,
         buffer: smithay::backend::renderer::utils::Buffer,
     ) -> Result<bool> {
-        self.wait_flip()?;
+        self.try_client_inner(buffer, false)
+    }
+
+    /// Attempt direct scanout without blocking on a different output's page
+    /// flip. `independent` is used by the Vulkan path when each output has
+    /// its own pacing loop; a busy CRTC returns `Ok(false)`.
+    pub(in crate::native) fn try_client_independent(
+        &mut self,
+        buffer: smithay::backend::renderer::utils::Buffer,
+    ) -> Result<bool> {
+        self.try_client_inner(buffer, true)
+    }
+
+    fn try_client_inner(
+        &mut self,
+        buffer: smithay::backend::renderer::utils::Buffer,
+        independent: bool,
+    ) -> Result<bool> {
+        if !self.poll_flip(!independent)? {
+            return Ok(false);
+        }
         let Some(frame) = super::bypass::import(&self.card, buffer) else {
             return Ok(false);
         };
@@ -851,32 +964,62 @@ impl Scanout {
                 vrr.apply_after_modeset(&self.output.name);
             }
         } else {
+            let old_prime = self.prime.take();
+            let old_client = self.client.take();
             if self
                 .card
                 .page_flip(self.output.crtc, frame.fb, PageFlipFlags::EVENT, None)
                 .is_err()
             {
+                self.prime = old_prime;
+                self.client = old_client;
                 return Ok(false);
             }
-            self.flip_pending = true;
+            self.retired_prime = old_prime;
+            self.retired_client = old_client;
+            self.flip_pending = Some(std::time::Instant::now());
             self.pending_client = Some(frame);
-            self.wait_flip()?;
-            self.client = self.pending_client.take();
+            if !independent {
+                self.wait_flip()?;
+            }
             return Ok(true);
         }
         self.client = Some(frame);
         Ok(true)
     }
 
-    pub fn present(&mut self, bgra: &[u8], stride: usize) -> Result<()> {
+    /// False means both buffers are still busy and the caller should retry.
+    pub fn present(&mut self, bgra: &[u8], stride: usize, independent: bool) -> Result<bool> {
         let (width, height) = self.output.mode.size();
         let width = usize::from(width);
         let height = usize::from(height);
         if stride < width.saturating_mul(4) || bgra.len() < stride.saturating_mul(height) {
             return Err("frame buffer is smaller than the selected DRM mode".into());
         }
-        self.wait_flip()?;
+        if !self.poll_flip(!independent)? {
+            return Ok(false);
+        }
         let back = 1 - self.front;
+        // Allocate CPU fallback buffers only on demand. A session using
+        // PRIME exclusively never needs two extra full-size dumb buffers.
+        if self.buffers[back].is_none() {
+            let dumb = self.card.create_dumb_buffer(
+                (width as u32, height as u32),
+                DrmFourcc::Xrgb8888,
+                32,
+            )?;
+            let framebuffer = match self.card.add_framebuffer(&dumb, 24, 32) {
+                Ok(fb) => fb,
+                Err(e) => {
+                    let _ = self.card.destroy_dumb_buffer(dumb);
+                    return Err(e.into());
+                }
+            };
+            self.buffers[back] = Some(ScanoutBuffer {
+                dumb: Some(dumb),
+                framebuffer,
+            });
+        }
         // A lost DRM device can invalidate the dumb buffers while a page flip
         // is in flight.  Return to the compositor fallback instead of
         // panicking the whole VT session.
@@ -912,27 +1055,34 @@ impl Scanout {
                 vrr.apply_after_modeset(&self.output.name);
             }
         } else {
-            self.card
-                .page_flip(self.output.crtc, framebuffer, PageFlipFlags::EVENT, None)?;
-            self.flip_pending = true;
-            // Complete the flip before returning.  Several Scanout instances
-            // share one DRM fd in multi-monitor mode, and leaving events in
-            // flight would let one instance consume another CRTC's event.
-            // This keeps event ownership deterministic at the cost of one
-            // bounded wait per output, while direct Vulkan presentation stays
-            // asynchronous.
-            self.wait_flip()?;
+            let old_prime = self.prime.take();
+            let old_client = self.client.take();
+            if let Err(error) =
+                self.card
+                    .page_flip(self.output.crtc, framebuffer, PageFlipFlags::EVENT, None)
+            {
+                self.prime = old_prime;
+                self.client = old_client;
+                return Err(error.into());
+            }
+            self.retired_prime = old_prime;
+            self.retired_client = old_client;
+            self.flip_pending = Some(std::time::Instant::now());
+            // The two owned dumb buffers stay alive until the next flip
+            // or Drop. A client's DMA-BUF must never be released early.
+            if !independent {
+                self.wait_flip()?;
+            }
         }
-        // Release the previous wl_buffer only after it has left the CRTC.
-        self.client = None;
         self.front = back;
-        Ok(())
+        Ok(true)
     }
 }
 
 impl Drop for Scanout {
     fn drop(&mut self) {
         let _ = self.wait_flip();
+        self.promote_prime();
         // Restore the driver's original VRR state before restoring the old
         // framebuffer and connector routing.
         let _ = self.vrr.take();

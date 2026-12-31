@@ -6,7 +6,7 @@ use super::{
     PhysicalProperties, Result, Smallvil, Subpixel, Transform,
 };
 use crate::{
-    monitors::{self, Change, Monitor, Snapshot},
+    monitors::{self, profile_filename as filename, Change, Monitor, Snapshot},
     preferences,
 };
 use smithay::reexports::wayland_server::backend::GlobalId;
@@ -19,17 +19,38 @@ use std::{
 pub(crate) struct Screens {
     pub(crate) sleep_ack: Option<Sender<()>>,
     snapshot: Snapshot,
+    last_paths: Vec<&'static str>,
+    last_limit: u32,
     pending: Option<(Change, Sender<String>)>,
     scan: Option<Instant>,
     rollback: Option<Instant>,
     pub(crate) suspended: bool,
+    pub(super) repaint_at: Option<Instant>,
+    pub(crate) event_at: Option<Instant>,
     dpms: Option<kms::Dpms>,
     dpms_at: Option<Instant>,
 }
 impl Screens {
-    pub(super) fn record_vrr(&mut self, targets: &[Presentation]) {
+    pub(super) fn record_vrr(&mut self, targets: &[Presentation], fps: u32) {
+        let changed = self.snapshot.active_vrr.is_empty()
+            || self.last_limit != fps
+            || self
+                .last_paths
+                .iter()
+                .copied()
+                .ne(targets.iter().map(Presentation::diagnostics_path));
         if self.snapshot.active_vrr.is_empty() {
             self.snapshot.active_vrr = targets.iter().map(Presentation::vrr_active).collect();
+        }
+        if changed {
+            self.last_limit = fps;
+            self.last_paths = targets.iter().map(Presentation::diagnostics_path).collect();
+            let outputs=self.snapshot.outputs.iter().zip(targets).map(|(m,t)|serde_json::json!({
+                "connector":m.name,"mode":format!("{}x{}",m.mode.width,m.mode.height),
+                "refresh_mhz":m.mode.refresh,"scale_milli":(crate::fractional::monitor_scale(m)*1000.).round() as u32,
+                "vrr":t.vrr_active(),"path":if m.mirror {"mirror"} else {t.diagnostics_path()}
+            })).collect();
+            vetrune_log::session("drm", serde_json::Value::Array(outputs), fps);
         }
     }
 
@@ -40,6 +61,7 @@ impl Screens {
         self.scan
             .into_iter()
             .chain(self.rollback)
+            .chain(self.repaint_at)
             .chain(self.dpms_at)
             .min()
     }
@@ -92,6 +114,7 @@ impl Screens {
         match dpms.off() {
             Ok(()) => true,
             Err(error) => {
+                vetrune_log::warn("dpms_failed");
                 eprintln!("Vetrune DRM: DPMS suspend unavailable: {error}");
                 false
             }
@@ -118,6 +141,7 @@ impl Screens {
         match dpms.on() {
             Ok(()) => true,
             Err(error) => {
+                vetrune_log::warn("dpms_failed");
                 eprintln!("Vetrune DRM: DPMS wake restore failed: {error}");
                 true
             }
@@ -163,20 +187,6 @@ impl Screens {
     }
 }
 
-fn filename(layout: &[Monitor]) -> String {
-    let mut names: Vec<_> = layout.iter().map(|m| m.name.as_str()).collect();
-    names.sort_unstable();
-    let key = names.join("_");
-    if key.len() <= 200 {
-        return format!("displays-{key}.json");
-    }
-    // Leave space for the temporary suffix used by preferences::write.
-    // Profile loading also validates the full connector set against the file.
-    let fingerprint = key.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-    });
-    format!("displays-set-{fingerprint:016x}.json")
-}
 fn profile(modes: &[kms::Output], former: &[Monitor]) -> Vec<kms::Output> {
     let mut layout = kms::describe(modes);
     if layout.is_empty() {
@@ -282,15 +292,24 @@ pub(super) struct Outputs {
     adaptive_retry: Option<(u32, Instant)>,
 }
 type Targets = Option<Vec<Presentation>>;
+pub(super) fn mixed(modes: &[kms::Output]) -> bool {
+    !modes.iter().any(|mode| mode.mirror)
+        && modes
+            .windows(2)
+            .any(|pair| pair[0].refresh != pair[1].refresh)
+}
+
 fn create(devices: &Devices, modes: &[kms::Output]) -> Result<Vec<Presentation>> {
     let mut targets = Vec::with_capacity(modes.len());
     let mirrors = modes.iter().any(|m| m.mirror);
+    let independent = mixed(modes);
     for (index, mode) in modes.iter().enumerate() {
         let node = devices.get(mode);
         let presentation = if index == 0 && mirrors {
             node.gpu.mirror_source(node.card.clone(), mode, &targets)
         } else {
-            node.gpu.presentation(node.card.clone(), mode, &targets)
+            node.gpu
+                .presentation(node.card.clone(), mode, &targets, independent)
         };
         targets.push(
             presentation.map_err(|error| format!("{} ({}): {error}", mode.name, mode.gpu_name))?,
@@ -476,6 +495,7 @@ impl Outputs {
             }
             self.last = monitors::compact(&next);
         }
+        vetrune_log::info("outputs_changed");
         self.modes = modes;
         let snap = &mut state.screens.snapshot;
         snap.outputs = next;
@@ -712,6 +732,7 @@ impl Outputs {
         target: &mut Targets,
         error: Box<dyn std::error::Error>,
     ) {
+        vetrune_log::error("output_failed");
         eprintln!("Vetrune DRM: {error}, rescanning outputs");
         target.take();
         if let Some((_, tx)) = state.screens.pending.take() {

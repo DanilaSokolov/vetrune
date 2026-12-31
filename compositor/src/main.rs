@@ -27,6 +27,7 @@ mod native;
 mod native_input;
 #[path = "../../shared/preferences.rs"]
 mod preferences;
+mod readback;
 mod rearrange;
 #[cfg(all(target_os = "linux", feature = "drm"))]
 #[path = "../../viewer/src/render.rs"]
@@ -85,12 +86,40 @@ type Draw = Box<dyn FnMut(&mut Smallvil) -> Result<bool, Box<dyn std::error::Err
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     xwayland::native::exec_server()?;
-    if let Ok(env_filter) = tracing_subscriber::EnvFilter::try_from_default_env() {
-        tracing_subscriber::fmt().with_env_filter(env_filter).init();
-    } else {
-        tracing_subscriber::fmt().init();
+    use tracing_subscriber::{filter::FilterExt, prelude::*};
+    let filter =
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().with_filter(filter.and(
+            tracing_subscriber::filter::filter_fn(|meta| meta.target() != "vetrune"),
+        )))
+        .with(
+            vetrune_log::Diagnostics.with_filter(tracing_subscriber::filter::filter_fn(|m| {
+                m.target() == "vetrune"
+            })),
+        )
+        .init();
+    let _log = vetrune_log::start("compositor");
+    let result = run_session();
+    if result.is_err() {
+        vetrune_log::error("failed");
     }
+    result
+}
+fn nested_diagnostics(state: &Smallvil) {
+    let (width, height) = state.pixel_size();
+    let outputs = serde_json::json!([{
+        "connector":"nested",
+        "mode":format!("{width}x{height}"),
+        "scale_milli":(state.primary_scale()*1000.0).round() as u32,
+        "refresh_mhz":state.space.outputs().next().and_then(|o|o.current_mode()).map(|mode|mode.refresh).unwrap_or(0),
+        "vrr":false,
+        "path":"unknown"
+    }]);
+    vetrune_log::session("nested", outputs, state.power_hz);
+}
 
+fn run_session() -> Result<(), Box<dyn std::error::Error>> {
     let direct = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [] => false,
         #[cfg(target_os = "linux")]
@@ -129,6 +158,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         display_handle,
         subscribers: Default::default(),
     };
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    let _drain = native::import::Drain;
     let mut draw: Draw = if direct {
         #[cfg(all(target_os = "linux", feature = "drm"))]
         {
@@ -169,6 +200,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .as_mut()
                         .is_some_and(|bridge| bridge.mark_exited(pid));
                     if stopped {
+                        vetrune_log::warn("xwayland_exited");
                         eprintln!("xwayland-satellite exited; scheduling an automatic restart");
                         data.state.pending_frame = true;
                         xwayland::schedule_retry(retry_tx.clone(), restart_attempt);
@@ -183,6 +215,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     });
                     match result {
                         Some(Ok(())) => {
+                            vetrune_log::info("xwayland_restarted");
                             eprintln!("xwayland-satellite restarted");
                             if let Some(bridge) = data.state.xwayland.as_ref() {
                                 xwayland::schedule_stability(retry_tx.clone(), bridge.pid());
@@ -190,6 +223,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             data.state.pending_frame = true;
                         }
                         Some(Err(error)) => {
+                            vetrune_log::warn("xwayland_restart_failed");
                             eprintln!("xwayland-satellite restart failed: {error}");
                             xwayland::schedule_retry(retry_tx.clone(), restart_attempt);
                             restart_attempt = restart_attempt.saturating_add(1);
@@ -271,6 +305,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     if line.trim() == "end-session" {
                         if let Err(e) = data.state.save_session() {
+                            vetrune_log::warn("session_save_failed");
                             eprintln!("Could not save session: {e}");
                         }
                         data.logout_requested = true;
@@ -367,6 +402,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         if let Some(hz) = result {
                             if data.state.power_hz != hz {
                                 data.state.power_hz = hz;
+                                vetrune_log::info("power_limit_changed");
+                                if !direct {
+                                    nested_diagnostics(&data.state);
+                                }
                                 data.state.pending_frame = true;
                                 data.state.force_redraw = true;
                             }
@@ -378,6 +417,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     #[cfg(all(target_os = "linux", feature = "drm"))]
                     if direct && (line.trim() == "displays" || line.starts_with("displays ")) {
+                        vetrune_log::trace("display_request");
                         data.state.pending_frame |= data.state.screens.request(line.trim(), reply);
                         return;
                     }
@@ -429,6 +469,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err("Failed to configure the user activation environment".into());
         }
         if session_proxy::Proxy::load().is_some_and(|proxy| !proxy.publish()) {
+            vetrune_log::warn("proxy_unavailable");
             eprintln!("Vetrune: proxy unavailable for D-Bus activated applications");
         }
     }
@@ -437,6 +478,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sleep::install(&event_loop)?;
     }
     data.supervisor.start(&mut data.state, false)?;
+    vetrune_log::info("session_ready");
+    if !direct {
+        nested_diagnostics(&data.state);
+    }
     if direct && std::env::var_os("VETRUNE_LOGIN_SESSION").is_some() {
         let runtime = std::env::var_os("VETRUNE_SESSION_DIR")
             .or_else(|| std::env::var_os("XDG_RUNTIME_DIR"))
@@ -452,6 +497,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut next = Instant::now();
     while !data.state.stopped {
         let timeout = wait_for_frame(data.state.pending_frame, next, Instant::now());
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        let timeout = timeout
+            .into_iter()
+            .chain(native::import::pending().then_some(Duration::from_millis(4)))
+            .min();
         #[cfg(all(target_os = "linux", feature = "drm"))]
         let timeout = timeout
             .into_iter()
@@ -491,22 +541,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 idle.input();
             }
         }
-        #[cfg(all(target_os = "linux", feature = "drm"))]
-        if data
-            .state
-            .screens
-            .deadline()
-            .is_some_and(|t| t <= Instant::now())
-        {
-            data.state.pending_frame = true;
-        }
         let now = Instant::now();
-        if data.state.pending_frame && now >= next {
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        let output_due = data.state.screens.deadline().is_some_and(|t| t <= now);
+        #[cfg(not(all(target_os = "linux", feature = "drm")))]
+        let output_due = false;
+        if output_due || (data.state.pending_frame && now >= next) {
             next = now + frame_interval(data.state.power_hz);
             if data.state.space.outputs().nth(1).is_some() {
                 data.state.update_moved_scales();
             }
             data.state.pending_frame = draw(&mut data.state)?;
+            #[cfg(all(target_os = "linux", feature = "drm"))]
+            if let Some(t) = data.state.screens.event_at {
+                next = next.min(t);
+            }
             // Output removed, presentation failed or the seat was locked.
             // Never defer a capture into another session or mode.
             data.state.capture.fail();
@@ -514,6 +563,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 data.subscribers.publish(&mut data.state);
             }
         }
+        #[cfg(all(target_os = "linux", feature = "drm"))]
+        native::import::poll_pending();
         data.display_handle.flush_clients()?;
     }
     data.state.teleport_epoch.set_locked(true);

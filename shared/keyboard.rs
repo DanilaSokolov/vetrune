@@ -66,6 +66,7 @@ pub enum Action {
     Files,
     Terminal,
     Settings,
+    Displays,
     Layout,
     Next,
     Previous,
@@ -87,11 +88,12 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Apps,
         Self::Files,
         Self::Terminal,
         Self::Settings,
+        Self::Displays,
         Self::Layout,
         Self::Next,
         Self::Previous,
@@ -118,6 +120,7 @@ impl Action {
             Self::Files => "Files",
             Self::Terminal => "Terminal",
             Self::Settings => "Settings",
+            Self::Displays => "Displays",
             Self::Layout => "English / Russian",
             Self::Next => "Next window",
             Self::Previous => "Previous window",
@@ -218,6 +221,7 @@ impl Default for Keyboard {
                 },
             ),
             (Settings, logo(",")),
+            (Displays, logo("P")),
             (Layout, ctrl("Space")),
             (Next, alt("Tab")),
             (

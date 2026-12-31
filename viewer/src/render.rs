@@ -13,6 +13,15 @@ use std::{
 
 use crate::wire::Frame;
 
+#[path = "damage.rs"]
+mod damage;
+#[path = "metrics.rs"]
+mod metrics;
+#[path = "occlusion.rs"]
+mod occlusion;
+#[path = "timing.rs"]
+pub(crate) mod timing;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Vertex {
@@ -63,55 +72,8 @@ struct Motion {
 enum Op {
     Image(u64),
     Shadow,
-    Glass([f32; 4]),
+    Glass(u64, [f32; 4]),
     EcoGlass,
-}
-
-// Without pixel data, a stable stack is small enough to compare on every frame.
-// The Dock revision is deliberately ignored. All other changes invalidate reuse.
-#[derive(PartialEq)]
-struct LayerState {
-    id: u64,
-    revision: u64,
-    geometry: [i64; 4],
-    kind: u8,
-    fullscreen: bool,
-    hidden: bool,
-}
-
-fn dock_region(frame: &Frame, ops: &[Op]) -> Option<[u32; 4]> {
-    let [root, dock, ..] = frame.layers.as_slice() else {
-        return None;
-    };
-    if frame.overlay.is_some()
-        || root.kind != 1
-        || dock.kind != 1
-        || root.hidden
-        || dock.hidden
-        || (root.x, root.y, root.width, root.height) != (0, 0, frame.width, frame.height)
-        || dock.x < 0
-        || dock.y < 0
-        || dock.x as u32 + dock.width > frame.width
-        || dock.y as u32 + dock.height > frame.height
-    {
-        return None;
-    }
-    // A glass shader reads neighboring pixels. Never sample last frame's
-    // composited client as a backdrop when a lens is near the changed strip.
-    let (x, y) = (dock.x as f32, dock.y as f32);
-    for op in ops {
-        let Op::Glass([gx, gy, w, h]) = *op else {
-            continue;
-        };
-        if gx < x + dock.width as f32 + 48.
-            && gy < y + dock.height as f32 + 48.
-            && gx + w + 48. > x
-            && gy + h + 48. > y
-        {
-            return None;
-        }
-    }
-    Some([dock.x as u32, dock.y as u32, dock.width, dock.height])
 }
 
 pub struct Renderer {
@@ -133,7 +95,10 @@ pub struct Renderer {
     scene_bind_group: Option<wgpu::BindGroup>,
     vertex_buffer: Option<wgpu::Buffer>,
     vertex_capacity: usize,
-    stable_stack: Vec<LayerState>,
+    clear_pipeline: wgpu::RenderPipeline,
+    history: damage::History,
+    opacity: occlusion::OpaqueCache,
+    stats: metrics::Stats,
     textures: HashMap<u64, CachedTexture>,
     motions: HashMap<u64, Motion>,
     eco_glass: bool,
@@ -242,7 +207,10 @@ impl Renderer {
                         target: wgpu::TextureFormat| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
-                layout: if matches!(entry, "fs_linear" | "fs_eco_glass" | "fs_shadow") {
+                layout: if matches!(
+                    entry,
+                    "fs_clear" | "fs_linear" | "fs_eco_glass" | "fs_shadow"
+                ) {
                     None
                 } else {
                     Some(&layout)
@@ -337,7 +305,16 @@ impl Renderer {
             scene_bind_group: None,
             vertex_buffer: None,
             vertex_capacity: 0,
-            stable_stack: Vec::new(),
+            clear_pipeline: pipeline(
+                device,
+                &texture_shader,
+                "Vetrune damage clear",
+                "fs_clear",
+                scene_format,
+            ),
+            history: damage::History::default(),
+            opacity: occlusion::OpaqueCache::default(),
+            stats: metrics::Stats::new(device),
             textures: HashMap::new(),
             motions: HashMap::new(),
             eco_glass: false,
@@ -346,9 +323,7 @@ impl Renderer {
 
     /// Toggle the low-cost Liquid Glass treatment.
     ///
-    /// The stable-stack cache is deliberately invalidated: the cached scene
-    /// can contain a panel rendered by the other glass pipeline, and reusing
-    /// its dock scissor region after a toggle would leave stale pixels behind.
+    /// Changing the glass shader invalidates both the lens and retained scene.
     pub(crate) fn set_eco_glass(&mut self, enabled: bool) {
         if self.eco_glass == enabled {
             return;
@@ -357,7 +332,7 @@ impl Renderer {
         if enabled {
             self.scratch = None;
         }
-        self.stable_stack.clear();
+        self.history.clear();
     }
 
     pub fn draw(
@@ -373,6 +348,7 @@ impl Renderer {
         if width == 0 || height == 0 || fw == 0 || fh == 0 {
             return false;
         }
+        let started = self.stats.start();
         self.set_eco_glass(frame.eco_glass);
         // Drop all outgoing windows immediately, including ongoing close animations.
         if frame
@@ -381,14 +357,17 @@ impl Renderer {
             .is_some_and(|l| l.id == crate::wire::LOCK_BACKDROP)
         {
             self.motions.clear();
-            self.stable_stack.clear();
+            self.history.clear();
             self.textures
                 .retain(|id, _| matches!(*id, crate::wire::LOCK_CARD | crate::wire::LOCK_BACKDROP));
         }
-        self.update_textures(device, queue, frame);
         let now = Instant::now();
         let eco_glass = self.eco_glass;
-        let shadows = frame.fps_limit != 30;
+        // Vetrune Power sends its effective budget in every frame. Apply
+        // changes to in-progress transitions as well as newly opened windows.
+        let reserve = frame.fps_limit == 30;
+        let saver = frame.fps_limit == 60;
+        let shadows = !reserve;
         let active = frame
             .layers
             .iter()
@@ -455,6 +434,9 @@ impl Renderer {
                     motion.phase = Phase::Stable;
                 }
             }
+            if reserve {
+                motion.phase = Phase::Stable;
+            }
             motion.hidden = layer.hidden;
             motion.to = dest;
             motion.kind = layer.kind;
@@ -466,30 +448,53 @@ impl Renderer {
             if live.contains(id) {
                 return true;
             }
-            if m.hidden || matches!(m.kind, 1 | crate::wire::PANEL) {
+            if reserve
+                || m.hidden
+                || !self.textures.contains_key(id)
+                || matches!(m.kind, 1 | crate::wire::PANEL)
+            {
                 return false;
             }
             if m.phase != Phase::Close {
                 m.phase = Phase::Close;
                 m.started = now;
             }
-            if now.duration_since(m.started).as_millis() >= 170 {
+            if now.duration_since(m.started).as_millis() >= if saver { 85 } else { 170 } {
                 return false;
             }
             order.push(*id);
             true
         });
-        self.textures.retain(|id, _| self.motions.contains_key(id));
+        let stable = frame.overlay.is_none()
+            && !frame.layers.iter().any(|l| {
+                l.tooltip_rows > 0
+                    || matches!(l.id, crate::wire::LOCK_BACKDROP | crate::wire::LOCK_CARD)
+            })
+            && self.motions.values().all(|m| m.phase == Phase::Stable);
+        let culled = if stable {
+            self.opacity.culled_ids(frame)
+        } else {
+            HashSet::new()
+        };
+        self.update_textures(device, queue, frame, &culled);
+        // A covered surface can change without an upload. Its old texture
+        // must never reappear as a close animation above the covering window.
+        self.textures
+            .retain(|id, _| self.motions.contains_key(id) && !culled.contains(id));
         let tooltip = frame.layers.iter().find(|l| {
             l.kind == 1 && !l.hidden && l.tooltip_rows > 0 && u32::from(l.tooltip_rows) < l.height
         });
         for id in order {
+            if culled.contains(&id) {
+                continue;
+            }
             let m = self.motions.get_mut(&id).unwrap();
             let duration = match m.phase {
                 Phase::Hide | Phase::Restore => 0.43,
                 Phase::Close => 0.17,
                 _ => 0.26,
             };
+            let duration = if saver { duration * 0.5 } else { duration };
             let t = (now.duration_since(m.started).as_secs_f32() / duration).min(1.);
             if t >= 1. {
                 m.phase = Phase::Stable
@@ -586,7 +591,7 @@ impl Renderer {
                     let glass = if eco_glass {
                         Op::EcoGlass
                     } else {
-                        Op::Glass(r)
+                        Op::Glass(id, r)
                     };
                     add(glass, r, full, [26. * sx, alpha, w, h]);
                 } else if m.kind == 5 {
@@ -595,7 +600,7 @@ impl Renderer {
                     let glass = if eco_glass {
                         Op::EcoGlass
                     } else {
-                        Op::Glass([x, y, w, height])
+                        Op::Glass(id, [x, y, w, height])
                     };
                     add(
                         glass,
@@ -662,13 +667,15 @@ impl Renderer {
                 [0., 1., 0., 0.],
             ));
         }
+        let clear_offset = vertices.len() as u32;
+        vertices.extend(quad([-1., 1., 2., -2.], [0., 0., 1., 1.], [0.; 4]));
         // A full-size copy is only needed by an actual refractive pass.
         // Deciding after animation/visibility culling also covers closing windows.
         self.ensure_scene(
             device,
             fw,
             fh,
-            ops.iter().any(|op| matches!(op, Op::Glass(_))),
+            ops.iter().any(|op| matches!(op, Op::Glass(..))),
         );
         // Reuse the vertex allocation between frames.  Dock magnification
         // changes only the contents, while creating a Metal buffer for every
@@ -696,97 +703,119 @@ impl Renderer {
             .scene_bind_group
             .as_ref()
             .expect("scene bind group initialized");
-        let mut scissor = None;
-        if let Some(region) = (!animating).then(|| dock_region(frame, &ops)).flatten() {
-            let stack: Vec<_> = frame
-                .layers
-                .iter()
-                .enumerate()
-                .map(|(index, l)| LayerState {
-                    id: l.id,
-                    revision: if index == 1 { 0 } else { l.revision },
-                    geometry: {
-                        let [w, h] = l.destination.unwrap_or([l.width, l.height]);
-                        [l.x.into(), l.y.into(), w.into(), h.into()]
-                    },
-                    kind: l.kind,
-                    fullscreen: l.fullscreen,
-                    hidden: l.hidden,
-                })
-                .collect();
-            if self.stable_stack == stack {
-                scissor = Some(region);
-            }
-            self.stable_stack = stack;
-        } else {
-            self.stable_stack.clear();
-        }
-        let mut start = 0;
-        // End a pass only when a frosted panel needs the current lower layers.
-        // Copy before drawing the client so text and foreground stay sharp.
-        while start < ops.len() {
-            if let Op::Glass([x, y, w, h]) = ops[start] {
-                if scissor.is_some() {
-                    start += 1;
-                    continue;
-                }
-                // Refraction reaches 11 px and the blur disk reaches 26 px.
-                let x0 = (x - 48.).floor().clamp(0., fw as f32) as u32;
-                let y0 = (y - 48.).floor().clamp(0., fh as f32) as u32;
-                let x1 = (x + w + 48.).ceil().clamp(0., fw as f32) as u32;
-                let y1 = (y + h + 48.).ceil().clamp(0., fh as f32) as u32;
-                if x1 > x0 && y1 > y0 {
-                    let origin = wgpu::Origin3d { x: x0, y: y0, z: 0 };
-                    let (scratch, _) = self.scratch.as_ref().expect("full glass backdrop");
-                    encoder.copy_texture_to_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            origin,
-                            ..scene.as_image_copy()
-                        },
-                        wgpu::TexelCopyTextureInfo {
-                            origin,
-                            ..scratch.as_image_copy()
-                        },
-                        wgpu::Extent3d {
-                            width: x1 - x0,
-                            height: y1 - y0,
-                            depth_or_array_layers: 1,
-                        },
-                    );
-                }
-            }
-            let mut pass = begin(&mut encoder, scene_view, start == 0 && scissor.is_none());
-            if let Some([x, y, w, h]) = scissor {
-                pass.set_scissor_rect(x, y, w, h);
-            }
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            loop {
-                match ops[start] {
-                    Op::Image(id) => {
-                        let entry = &self.textures[&id];
-                        let renderer = if entry.texture.is_none() {
-                            self.linear_pipeline.as_ref().unwrap()
-                        } else {
-                            &self.texture_pipeline
+        let plan = self
+            .history
+            .prepare(frame, &ops, &culled, stable && !animating);
+        let full = [0, 0, fw, fh];
+        let partial = plan.dirty.is_some_and(|area| area != full);
+        self.stats.partial += u64::from(partial);
+        self.stats.reused += u64::from(plan.dirty.is_none());
+        self.stats.culled += culled.len() as u64;
+        self.stats.begin(device, &mut encoder);
+        if let Some(area) = plan.dirty {
+            self.stats.pixels += u64::from(area[2]) * u64::from(area[3]);
+            let mut start = 0;
+            let mut first = true;
+            // Rebuild damaged pixels from black, including transparent roots.
+            // Never read a previous composition as a lower layer.
+            while first || start < ops.len() {
+                if !first {
+                    if let Op::Glass(_, rect) = ops[start] {
+                        let Some(bounds) = damage::lens(frame, rect, 0) else {
+                            start += 1;
+                            continue;
                         };
-                        pass.set_pipeline(renderer);
-                        pass.set_bind_group(0, &entry.bind_group, &[]);
+                        let Some(section) = damage::intersect(bounds, area) else {
+                            start += 1;
+                            continue;
+                        };
+                        if plan.hit && plan.cache.is_some_and(|(i, _)| i == start) {
+                            self.stats.copy += self.history.copy(
+                                device,
+                                &mut encoder,
+                                scene,
+                                bounds,
+                                section,
+                                true,
+                            );
+                            self.stats.hits += 1;
+                            start += 1;
+                            continue;
+                        }
+                        let [x, y, width, height] = damage::lens(frame, rect, 48).unwrap();
+                        let origin = wgpu::Origin3d { x, y, z: 0 };
+                        let (scratch, _) = self.scratch.as_ref().expect("full glass backdrop");
+                        encoder.copy_texture_to_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                origin,
+                                ..scene.as_image_copy()
+                            },
+                            wgpu::TexelCopyTextureInfo {
+                                origin,
+                                ..scratch.as_image_copy()
+                            },
+                            wgpu::Extent3d {
+                                width,
+                                height,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                        self.stats.copy += u64::from(width) * u64::from(height) * 4;
                     }
-                    Op::Shadow => pass.set_pipeline(&self.shadow_pipeline),
-                    Op::Glass(_) => {
-                        let (_, backdrop) = self.scratch.as_ref().expect("full glass backdrop");
-                        pass.set_pipeline(&self.glass_pipeline);
-                        pass.set_bind_group(0, backdrop, &[]);
-                    }
-                    // Eco glass has no texture or sampler bindings. Keeping it
-                    // in this pass avoids a separate pass and all backdrop work.
-                    Op::EcoGlass => pass.set_pipeline(&self.eco_glass_pipeline),
                 }
-                let offset = start as u32 * 6;
-                pass.draw(offset..offset + 6, 0..1);
-                start += 1;
-                if start == ops.len() || matches!(ops[start], Op::Glass(_)) {
-                    break;
+                let mut pass = begin(&mut encoder, scene_view, first && !partial);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                if partial {
+                    let [x, y, w, h] = area;
+                    pass.set_scissor_rect(x, y, w, h);
+                    if first {
+                        pass.set_pipeline(&self.clear_pipeline);
+                        pass.draw(clear_offset..clear_offset + 6, 0..1);
+                    }
+                }
+                let mut save = None;
+                let initial = start;
+                while start < ops.len() {
+                    if matches!(ops[start], Op::Glass(..)) && (first || start > initial) {
+                        break;
+                    }
+                    match ops[start] {
+                        Op::Image(id) => {
+                            let entry = &self.textures[&id];
+                            let renderer = if entry.texture.is_none() {
+                                self.linear_pipeline.as_ref().unwrap()
+                            } else {
+                                &self.texture_pipeline
+                            };
+                            pass.set_pipeline(renderer);
+                            pass.set_bind_group(0, &entry.bind_group, &[]);
+                        }
+                        Op::Shadow => pass.set_pipeline(&self.shadow_pipeline),
+                        Op::Glass(..) => {
+                            let (_, backdrop) = self.scratch.as_ref().expect("full glass backdrop");
+                            pass.set_pipeline(&self.glass_pipeline);
+                            pass.set_bind_group(0, backdrop, &[]);
+                            if let Some((i, bounds)) = plan.cache {
+                                if i == start && !partial {
+                                    save = Some(bounds);
+                                }
+                            }
+                        }
+                        Op::EcoGlass => pass.set_pipeline(&self.eco_glass_pipeline),
+                    }
+                    let offset = start as u32 * 6;
+                    pass.draw(offset..offset + 6, 0..1);
+                    start += 1;
+                    if save.is_some() {
+                        break;
+                    }
+                }
+                drop(pass);
+                first = false;
+                if let Some(bounds) = save {
+                    self.stats.copy +=
+                        self.history
+                            .copy(device, &mut encoder, scene, bounds, bounds, false);
                 }
             }
         }
@@ -802,7 +831,14 @@ impl Renderer {
                 pass.draw(offset + 6..offset + 12, 0..1);
             }
         }
+        if let Some(timer) = &mut self.stats.timer {
+            timer.end(&mut encoder);
+        }
         queue.submit([encoder.finish()]);
+        if let Some(timer) = &mut self.stats.timer {
+            timer.submitted(queue);
+        }
+        self.report(started);
         animating
     }
     fn ensure_scene(&mut self, device: &wgpu::Device, width: u32, height: u32, glass: bool) {
@@ -815,7 +851,7 @@ impl Renderer {
         // The scene and its backdrop cache no longer contain the old output
         // after a resize. Force a complete redraw before scissor reuse can be
         // considered again.
-        self.stable_stack.clear();
+        self.history.clear();
         let descriptor = wgpu::TextureDescriptor {
             label: Some("vetrune-scene-texture"),
             size: wgpu::Extent3d {
@@ -829,7 +865,8 @@ impl Renderer {
             format: self.scene_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         };
         if self.scene_size != [width, height] {
@@ -848,6 +885,14 @@ impl Renderer {
             });
             let view = scratch.create_view(&Default::default());
             self.scratch = Some((scratch, self.bind_for_view(device, &view)));
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn forget_layer(&mut self, id: u64) {
+        if self.motions.remove(&id).is_some() || self.textures.contains_key(&id) {
+            self.textures.remove(&id);
+            self.history.clear();
         }
     }
 
@@ -905,9 +950,36 @@ impl Renderer {
         );
     }
 
-    fn update_textures(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
+    fn update_textures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &Frame,
+        culled: &HashSet<u64>,
+    ) {
         for layer in &frame.layers {
+            if matches!(frame.fps_limit, 30 | 60)
+                && layer.hidden
+                && self
+                    .motions
+                    .get(&layer.id)
+                    .is_some_and(|m| m.phase == Phase::Stable)
+            {
+                self.textures.remove(&layer.id);
+                continue;
+            }
+            if culled.contains(&layer.id) {
+                continue;
+            }
             if layer.pixels.len() != (layer.width as usize * layer.height as usize * 4) {
+                // A formerly local layer may now be bound on another device.
+                if self
+                    .textures
+                    .get(&layer.id)
+                    .is_some_and(|old| old.revision != layer.revision)
+                {
+                    self.textures.remove(&layer.id);
+                }
                 continue;
             }
             // A separate presentation device can cover just one rectangle of
@@ -977,6 +1049,7 @@ impl Renderer {
                     }
                     let start = (y as usize * layer.width as usize + x as usize) * 4;
                     let len = ((h as usize - 1) * layer.width as usize + w as usize) * 4;
+                    self.stats.upload += u64::from(w) * u64::from(h) * 4;
                     queue.write_texture(
                         wgpu::TexelCopyTextureInfo {
                             texture: cached.texture.as_ref().unwrap(),

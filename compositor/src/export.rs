@@ -43,8 +43,82 @@ struct Cached {
     height: u32,
     kind: u8,
     pixels: Arc<Vec<u8>>,
+    /// Damage in the new pixel buffer relative to the previous revision.
+    /// The base revision is kept so consumers can reject a stale patch.
+    damage: Option<(u64, [u32; 4])>,
     #[cfg(all(target_os = "linux", feature = "drm"))]
     native: Option<Arc<crate::native::import::Imported>>,
+}
+
+/// Return the union of Smithay's surface damage for a stable element tree.
+/// A missing element, geometry change or unknown damage deliberately falls
+/// back to a complete update. Coordinates include the server-side caption.
+fn damage_region(
+    parts: &[Surface],
+    old: &[(
+        smithay::backend::renderer::element::Id,
+        smithay::backend::renderer::utils::CommitCounter,
+        Rectangle<i32, Physical>,
+    )],
+    scale: f64,
+    size: Size<i32, Physical>,
+    header: i32,
+) -> Option<[u32; 4]> {
+    if parts.len() != old.len() || !scale.is_finite() || !(0.1..=32.0).contains(&scale) {
+        return None;
+    }
+    let mut region: Option<(i64, i64, i64, i64)> = None;
+    for (part, (id, commit, previous_geometry)) in parts.iter().zip(old) {
+        if part.id() != id || part.transform() != smithay::utils::Transform::Normal {
+            return None;
+        }
+        let geometry = part.geometry(scale.into());
+        if *previous_geometry != geometry {
+            return None;
+        }
+        if *commit == part.current_commit() {
+            continue;
+        }
+        let src = part.src();
+        // Crop and filtered resampling may pull in neighboring texels.
+        // Only patch exact, untransformed copies in the GLES staging pass.
+        if src.loc.x.fract() != 0.
+            || src.loc.y.fract() != 0.
+            || src.size.w != f64::from(geometry.size.w)
+            || src.size.h != f64::from(geometry.size.h)
+        {
+            return None;
+        }
+        let damage = part.damage_since(scale.into(), Some(*commit));
+        if damage.is_empty() {
+            return None;
+        }
+        for rect in damage.iter() {
+            if rect.size.w <= 0 || rect.size.h <= 0 {
+                continue;
+            }
+            let x0 = i64::from(geometry.loc.x) + i64::from(rect.loc.x);
+            let y0 = i64::from(geometry.loc.y) + i64::from(rect.loc.y) + i64::from(header);
+            let x1 = x0 + i64::from(rect.size.w);
+            let y1 = y0 + i64::from(rect.size.h);
+            region = Some(match region {
+                Some((rx0, ry0, rx1, ry1)) => (rx0.min(x0), ry0.min(y0), rx1.max(x1), ry1.max(y1)),
+                None => (x0, y0, x1, y1),
+            });
+        }
+    }
+    let (x0, y0, x1, y1) = region?;
+    let x0 = x0.clamp(0, i64::from(size.w));
+    let height = i64::from(size.h) + i64::from(header);
+    let y0 = y0.clamp(0, height);
+    let x1 = x1.clamp(x0, i64::from(size.w));
+    let y1 = y1.clamp(y0, height);
+    (x1 > x0 && y1 > y0).then_some([
+        u32::try_from(x0).ok()?,
+        u32::try_from(y0).ok()?,
+        u32::try_from(x1 - x0).ok()?,
+        u32::try_from(y1 - y0).ok()?,
+    ])
 }
 
 #[derive(Default)]
@@ -55,7 +129,12 @@ pub struct Exporter {
     menubar_target: Option<GlesTexture>,
     scale: f32,
     #[cfg(all(target_os = "linux", feature = "drm"))]
-    pub(crate) device: Option<wgpu::Device>,
+    pub(crate) routes: Vec<(
+        Rectangle<i32, smithay::utils::Logical>,
+        crate::native::import::Route,
+    )>,
+    #[cfg(all(target_os = "linux", feature = "drm"))]
+    pub(crate) bypassed: HashSet<u64>,
 }
 
 pub(crate) struct TeleportFrame {
@@ -258,6 +337,10 @@ impl Exporter {
         let mut menubar = None;
         for window in state.stacked_windows() {
             let id = stable_id(window);
+            #[cfg(all(target_os = "linux", feature = "drm"))]
+            if self.bypassed.contains(&id) {
+                continue;
+            }
             seen.insert(id);
             let Some(location) = state.space.element_location(window) else {
                 continue;
@@ -302,9 +385,13 @@ impl Exporter {
                 height: geometry.size.h.max(0) as u32,
                 kind,
                 pixels: Arc::new(Vec::new()),
+                damage: None,
                 #[cfg(all(target_os = "linux", feature = "drm"))]
                 native: None,
             });
+            // Damage is valid for one exported frame only. Do not carry a
+            // previous patch into an unchanged frame or a hidden layer.
+            entry.damage = None;
             if visible && !geometry.size.is_empty() {
                 let caption = if shell { None } else { state.caption(window) };
                 let logical_header = caption.as_ref().map_or(0, |_| crate::decoration::HEIGHT);
@@ -326,14 +413,36 @@ impl Exporter {
                     .iter()
                     .map(|p| (p.id().clone(), p.current_commit(), p.geometry(scale.into())))
                     .collect();
-                if entry.scale != scale
-                    || entry.commits != commits
+                // A buffer may belong to only one Vulkan device. Windows
+                // crossing an output edge need ordinary shared pixels.
+                #[cfg(all(target_os = "linux", feature = "drm"))]
+                let route = self
+                    .routes
+                    .iter()
+                    .find(|(bounds, _)| {
+                        let rect = Rectangle::new(location, logical.size);
+                        bounds.intersection(rect) == Some(rect)
+                    })
+                    .map(|(_, route)| route);
+                #[cfg(all(target_os = "linux", feature = "drm"))]
+                let moved = entry
+                    .native
+                    .as_ref()
+                    .is_some_and(|old| route.is_none_or(|r| !old.matches(r)));
+                #[cfg(not(all(target_os = "linux", feature = "drm")))]
+                let moved = false;
+                let shape_changed = moved
+                    || entry.scale != scale
                     || entry.width != geometry.size.w as u32
                     || entry.height != height as u32
                     || entry.caption != caption
-                    || entry.revision == 0
-                {
+                    || entry.revision == 0;
+                if shape_changed || entry.commits != commits {
                     let size = Size::new(geometry.size.w.max(1), geometry.size.h.max(1));
+                    let previous_revision = entry.revision;
+                    let patch = (!shape_changed && previous_revision != 0)
+                        .then(|| damage_region(&parts, &entry.commits, scale, size, header))
+                        .flatten();
                     // Retain only the frequently updated strip.
                     let mut transient = None;
                     let target = if state.is_dock_window(window) {
@@ -345,33 +454,36 @@ impl Exporter {
                     };
                     #[cfg(all(target_os = "linux", feature = "drm"))]
                     let imported = {
-                        entry.native = self.device.as_ref().and_then(|device| {
-                            use smithay::backend::renderer::element::UnderlyingStorage;
-                            let [part] = parts.as_slice() else {
-                                return None;
-                            };
-                            if header != 0
-                                || part.alpha() != 1.0
-                                || part.transform() != smithay::utils::Transform::Normal
-                                || part.geometry(scale.into()) != Rectangle::from_size(size)
-                                || part.src()
-                                    != Rectangle::from_size((size.w as f64, size.h as f64).into())
-                            {
-                                return None;
-                            }
-                            let UnderlyingStorage::Wayland(buffer) =
-                                part.underlying_storage(renderer)?
-                            else {
-                                return None;
-                            };
-                            crate::native::import::Imported::new(
-                                device,
-                                buffer,
-                                size.w as u32,
-                                size.h as u32,
-                            )
-                            .map(Arc::new)
-                        });
+                        entry.native = route
+                            .filter(|_| !moved || entry.commits != commits)
+                            .and_then(|device| {
+                                use smithay::backend::renderer::element::UnderlyingStorage;
+                                let [part] = parts.as_slice() else {
+                                    return None;
+                                };
+                                if header != 0
+                                    || part.alpha() != 1.0
+                                    || part.transform() != smithay::utils::Transform::Normal
+                                    || part.geometry(scale.into()) != Rectangle::from_size(size)
+                                    || part.src()
+                                        != Rectangle::from_size(
+                                            (size.w as f64, size.h as f64).into(),
+                                        )
+                                {
+                                    return None;
+                                }
+                                let UnderlyingStorage::Wayland(buffer) =
+                                    part.underlying_storage(renderer)?
+                                else {
+                                    return None;
+                                };
+                                crate::native::import::Imported::new(
+                                    device,
+                                    buffer,
+                                    size.w as u32,
+                                    size.h as u32,
+                                )
+                            });
                         if entry.native.is_some() {
                             static FIRST: std::sync::Once = std::sync::Once::new();
                             FIRST.call_once(|| {
@@ -382,29 +494,31 @@ impl Exporter {
                     };
                     #[cfg(not(all(target_os = "linux", feature = "drm")))]
                     let imported = false;
-                    let mut pixels = if imported {
-                        Vec::new()
-                    } else {
-                        render_window(renderer, &parts, scale, size, target)?
-                    };
                     if entry.caption != caption || entry.scale != scale {
                         entry.caption_pixels = caption
                             .as_ref()
                             .map(|c| c.pixels(scale))
                             .unwrap_or_default();
                     }
-                    if !entry.caption_pixels.is_empty() {
-                        let mut framed =
-                            Vec::with_capacity(entry.caption_pixels.len() + pixels.len());
-                        framed.extend_from_slice(&entry.caption_pixels);
-                        framed.append(&mut pixels);
-                        pixels = framed;
-                    }
+                    entry.pixels = if imported {
+                        Arc::default()
+                    } else {
+                        render_cached(
+                            renderer,
+                            &parts,
+                            scale,
+                            size,
+                            target,
+                            &entry.caption_pixels,
+                            patch,
+                            &mut entry.pixels,
+                        )?
+                    };
                     entry.caption = caption;
                     self.next_revision = self.next_revision.wrapping_add(1).max(1);
                     entry.revision = self.next_revision;
-                    entry.pixels = Arc::new(pixels);
                     entry.commits = commits;
+                    entry.damage = patch.map(|rect| (previous_revision, rect));
                 }
                 entry.scale = scale;
                 entry.logical_rect = [
@@ -438,7 +552,7 @@ impl Exporter {
                 },
                 hidden: !visible,
                 pixels: entry.pixels.clone(),
-                damage: None,
+                damage: entry.damage,
                 logical_rect: Some(entry.logical_rect),
                 destination: None,
             });
@@ -476,10 +590,32 @@ impl Exporter {
             let rect = panel.geometry;
             let logical_rect = [rect.loc.x, rect.loc.y, rect.size.w, rect.size.h];
             let (x, y): (i32, i32) = rect.loc.to_physical_precise_round(scale).into();
-            if self.cache.get(&id).is_none_or(|c| {
-                c.scale != scale || c.commits != commits || (c.width, c.height) != (width, height)
-            }) {
-                let pixels = Arc::new(render_window(renderer, &parts, scale, size, &mut None)?);
+            if let Some(cached) = self.cache.get_mut(&id) {
+                cached.damage = None;
+            }
+            let previous = self.cache.get(&id);
+            let shape_changed =
+                previous.is_none_or(|c| c.scale != scale || (c.width, c.height) != (width, height));
+            let patch = (!shape_changed)
+                .then(|| damage_region(&parts, &previous?.commits, scale, size, 0))
+                .flatten()
+                .zip(previous.map(|c| c.revision));
+            if shape_changed || previous.is_none_or(|c| c.commits != commits) {
+                let mut prior = self
+                    .cache
+                    .get_mut(&id)
+                    .map(|c| std::mem::take(&mut c.pixels))
+                    .unwrap_or_default();
+                let pixels = render_cached(
+                    renderer,
+                    &parts,
+                    scale,
+                    size,
+                    &mut None,
+                    &[],
+                    patch.map(|(rect, _)| rect),
+                    &mut prior,
+                )?;
                 self.next_revision = self.next_revision.wrapping_add(1).max(1);
                 self.cache.insert(
                     id,
@@ -496,6 +632,7 @@ impl Exporter {
                         height,
                         kind: wire::PANEL,
                         pixels,
+                        damage: patch.map(|(rect, base)| (base, rect)),
                         #[cfg(all(target_os = "linux", feature = "drm"))]
                         native: None,
                     },
@@ -513,6 +650,7 @@ impl Exporter {
                 revision: c.revision,
                 kind: wire::PANEL,
                 pixels: c.pixels.clone(),
+                damage: c.damage,
                 ..Default::default()
             };
             if matches!(panel.layer, Layer::Background | Layer::Bottom) {
@@ -567,7 +705,7 @@ pub(super) fn wire_cursor(icon: smithay::input::pointer::CursorIcon) -> wire::Cu
     }
 }
 
-fn stable_id(window: &Window) -> u64 {
+pub(crate) fn stable_id(window: &Window) -> u64 {
     let mut hasher = DefaultHasher::new();
     window.hash(&mut hasher);
     hasher.finish()
@@ -585,7 +723,7 @@ pub(crate) fn layer_kind(window: &Window) -> u8 {
         match attrs.app_id.as_deref().unwrap_or_default() {
             "vetrune-files" if attrs.title.as_deref() == Some("Trash") => 6,
             "vetrune-files" => 2,
-            "vetrune-settings" => 3,
+            "vetrune-settings" | "vetrune-displays" => 3,
             "vetrune-apps" => 4,
             "vetrune-terminal" => 5,
             "vetrune-store" => 7,
@@ -605,6 +743,52 @@ fn is_fullscreen(window: &Window) -> bool {
             .is_some_and(|surface| surface.is_fullscreen())
 }
 
+// Maintain a complete pixel snapshot so a lagging output can reject a patch
+// and still upload the newest version. Do not mutate a frame held by a worker.
+fn render_cached(
+    renderer: &mut GlesRenderer,
+    parts: &[Surface],
+    scale: f64,
+    size: Size<i32, Physical>,
+    target: &mut Option<GlesTexture>,
+    caption: &[u8],
+    patch: Option<[u32; 4]>,
+    prior: &mut Arc<Vec<u8>>,
+) -> Result<Arc<Vec<u8>>, GlesError> {
+    let stride = size.w as usize * 4;
+    let header = caption.len() / stride;
+    if let Some([x, y, w, h]) = patch {
+        if prior.len() == caption.len() + stride * size.h as usize
+            && caption.len() % stride == 0
+            && y as usize >= header
+            && (y + h) as usize <= header + size.h as usize
+            && x + w <= size.w as u32
+            && ((w as i32) < size.w || (h as i32) < size.h)
+        {
+            let area = Rectangle::new(
+                (x as i32, y as i32 - header as i32).into(),
+                (w as i32, h as i32).into(),
+            );
+            let pixels = render_region(renderer, parts, scale, size, target, area)?;
+            let mut result = std::mem::take(prior);
+            let data = Arc::make_mut(&mut result);
+            for (row, line) in pixels.chunks_exact(w as usize * 4).enumerate() {
+                let start = (y as usize + row) * stride + x as usize * 4;
+                data[start..start + line.len()].copy_from_slice(line);
+            }
+            return Ok(result);
+        }
+    }
+    let mut pixels = render_window(renderer, parts, scale, size, target)?;
+    if !caption.is_empty() {
+        let mut framed = Vec::with_capacity(caption.len() + pixels.len());
+        framed.extend_from_slice(caption);
+        framed.append(&mut pixels);
+        pixels = framed;
+    }
+    Ok(Arc::new(pixels))
+}
+
 fn render_window(
     renderer: &mut GlesRenderer,
     parts: &[Surface],
@@ -612,33 +796,52 @@ fn render_window(
     size: Size<i32, Physical>,
     target: &mut Option<GlesTexture>,
 ) -> Result<Vec<u8>, GlesError> {
+    render_region(
+        renderer,
+        parts,
+        scale,
+        size,
+        target,
+        Rectangle::from_size(size),
+    )
+}
+
+fn render_region(
+    renderer: &mut GlesRenderer,
+    parts: &[Surface],
+    scale: f64,
+    size: Size<i32, Physical>,
+    target: &mut Option<GlesTexture>,
+    area: Rectangle<i32, Physical>,
+) -> Result<Vec<u8>, GlesError> {
     let dimensions = Size::<i32, BufferCoord>::new(size.w, size.h);
     if target.as_ref().map(Texture::size) != Some(dimensions) {
         *target = Some(renderer.create_buffer(Fourcc::Abgr8888, dimensions)?);
     }
     let mut framebuffer = renderer.bind(target.as_mut().unwrap())?;
     let mut frame = renderer.render(&mut framebuffer, size, smithay::utils::Transform::Normal)?;
-    frame.clear([0.0, 0.0, 0.0, 0.0].into(), &[Rectangle::from_size(size)])?;
+    frame.clear([0.0, 0.0, 0.0, 0.0].into(), &[area])?;
     for part in parts.iter().rev() {
         let geometry = part.geometry(scale.into());
         let dst = Rectangle::new(geometry.loc, geometry.size);
-        if !dst.size.is_empty() {
-            part.draw(
-                &mut frame,
-                part.src(),
-                dst,
-                &[Rectangle::from_size(dst.size)],
-                &[],
-            )?;
+        if let Some(mut local) = dst.intersection(area) {
+            local.loc -= dst.loc;
+            part.draw(&mut frame, part.src(), dst, &[local], &[])?;
         }
     }
     let _ = frame.finish()?;
+    let started = crate::readback::Path::Layer.start();
     let mapping = renderer.copy_framebuffer(
         &framebuffer,
-        Rectangle::<i32, BufferCoord>::from_size((size.w, size.h).into()),
+        Rectangle::<i32, BufferCoord>::new(
+            (area.loc.x, area.loc.y).into(),
+            (area.size.w, area.size.h).into(),
+        ),
         Fourcc::Abgr8888,
     )?;
     // Smithay maps the top of this offscreen target to the first readback
     // row for Transform::Normal. A second flip would invert the desktop.
-    Ok(renderer.map_texture(&mapping)?.to_vec())
+    let pixels = renderer.map_texture(&mapping)?.to_vec();
+    crate::readback::Path::Layer.finish(started, pixels.len() as u64);
+    Ok(pixels)
 }

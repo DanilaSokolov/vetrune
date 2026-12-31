@@ -3,6 +3,47 @@ Appearance	Appearance
 Dock	Dock
 Wallpapers	Wallpapers
 General	General
+diagnostics.active	Detected
+diagnostics.unknown	Not detected
+diagnostics.no_events	No events yet
+diagnostics.no_crashes	No crashes recorded
+diagnostics.started	Started
+diagnostics.stopped	Stopped
+diagnostics.failed	Failed
+diagnostics.panic	Rust panic
+diagnostics.signal	Signal
+diagnostics.desktop	Desktop
+diagnostics.compositor	Compositor
+diagnostics.title	Diagnostics
+diagnostics.open	Open diagnostics
+diagnostics.description	Review the health of Vetrune, inspect recent events and create a sanitized report.
+diagnostics.status	Check status
+diagnostics.logs	Recent events
+diagnostics.crashes	Crash history
+diagnostics.working	Collecting diagnostics…
+diagnostics.status_heading	Component status
+diagnostics.logs_heading	Recent events
+diagnostics.crashes_heading	Crash history
+diagnostics.report_heading	Support report
+diagnostics.report_description	The report contains hardware and session information without documents, passwords or tokens.
+diagnostics.preview	Preview report
+diagnostics.save	Save report
+diagnostics.issue	Prepare GitHub issue
+diagnostics.preview_heading	Report preview
+diagnostics.copy	Copy report
+diagnostics.issue_ready	GitHub will open a template with the Vetrune version and build. The report stays on this device.
+diagnostics.open_issue	Open GitHub
+diagnostics.preview_ready	Report generated. Review it before saving or opening an issue.
+diagnostics.saved	Report saved
+diagnostics.helper_error	Could not start the diagnostics helper
+diagnostics.timeout	The diagnostics helper timed out
+diagnostics.debug_heading	Extended logging
+diagnostics.debug_description	Detailed events are recorded until you turn this off.
+diagnostics.debug_on	Extended logging is enabled
+diagnostics.debug_off	Extended logging is disabled
+diagnostics.enable_debug	Enable
+diagnostics.disable_debug	Disable
+diagnostics.privacy	Nothing is sent automatically. Remove private details before sharing a report.
 System Information	System Information
 Search settings	Search settings
 Window style	Window style

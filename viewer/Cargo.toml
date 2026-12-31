@@ -4,11 +4,12 @@ resolver = "3"
 
 [package]
 name = "vetrune-viewer"
-version = "0.11.2"
+version = "0.11.3"
 license = "MIT"
 edition = "2024"
 
 [dependencies]
+vetrune-log = { path = "../diagnostics" }
 wgpu = { version = "=25.0.2", default-features = false, features = ["wgsl", "metal", "vulkan"] }
 winit = { version = "0.30", default-features = false, features = ["x11", "wayland", "wayland-dlopen", "rwh_06"] }
 pollster = "0.4"

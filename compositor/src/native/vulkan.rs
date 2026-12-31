@@ -1,4 +1,5 @@
-//! One Vulkan device, with direct display WSI or a double-buffered KMS copy.
+//! Vulkan presentation via direct display WSI or a double-buffered KMS copy.
+//! Mixed-refresh WSI outputs each own a logical device and a render thread.
 use super::{kms, Card, Result};
 use crate::{render::Renderer, wire::Frame};
 use ash::{ext, khr, vk};
@@ -10,6 +11,11 @@ use std::{
     sync::mpsc,
 };
 use wgpu::hal::api::Vulkan;
+
+use super::{bypass, overlay::OverlayController};
+mod export;
+mod worker;
+use worker::Worker;
 
 pub(super) struct Gpu {
     instance: wgpu::Instance,
@@ -96,7 +102,9 @@ impl Gpu {
         let linear = external.is_some();
         let (device, queue) = match external {
             Some(pair) => pair,
-            None => pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?,
+            None => pollster::block_on(
+                adapter.request_device(&crate::render::timing::descriptor(&adapter)),
+            )?,
         };
         eprintln!("Vetrune Vulkan linear DMA-BUF support: {linear}");
         eprintln!(
@@ -121,8 +129,9 @@ impl Gpu {
         card: Card,
         mode: &kms::Output,
         previous: &[Presentation],
+        independent: bool,
     ) -> Result<Presentation> {
-        self.presentation_inner(card, mode, previous, false)
+        self.presentation_inner(card, mode, previous, false, independent)
     }
     /// Create a KMS-copy presentation whose final pixels can be shared with
     /// mirror outputs on this or another GPU. Direct WSI has no readable
@@ -133,7 +142,7 @@ impl Gpu {
         mode: &kms::Output,
         previous: &[Presentation],
     ) -> Result<Presentation> {
-        self.presentation_inner(card, mode, previous, true)
+        self.presentation_inner(card, mode, previous, true, false)
     }
     fn presentation_inner(
         &self,
@@ -141,6 +150,7 @@ impl Gpu {
         mode: &kms::Output,
         previous: &[Presentation],
         mirror_source: bool,
+        independent: bool,
     ) -> Result<Presentation> {
         let (w, h) = mode.mode.size();
         let (width, height) = (w as u32, h as u32);
@@ -158,9 +168,32 @@ impl Gpu {
                 return Err("mirror source presentation requires KMS copy".into());
             }
             "auto" | "direct" if !mirror_source => {
-                match self.direct(card.clone(), mode, previous) {
+                let create = || -> Result<Target> {
+                    if independent {
+                        // wgpu 25 holds a device-wide fence during swapchain acquisition.
+                        // A separate thread on the same device would still block submit.
+                        let gpu = self.isolated(&card)?;
+                        let Direct {
+                            plane,
+                            surface,
+                            config,
+                            _lease: lease,
+                        } = gpu.direct(card.clone(), mode, previous)?;
+                        let format = config.format;
+                        let worker = Worker::start(gpu, surface, config, &mode.name)?;
+                        return Ok(Target::Worker {
+                            worker,
+                            plane,
+                            format,
+                            lease,
+                        });
+                    }
+                    Ok(Target::Direct(self.direct(card.clone(), mode, previous)?))
+                };
+                match create() {
                     Ok(output) => Some(output),
                     Err(e) if choice == "auto" => {
+                        vetrune_log::warn("kms_copy");
                         eprintln!("Direct Vulkan display unavailable ({e}), using KMS copy");
                         None
                     }
@@ -171,12 +204,47 @@ impl Gpu {
             "copy" => None,
             _ => return Err("VETRUNE_DRM_PRESENT must be auto, direct or copy".into()),
         };
-        let (target, format) = if let Some(output) = direct {
-            eprintln!("Vetrune presentation: Vulkan DRM display");
-            let format = output.config.format;
-            (Target::Direct(output), format)
+        let overlay = if direct.is_none()
+            && !mirror_source
+            && !mode.mirror
+            && env::var("VETRUNE_ZERO_COPY").as_deref() != Ok("0")
+            && env::var("VETRUNE_KMS_OVERLAY").as_deref() == Ok("1")
+            && !previous.iter().any(|p| {
+                p.overlay
+                    .as_ref()
+                    .is_some_and(|(c, _)| Rc::ptr_eq(&card.0, &c.0))
+            }) {
+            match OverlayController::discover(card.clone(), mode) {
+                Ok(Some(plane)) => Some((card.clone(), plane)),
+                Ok(None) => {
+                    eprintln!(
+                        "Vetrune {}: no free compatible KMS overlay plane",
+                        mode.name
+                    );
+                    None
+                }
+                Err(e) => {
+                    eprintln!("Vetrune {}: KMS overlay discovery failed ({e})", mode.name);
+                    None
+                }
+            }
         } else {
-            eprintln!("Vetrune presentation: Vulkan render + KMS XRGB8888 copy");
+            None
+        };
+        let (target, format) = if let Some(output) = direct {
+            vetrune_log::info("vulkan_wsi");
+            eprintln!("Vetrune presentation: Vulkan DRM display");
+            let format = match &output {
+                Target::Direct(d) => d.config.format,
+                Target::Worker { format, .. } => *format,
+                _ => unreachable!(),
+            };
+            (output, format)
+        } else {
+            eprintln!(
+                "Vetrune presentation: Vulkan render + KMS XRGB8888 on {}",
+                mode.name
+            );
             let format = wgpu::TextureFormat::Bgra8Unorm;
             let texture = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("KMS composition"),
@@ -193,41 +261,77 @@ impl Gpu {
                 view_formats: &[],
             });
             let stride = (4 * width).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-            let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("KMS staging"),
-                size: u64::from(stride) * u64::from(height),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
+            let requested = env::var("VETRUNE_KMS_PRIME").as_deref() == Ok("1");
+            let prime = if requested && self.linear && !mirror_source && !mode.mirror {
+                match export::Pair::new(self, &card, width, height, stride) {
+                    Ok(pair) => Some(Box::new(pair)),
+                    Err(e) => {
+                        vetrune_log::warn("prime_fallback");
+                        eprintln!(
+                            "Vetrune {}: DMA-BUF export unavailable ({e}), using KMS copy",
+                            mode.name
+                        );
+                        None
+                    }
+                }
+            } else {
+                if requested {
+                    eprintln!("Vetrune {}: KMS PRIME disabled (external memory enabled={}, mirror={}), using KMS copy",mode.name,self.linear,mirror_source || mode.mirror);
+                }
+                None
+            };
             let view = texture.create_view(&Default::default());
             (
                 Target::Copy {
                     texture,
                     view,
-                    staging,
+                    staging: None,
+                    prime,
                     stride,
                     scanout: kms::Scanout::new(card, mode)?,
                 },
                 format,
             )
         };
-        let renderer = Renderer::new(&self.device, format, self.linear);
-        let pointer = [
-            pointer(self, &renderer, CursorIcon::Default),
-            pointer(self, &renderer, CursorIcon::EwResize),
-            pointer(self, &renderer, CursorIcon::NsResize),
-            pointer(self, &renderer, CursorIcon::NwseResize),
-            pointer(self, &renderer, CursorIcon::NeswResize),
-        ];
+        let painter =
+            (!matches!(&target, Target::Worker { .. })).then(|| Painter::new(self, format));
         Ok(Presentation {
+            overlay,
+            offload: None,
             target,
-            renderer,
-            pointer,
+            painter,
             mirror_format: format,
             mirror_renderer: None,
             readback: None,
             capture_readback: mirror_source,
             failures: 0,
+        })
+    }
+
+    fn isolated(&self, card: &Card) -> Result<Self> {
+        // Request a fresh adapter handle on the same physical DRM card.
+        // Request the same DMA-BUF extensions on this independent queue.
+        let adapter = self
+            .instance
+            .enumerate_adapters(wgpu::Backends::VULKAN)
+            .into_iter()
+            .find(|a| matches_card(a, card) == Some(true))
+            .ok_or("cannot match the output to its Vulkan adapter")?;
+        let external = self.linear.then(|| super::import::open(&adapter)).flatten();
+        let linear = external.is_some();
+        let (device, queue) = match external {
+            Some(pair) => pair,
+            None => pollster::block_on(
+                adapter.request_device(&crate::render::timing::descriptor(&adapter)),
+            )?,
+        };
+        Ok(Self {
+            instance: self.instance.clone(),
+            adapter,
+            device,
+            queue,
+            linear,
+            matched: true,
         })
     }
 
@@ -284,13 +388,12 @@ impl Gpu {
                 continue;
             }
             let index = i as u32;
-            if previous.iter().any(|p| {
-                matches!(
-                    &p.target,
-                    Target::Direct(d)
-                        if d.plane == index
-                            && Rc::ptr_eq(&card.0, &d._lease._card.0)
-                )
+            if previous.iter().any(|p| match &p.target {
+                Target::Direct(d) => d.plane == index && Rc::ptr_eq(&card.0, &d._lease._card.0),
+                Target::Worker { plane, lease, .. } => {
+                    *plane == index && Rc::ptr_eq(&card.0, &lease._card.0)
+                }
+                Target::Copy { .. } => false,
             }) {
                 continue;
             }
@@ -390,12 +493,22 @@ struct Direct {
 }
 enum Target {
     Direct(Direct),
+    Worker {
+        // Drop order matters: join the worker and destroy the surface before
+        // releasing its display or closing the seat fd.
+        worker: Worker,
+        plane: u32,
+        format: wgpu::TextureFormat,
+        lease: DisplayLease,
+    },
     Copy {
         texture: wgpu::Texture,
         view: wgpu::TextureView,
-        staging: wgpu::Buffer,
+        staging: Option<wgpu::Buffer>,
         stride: u32,
+        // Restore the CRTC and release KMS references before freeing slots.
         scanout: kms::Scanout,
+        prime: Option<Box<export::Pair>>,
     },
 }
 
@@ -423,6 +536,7 @@ impl MirrorFrame {
         stride: u32,
     ) -> Result<Self> {
         let size = texture.size();
+        let started = crate::readback::Path::Output.start();
         let mut commands = gpu.device.create_command_encoder(&Default::default());
         commands.copy_texture_to_buffer(
             texture.as_image_copy(),
@@ -445,6 +559,7 @@ impl MirrorFrame {
             });
         gpu.device.poll(wgpu::PollType::Wait)?;
         rx.recv()??;
+        crate::readback::Path::Output.finish(started, u64::from(size.height) * u64::from(stride));
         Ok(Self {
             width: size.width,
             height: size.height,
@@ -678,10 +793,118 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     }
 }
 
-pub(super) struct Presentation {
-    target: Target,
+fn staging_buffer(gpu: &Gpu, stride: u32, height: u32) -> wgpu::Buffer {
+    gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("KMS staging"),
+        size: u64::from(stride) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    })
+}
+
+struct Rendered {
+    more: bool,
+    readback: Option<MirrorFrame>,
+    rgba: bool,
+}
+
+struct Painter {
     renderer: Renderer,
     pointer: [wgpu::BindGroup; 5],
+}
+
+impl Painter {
+    fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
+        let renderer = Renderer::new(&gpu.device, format, gpu.linear);
+        let pointer = [
+            pointer(gpu, &renderer, CursorIcon::Default),
+            pointer(gpu, &renderer, CursorIcon::EwResize),
+            pointer(gpu, &renderer, CursorIcon::NsResize),
+            pointer(gpu, &renderer, CursorIcon::NwseResize),
+            pointer(gpu, &renderer, CursorIcon::NeswResize),
+        ];
+
+        Self { renderer, pointer }
+    }
+
+    fn direct(
+        &mut self,
+        gpu: &Gpu,
+        surface: &wgpu::Surface<'static>,
+        config: &wgpu::SurfaceConfiguration,
+        frame: &Frame,
+        capture: bool,
+        failures: &mut u8,
+    ) -> Result<Option<Rendered>> {
+        let image = match surface.get_current_texture() {
+            Ok(frame) => frame,
+            Err(wgpu::SurfaceError::Timeout) if *failures < 3 => {
+                *failures += 1;
+                return Ok(None);
+            }
+            Err(e) => return Err(e.into()),
+        };
+        *failures = 0;
+        let (width, height) = (frame.width, frame.height);
+        let view = image.texture.create_view(&Default::default());
+        let more = self
+            .renderer
+            .draw(&gpu.device, &gpu.queue, &view, width, height, frame);
+        let fmt = config.format.remove_srgb_suffix();
+        let readback = if capture
+            && config.usage.contains(wgpu::TextureUsages::COPY_SRC)
+            && matches!(
+                fmt,
+                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
+            ) {
+            let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+            let staging = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Portal readback"),
+                size: u64::from(stride) * u64::from(height),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            MirrorFrame::read(gpu, &image.texture, &staging, stride).ok()
+        } else {
+            None
+        };
+        image.present();
+        Ok(Some(Rendered {
+            more,
+            readback,
+            rgba: fmt == wgpu::TextureFormat::Rgba8Unorm,
+        }))
+    }
+
+    fn set_cursor(&mut self, frame: &Frame, cursor: Option<[f32; 2]>, icon: CursorIcon) {
+        let (width, height) = (frame.width, frame.height);
+        let scale = if frame.scale_milli == 0 {
+            crate::display::automatic(width, height)
+        } else {
+            frame.scale_milli as f32 / 1000.
+        };
+        self.renderer.cursor = cursor.map(|[x, y]| {
+            let index = super::cursor::icon_index(icon);
+            let hotspot = super::cursor::hotspot(icon, scale);
+            (
+                self.pointer[index].clone(),
+                [
+                    x - hotspot.0 as f32,
+                    y - hotspot.1 as f32,
+                    16. * scale,
+                    22. * scale,
+                ],
+            )
+        });
+    }
+}
+
+pub(super) struct Presentation {
+    // Disable overlays before dropping the primary and its DRM resources.
+    overlay: Option<(Card, OverlayController)>,
+    offload: Option<bypass::Key>,
+    target: Target,
+    painter: Option<Painter>,
     mirror_format: wgpu::TextureFormat,
     mirror_renderer: Option<MirrorRenderer>,
     readback: Option<MirrorFrame>,
@@ -689,6 +912,40 @@ pub(super) struct Presentation {
     failures: u8,
 }
 impl Presentation {
+    pub(super) fn threaded(&self) -> bool {
+        matches!(&self.target, Target::Worker { .. })
+    }
+
+    pub(super) fn retiring_client(&self) -> bool {
+        matches!(&self.target,Target::Copy{scanout,..} if scanout.retiring_client())
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        matches!(&self.target, Target::Worker { worker, .. } if worker.busy())
+    }
+
+    pub(super) fn completion(
+        &mut self,
+        overdue: Option<&smithay::reexports::calloop::ping::Ping>,
+    ) -> Result<Option<(bool, bool)>> {
+        match &mut self.target {
+            Target::Worker { worker, .. } => worker.completion(overdue),
+            _ => Ok(None),
+        }
+    }
+
+    pub(super) fn dispatch(
+        &mut self,
+        frame: &Frame,
+        cursor: Option<[f32; 2]>,
+        icon: CursorIcon,
+    ) -> Result<()> {
+        let Target::Worker { worker, .. } = &mut self.target else {
+            return Err("no independent renderer".into());
+        };
+        worker.submit(frame, cursor, icon, false)
+    }
+
     pub(super) fn vrr_active(&self) -> bool {
         matches!(&self.target, Target::Copy { scanout, .. } if scanout.vrr_active())
     }
@@ -714,6 +971,7 @@ impl Presentation {
     /// so this works even when the outputs do not share a physical device.
     pub(super) fn draw_mirror(&mut self, gpu: &Gpu, source: &MirrorFrame) -> Result<(bool, bool)> {
         let (width, height) = match &self.target {
+            Target::Worker { .. } => return Err("mirrored outputs must be synchronized".into()),
             Target::Direct(direct) => (direct.config.width, direct.config.height),
             Target::Copy { texture, .. } => {
                 let size = texture.size();
@@ -730,7 +988,7 @@ impl Presentation {
                     }
                     Err(e) => return Err(e.into()),
                 },
-                Target::Copy { .. } => unreachable!(),
+                Target::Copy { .. } | Target::Worker { .. } => unreachable!(),
             };
             self.failures = 0;
             let view = image.texture.create_view(&Default::default());
@@ -741,14 +999,18 @@ impl Presentation {
 
         if width == source.width && height == source.height {
             if let Target::Copy { scanout, .. } = &mut self.target {
-                scanout.present(&source.staging.slice(..).get_mapped_range(), source.stride)?;
+                scanout.present(
+                    &source.staging.slice(..).get_mapped_range(),
+                    source.stride,
+                    false,
+                )?;
                 return Ok((false, true));
             }
         }
 
         let view = match &self.target {
             Target::Copy { texture, .. } => texture.create_view(&Default::default()),
-            Target::Direct(_) => unreachable!(),
+            Target::Direct(_) | Target::Worker { .. } => unreachable!(),
         };
         self.render_mirror(gpu, &view, width, height, source);
         if let Target::Copy {
@@ -759,15 +1021,50 @@ impl Presentation {
             ..
         } = &mut self.target
         {
+            let staging = staging.get_or_insert_with(|| staging_buffer(gpu, *stride, height));
             let frame = MirrorFrame::read(gpu, texture, staging, *stride)?;
-            scanout.present(&frame.staging.slice(..).get_mapped_range(), frame.stride)?;
+            scanout.present(
+                &frame.staging.slice(..).get_mapped_range(),
+                frame.stride,
+                false,
+            )?;
         }
         Ok((false, true))
     }
+    pub(super) fn route(&self, gpu: &Gpu) -> Option<super::import::Route> {
+        match &self.target {
+            Target::Worker { worker, .. } => worker.route.clone(),
+            _ => gpu.linear.then(|| super::import::Route {
+                device: gpu.device.clone(),
+                gate: None,
+            }),
+        }
+    }
+
     pub(super) fn prepare(&mut self, gpu: &Gpu, frame: &Frame, layers: &crate::export::Exporter) {
+        let Some(route) = self.route(gpu) else {
+            return;
+        };
+        if let Target::Worker { worker, .. } = &mut self.target {
+            worker.staged.clear();
+            for (index, layer) in frame.layers.iter().enumerate() {
+                if let Some(import) = layers.imported(layer.id).filter(|i| i.matches(&route)) {
+                    worker.staged.push(worker::Binding {
+                        index,
+                        buffer: import.buffer.clone(),
+                        params: import.params,
+                        token: import.token.clone(),
+                    });
+                }
+            }
+            return;
+        }
+        let Some(painter) = self.painter.as_mut() else {
+            return;
+        };
         for layer in &frame.layers {
-            if let Some(import) = layers.imported(layer.id) {
-                self.renderer.bind_linear(
+            if let Some(import) = layers.imported(layer.id).filter(|i| i.matches(&route)) {
+                painter.renderer.bind_linear(
                     &gpu.device,
                     layer,
                     &import.buffer,
@@ -777,18 +1074,126 @@ impl Presentation {
             }
         }
     }
-    pub(super) fn try_scanout(
+    pub(super) fn diagnostics_path(&self) -> &'static str {
+        if let Some(key) = self.offload {
+            return if key.fullscreen { "scanout" } else { "overlay" };
+        }
+        match &self.target {
+            Target::Copy { prime: Some(_), .. } => "prime",
+            Target::Copy { .. } => "kms",
+            Target::Worker { .. } => "worker",
+            Target::Direct(_) => "wsi",
+        }
+    }
+
+    pub(super) fn scanning(&self) -> bool {
+        self.offload.is_some_and(|k| k.fullscreen)
+    }
+
+    pub(super) fn disarm(&mut self) -> Result<()> {
+        if let Some((_, plane)) = &mut self.overlay {
+            plane.deactivate()?;
+        }
+        if self.offload.is_some() {
+            vetrune_log::debug("composition_resumed");
+        }
+        self.offload = None;
+        Ok(())
+    }
+
+    // Run before scene export. An accepted buffer must never be re-imported
+    // into Vulkan or read back by GLES for the same presentation.
+    pub(super) fn offload(
         &mut self,
         state: &crate::Smallvil,
         gl: &mut super::GlesRenderer,
-    ) -> Result<bool> {
+        output: &smithay::output::Output,
+        independent: bool,
+        due: bool,
+    ) -> Result<bypass::Step> {
         let Target::Copy { scanout, .. } = &mut self.target else {
-            return Ok(false);
+            return Ok(Default::default());
         };
-        let Some(buffer) = super::bypass::candidate(state, gl) else {
-            return Ok(false);
+        // When leaving scanout, retire the final client even if the new
+        // composition then becomes idle and has no further damage.
+        if independent && scanout.retiring_client() && !state.capture.pending() {
+            scanout.poll_flip(false)?;
+        }
+        let Some((key, buffer)) = bypass::candidate_for(state, gl, output, self.overlay.is_some())
+        else {
+            self.disarm()?;
+            return Ok(Default::default());
         };
-        scanout.try_client(buffer)
+        let same = self.offload == Some(key);
+        let settled = scanout.poll_flip(!independent)?;
+        if !settled || (!due && !same) {
+            return Ok(bypass::Step {
+                skip: Some(key.id),
+                deferred: true,
+                ..Default::default()
+            });
+        }
+        if !same {
+            let accepted = if key.fullscreen {
+                if let Some((_, plane)) = &mut self.overlay {
+                    plane.deactivate()?;
+                }
+                if independent {
+                    scanout.try_client_independent(buffer)?
+                } else {
+                    scanout.try_client(buffer)?
+                }
+            } else if let Some((card, plane)) = &mut self.overlay {
+                bypass::import(card, buffer).is_some_and(|frame| match plane.activate(key, frame) {
+                    Ok(()) => true,
+                    Err(error) => {
+                        static WARN: std::sync::Once = std::sync::Once::new();
+                        WARN.call_once(|| {
+                            eprintln!(
+                                "Vetrune {}: overlay unavailable ({error}), using composition",
+                                output.name()
+                            )
+                        });
+                        false
+                    }
+                })
+            } else {
+                false
+            };
+            if !accepted {
+                self.disarm()?;
+                return Ok(Default::default());
+            }
+            if self
+                .offload
+                .is_none_or(|old| old.fullscreen != key.fullscreen)
+            {
+                vetrune_log::info(if key.fullscreen {
+                    "direct_scanout"
+                } else {
+                    "overlay_enabled"
+                });
+                eprintln!(
+                    "Vetrune zero-copy: {} on {}",
+                    if key.fullscreen {
+                        "fullscreen DMA-BUF -> KMS PRIME"
+                    } else {
+                        "KMS overlay"
+                    },
+                    output.name()
+                );
+            }
+            self.offload = Some(key);
+            if let Some(painter) = &mut self.painter {
+                painter.renderer.forget_layer(key.id);
+            }
+        }
+        Ok(bypass::Step {
+            skip: Some(key.id),
+            direct: key.fullscreen,
+            updated: !same,
+            deferred: false,
+        })
     }
     pub(super) fn draw(
         &mut self,
@@ -797,86 +1202,109 @@ impl Presentation {
         cursor: Option<[f32; 2]>,
         icon: CursorIcon,
         capture: Option<(&mut crate::screencopy::Capture, &smithay::output::Output)>,
+        independent: bool,
     ) -> Result<(bool, bool)> {
         let (width, height) = (frame.width, frame.height);
-        let scale = if frame.scale_milli == 0 {
-            crate::display::automatic(width, height)
-        } else {
-            frame.scale_milli as f32 / 1000.
-        };
-        self.renderer.cursor = cursor.map(|[x, y]| {
-            let index = super::cursor::icon_index(icon);
-            let hotspot = super::cursor::hotspot(icon, scale);
-            (
-                self.pointer[index].clone(),
-                [
-                    x - hotspot.0 as f32,
-                    y - hotspot.1 as f32,
-                    16. * scale,
-                    22. * scale,
-                ],
-            )
-        });
+        if let Target::Worker { worker, .. } = &mut self.target {
+            // Lock and screencopy are barriers. Drain any older desktop
+            // work before presenting and acknowledging the requested frame.
+            let Some(result) = worker.barrier(frame, cursor, icon, capture.is_some())? else {
+                return Ok((true, false));
+            };
+            if let (Some((capture, out)), Some(read)) = (capture, result.readback) {
+                capture.submit(
+                    out,
+                    &read.staging.slice(..).get_mapped_range(),
+                    read.stride,
+                    result.rgba,
+                    false,
+                );
+            }
+            return Ok((result.more, true));
+        }
+        let painter = self.painter.as_mut().expect("local output renderer");
+        painter.set_cursor(frame, cursor, icon);
         let (device, queue) = (&gpu.device, &gpu.queue);
         match &mut self.target {
+            Target::Worker { .. } => unreachable!(),
             Target::Direct(direct) => {
-                let image = match direct.surface.get_current_texture() {
-                    Ok(frame) => frame,
-                    Err(wgpu::SurfaceError::Timeout) if self.failures < 3 => {
-                        self.failures += 1;
-                        return Ok((true, false));
-                    }
-                    // A removed connector can invalidate this surface entirely.
-                    // Re-enumerate it before attempting another configuration.
-                    Err(e) => return Err(e.into()),
+                let Some(result) = painter.direct(
+                    gpu,
+                    &direct.surface,
+                    &direct.config,
+                    frame,
+                    capture.is_some(),
+                    &mut self.failures,
+                )?
+                else {
+                    return Ok((true, false));
                 };
-                self.failures = 0;
-                let view = image.texture.create_view(&Default::default());
-                let more = self
-                    .renderer
-                    .draw(device, queue, &view, width, height, frame);
-                if let Some((capture, out)) = capture {
-                    let fmt = direct.config.format.remove_srgb_suffix();
-                    if direct.config.usage.contains(wgpu::TextureUsages::COPY_SRC)
-                        && matches!(
-                            fmt,
-                            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
-                        )
-                    {
-                        let stride =
-                            (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-                        let staging = device.create_buffer(&wgpu::BufferDescriptor {
-                            label: Some("Portal readback"),
-                            size: u64::from(stride) * u64::from(height),
-                            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                            mapped_at_creation: false,
-                        });
-                        if let Ok(read) = MirrorFrame::read(gpu, &image.texture, &staging, stride) {
-                            capture.submit(
-                                out,
-                                &read.staging.slice(..).get_mapped_range(),
-                                read.stride,
-                                fmt == wgpu::TextureFormat::Rgba8Unorm,
-                                false,
-                            );
-                        }
-                    }
+                if let (Some((capture, out)), Some(read)) = (capture, result.readback) {
+                    capture.submit(
+                        out,
+                        &read.staging.slice(..).get_mapped_range(),
+                        read.stride,
+                        result.rgba,
+                        false,
+                    );
                 }
-                image.present();
-                Ok((more, true))
+                Ok((result.more, true))
             }
             Target::Copy {
                 texture,
                 view,
                 staging,
+                prime,
                 stride,
                 scanout,
             } => {
-                let more = self
+                if independent && !scanout.poll_flip(false)? {
+                    // Both scanout buffers are in use. Retry with the newest
+                    // scene rather than rendering and queuing an obsolete one.
+                    return Ok((true, false));
+                }
+                let more = painter
                     .renderer
                     .draw(device, queue, view, width, height, frame);
+                let mut retire_prime = false;
+                if capture.is_none() && !self.capture_readback {
+                    if let Some(pair) = prime {
+                        match pair.present(gpu, texture, *stride, scanout, independent) {
+                            Ok(accepted) => {
+                                if accepted {
+                                    static FIRST: std::sync::Once = std::sync::Once::new();
+                                    FIRST.call_once(|| {
+                                        vetrune_log::info("prime_enabled");
+                                        eprintln!("Vetrune Vulkan: DMA-BUF -> KMS PRIME")
+                                    });
+                                    staging.take();
+                                }
+                                return Ok((more || !accepted, accepted));
+                            }
+                            Err(e) => {
+                                eprintln!(
+                                    "Vetrune Vulkan: DMA-BUF present failed ({e}), using KMS copy"
+                                );
+                                // A previous slot may still be on screen. Retire it
+                                // only after the fallback flip has completed.
+                                vetrune_log::warn("prime_fallback");
+                                retire_prime = true;
+                            }
+                        }
+                    }
+                }
+                let staging = staging.get_or_insert_with(|| staging_buffer(gpu, *stride, height));
                 let frame = MirrorFrame::read(gpu, texture, staging, *stride)?;
-                scanout.present(&frame.staging.slice(..).get_mapped_range(), frame.stride)?;
+                if !scanout.present(
+                    &frame.staging.slice(..).get_mapped_range(),
+                    frame.stride,
+                    independent && !retire_prime,
+                )? {
+                    return Ok((true, false));
+                }
+                if retire_prime {
+                    prime.take();
+                }
                 if let Some((capture, out)) = capture {
                     capture.submit(
                         out,

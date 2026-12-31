@@ -2,7 +2,7 @@ pkgname=vetrune-desktop-git
 url='https://github.com/DanilaSokolov/vetrune'
 provides=('vetrune-desktop')
 conflicts=('vetrune-desktop')
-pkgver=0.11.2
+pkgver=0.11.3
 pkgrel=1
 backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
@@ -123,6 +123,7 @@ package() {
     install -Dm755 target/release/desktop "$pkgdir/usr/lib/vetrune/bin/desktop"
     install -Dm755 target/release/vetrune-compositor "$pkgdir/usr/lib/vetrune/bin/vetrune-compositor"
     install -Dm755 target/release/vetrune-viewer "$pkgdir/usr/lib/vetrune/bin/vetrune-viewer"
+    install -Dm755 target/release/vetrune-diag "$pkgdir/usr/lib/vetrune/bin/vetrune-diag"
     install -Dm755 linux-native.sh "$pkgdir/usr/lib/vetrune/linux-native.sh"
     install -Dm755 linux/session "$pkgdir/usr/lib/vetrune/session"
     install -Dm755 linux/greeter "$pkgdir/usr/lib/vetrune/greeter"
@@ -148,6 +149,7 @@ SESSION
     install -Dm644 -t "$pkgdir/usr/share/icons/hicolor/scalable/apps" share/icons/hicolor/scalable/apps/vetrune-print.svg
     install -dm755 "$pkgdir/usr/bin"
     ln -s /usr/lib/vetrune/bin/desktop "$pkgdir/usr/bin/vetrune-print"
+    ln -s /usr/lib/vetrune/bin/vetrune-diag "$pkgdir/usr/bin/vetrune-diag"
     install -Dm644 share/systemd/user/vetrune-session.target "$pkgdir/usr/lib/systemd/user/vetrune-session.target"
     cp -a share/xdg-desktop-portal "$pkgdir/usr/share/"
     install -Dm644 share/xdg-desktop-portal/Vetrune "$pkgdir/etc/xdg/xdg-desktop-portal-wlr/Vetrune"

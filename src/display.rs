@@ -13,10 +13,11 @@ use std::{
 };
 
 mod panel;
+mod profiles;
 mod scale_control;
 #[cfg(target_os = "linux")]
 pub mod xvfb;
-use panel::DisplayPanel;
+pub(crate) use panel::DisplayPanel;
 
 #[path = "../shared/display_scale.rs"]
 mod pixels;

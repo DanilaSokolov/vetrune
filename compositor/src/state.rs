@@ -166,6 +166,11 @@ impl Smallvil {
             .env("VETRUNE_RESOLUTION", format!("{w}x{h}"))
             .env("GDK_BACKEND", "wayland");
         #[cfg(target_os = "linux")]
+        command.env(
+            "VETRUNE_INTEGRATED_X11",
+            if self.xserver.is_some() { "1" } else { "0" },
+        );
+        #[cfg(target_os = "linux")]
         if let Some(bridge) = &self.xwayland {
             bridge.configure(&mut command);
         } else if let Some(server) = &self.xserver {

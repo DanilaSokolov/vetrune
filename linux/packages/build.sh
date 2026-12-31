@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Build distribution packages from already-linked target binaries.
 # Usage from the repository root:
-#   linux/packages/build.sh /tmp/bin /tmp/dist 0.11.2 1 [deb|rpm|both]
+#   linux/packages/build.sh /tmp/bin /tmp/dist 0.11.3 1 [deb|rpm|both]
 # This script only creates packages and standalone installers. It never invokes a package manager,
 # enables a display manager, edits host PAM policy, or strips executables.
 
@@ -31,7 +31,7 @@ case "$format" in
 esac
 mkdir -p "$dist_dir"
 
-for executable in desktop vetrune-compositor vetrune-viewer lock-auth vetrune-power-helper; do
+for executable in desktop vetrune-compositor vetrune-viewer vetrune-diag lock-auth vetrune-power-helper; do
     [[ -x "$bin_dir/$executable" ]] || { echo "missing executable: $bin_dir/$executable" >&2; exit 2; }
 done
 [[ -f "$root/linux/org.vetrune.power.manage.policy" ]] || {
@@ -65,6 +65,7 @@ install_runtime() {
     install -m 0755 "$bin_dir/desktop" "$staging/usr/lib/vetrune/bin/desktop"
     install -m 0755 "$bin_dir/vetrune-compositor" "$staging/usr/lib/vetrune/bin/vetrune-compositor"
     install -m 0755 "$bin_dir/vetrune-viewer" "$staging/usr/lib/vetrune/bin/vetrune-viewer"
+    install -m 0755 "$bin_dir/vetrune-diag" "$staging/usr/lib/vetrune/bin/vetrune-diag"
     install -m 0755 "$bin_dir/lock-auth" "$staging/usr/lib/vetrune/lock-auth"
     install -m 0755 "$bin_dir/vetrune-power-helper" "$staging/usr/lib/vetrune/vetrune-power-helper"
     install -Dm 0644 "$root/linux/org.vetrune.power.manage.policy" \
@@ -118,6 +119,7 @@ LAUNCHER
         vetrune-editor vetrune-monitor vetrune-calendar vetrune-notes vetrune-mail vetrune-print vetrune-teleport; do
         ln -s ../lib/vetrune/bin/desktop "$staging/usr/bin/$app"
     done
+    ln -s ../lib/vetrune/bin/vetrune-diag "$staging/usr/bin/vetrune-diag"
 }
 
 make_deb() {

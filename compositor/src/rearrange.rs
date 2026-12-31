@@ -179,6 +179,7 @@ impl Smallvil {
         self.refresh_scales();
         self.force_redraw = true;
         self.pending_frame = true;
+        crate::nested_diagnostics(self);
     }
 
     pub(crate) fn reconfigure_x11(&self) {

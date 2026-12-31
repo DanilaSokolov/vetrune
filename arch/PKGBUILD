@@ -2,7 +2,7 @@
 # The checkout is intentionally not declared as a source archive: prepare() copies
 # only the Cargo crates and runtime files needed for this package into $srcdir.
 pkgname=vetrune-desktop
-pkgver=0.11.2
+pkgver=0.11.3
 pkgrel=1
 backup=('etc/xdg/xdg-desktop-portal-wlr/Vetrune' 'etc/pam.d/vetrune-lock' 'etc/pam.d/vetrune-fingerprint')
 pkgdesc='Vetrune Desktop native Linux session'
@@ -101,7 +101,7 @@ prepare() {
     # Keep makepkg's srcdir private to this package. In particular, never copy
     # the neighboring checkout's target/, local-fonts/, or private themes.
     rm -rf -- "$_tree"
-    mkdir -p "$_tree/ui" "$_tree/linux" "$_tree/arch" "$_tree/compositor" "$_tree/viewer" "$_tree/themes/Iris"
+    mkdir -p "$_tree/ui" "$_tree/linux" "$_tree/arch" "$_tree/compositor" "$_tree/viewer" "$_tree/diagnostics" "$_tree/themes/Iris"
 
     cp -a "$_checkout/LICENSE" "$_checkout/Cargo.toml" "$_checkout/Cargo.lock" "$_checkout/linux-native.sh" "$_tree/"
     cp -a "$_checkout/linux/greeter" "$_checkout/linux/session" "$_checkout/linux/fingerprint-login.rs" "$_tree/linux/"
@@ -112,6 +112,7 @@ prepare() {
     cp -a "$_checkout/src" "$_tree/src"
     cp -a "$_checkout/share" "$_tree/share"
     cp -a "$_checkout/shared" "$_tree/shared"
+    cp -a "$_checkout/diagnostics/build.rs" "$_checkout/diagnostics/src" "$_checkout/diagnostics/Cargo.toml" "$_tree/diagnostics/"
 
     cp -a "$_checkout/compositor/Cargo.toml" "$_checkout/compositor/Cargo.lock" "$_tree/compositor/"
     cp -a "$_checkout/compositor/src" "$_checkout/compositor/LICENSE-Smithay.txt" "$_tree/compositor/"
@@ -144,6 +145,7 @@ package() {
     install -Dm755 target/release/desktop "$pkgdir/usr/lib/vetrune/bin/desktop"
     install -Dm755 target/release/vetrune-compositor "$pkgdir/usr/lib/vetrune/bin/vetrune-compositor"
     install -Dm755 target/release/vetrune-viewer "$pkgdir/usr/lib/vetrune/bin/vetrune-viewer"
+    install -Dm755 target/release/vetrune-diag "$pkgdir/usr/lib/vetrune/bin/vetrune-diag"
     install -Dm755 linux-native.sh "$pkgdir/usr/lib/vetrune/linux-native.sh"
     install -Dm755 linux/session "$pkgdir/usr/lib/vetrune/session"
     install -Dm755 linux/greeter "$pkgdir/usr/lib/vetrune/greeter"
@@ -177,4 +179,5 @@ SESSION
         vetrune-editor vetrune-monitor vetrune-calendar vetrune-notes vetrune-mail vetrune-print vetrune-teleport; do
         ln -s /usr/lib/vetrune/bin/desktop "$pkgdir/usr/bin/$app"
     done
+    ln -s /usr/lib/vetrune/bin/vetrune-diag "$pkgdir/usr/bin/vetrune-diag"
 }
